@@ -67,7 +67,7 @@ double interest(const std::array<Sim,4>& racers,int count,int seat) {
 
 void Snapshot::reset() { *this=Snapshot{}; }
 
-std::string Snapshot::encode(const Team& team,int recipient,u32 tick,u32 ack) const {
+std::string Snapshot::encode(const Team& team,int recipient,u32 tick,u32 ack,bool constrained) const {
     if(!validSeat(team,recipient)) return {};
     Writer w;
     w.out.reserve(budget);
@@ -86,7 +86,7 @@ std::string Snapshot::encode(const Team& team,int recipient,u32 tick,u32 ack) co
         w.put(r.closePasses);w.put(r.razorPasses);w.put(r.impacts);
         w.put(r.comboTime);w.put(r.event.id);w.put<u16>(r.event.points);
         w.put(static_cast<u8>(r.event.grade));w.put(r.event.clearance);
-        w.put<u8>(team.lives[i]);w.put(team.repair[i]);
+
         w.put<u8>(std::lround(r.density*255));w.put<u8>(std::lround(r.difficulty*255));
     }
     // Only the receiving driver's drivetrain needs to replay pending inputs.
@@ -99,7 +99,7 @@ std::string Snapshot::encode(const Team& team,int recipient,u32 tick,u32 ack) co
     std::size_t n=0;
     for(const auto& c:team.racers[0].cars)
         if(c.s>=origin-150 && c.s<=origin+1050 && n<candidates.size()) candidates[n++]=&c;
-    const std::size_t limit=std::min<std::size_t>(maxCars,(budget-w.out.size()-1)/carBytes);
+    const std::size_t limit=std::min<std::size_t>(maxCars,((constrained?860:budget)-w.out.size()-1)/carBytes);
     if(n>limit) {
         std::partial_sort(candidates.begin(),candidates.begin()+limit,candidates.begin()+n,
             [origin](const Car* a,const Car* b){return std::abs(a->s-origin)<std::abs(b->s-origin);});
@@ -129,8 +129,7 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
     const bool finished=b.get<u8>(0,1)!=0;
     const float elapsed=b.number(0,36000000);
     std::array<Sim,4> incoming{};
-    std::array<int,4> lives{};
-    std::array<float,4> repair{};
+
     for(int i=0;i<team.count;++i) {
         auto& r=incoming[i];
         auto& p=r.player;
@@ -147,7 +146,7 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
         r.comboTime=b.number(0,Sim::comboWindow);r.event.id=b.id();
         r.event.points=b.get<u16>(0,4000);r.event.grade=static_cast<PassGrade>(b.get<u8>(0,2));
         r.event.clearance=b.number(0,4);
-        lives[i]=b.get<u8>(0,3);repair[i]=b.number(0,4);
+
         r.density=b.get<u8>(0,255)/255.f;r.difficulty=b.get<u8>(0,255)/255.f;
         if(!b.good) return false;
         const auto& old=team.racers[i];
@@ -182,7 +181,7 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
 
     // Commit only after validating every record. Replay a bounded history of
     // unacknowledged local controls. No client awards points or predicts damage.
-    const bool continuous=ready_&&age_<.25&&!finished;
+    const bool continuous=ready_&&age_<.55&&!finished;
     if(!continuous||own.crashed||own.finished||team.racers[recipient].crashed) pending_=0;
     prediction_=own;
     prediction_.mode=Mode::Practice;
@@ -194,7 +193,8 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
     pending_=kept;
     // A lost input datagram can change the ack by several ticks. Track a
     // smoothed presentation horizon instead of adding that jitter to speed.
-    const double pendingTime=pending_*kStep;
+    if(!continuous||own.finished||own.crashed) fraction_=0;
+    const double pendingTime=pending_*kStep+fraction_;
     const double playhead=lead_+age_-static_cast<double>(tick-tick_)*kStep;
     lead_=continuous?std::clamp(playhead+.12*(pendingTime-playhead),0.,.25):0.;
     const double lead=lead_;
@@ -224,7 +224,7 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
         auto& old=team.racers[i];
         auto& p=r.player;
         lateral_[i]=r.laneVelocity_;
-        if(i==recipient) p=prediction_.player;
+        if(i==recipient) p=present();
         else if(!r.crashed&&!r.finished) {
             p.s+=p.speed*lead;
             const float wall=kShoulderEdge-r.halfWidth_;
@@ -236,15 +236,30 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
         old=std::move(r);
     }
     world.assign(cars.begin(),cars.begin()+n);
-    team.finished=finished;team.elapsed=elapsed;team.lives=lives;team.repair=repair;
+    team.finished=finished;team.elapsed=elapsed;
     ready_=true;tick_=tick;age_=0;
     return true;
 }
 
+// Project the remainder without mutating the fixed-step predictor. Traffic,
+ // the driver's eye and other cars must all use the same presentation time.
+Player Snapshot::present() const {
+    auto p=prediction_.player;
+    if(!prediction_.crashed&&!prediction_.finished){
+        p.s+=p.speed*fraction_;
+        p.x+=prediction_.laneVelocity_*float(fraction_);
+        p.yaw+=prediction_.yawRate_*float(fraction_);
+    }
+    return p;
+}
+
 void Snapshot::advance(Team& team,int recipient,const DriveInput& input,u32 seq,double dt) {
-    if(!ready_||team.finished||!validSeat(team,recipient)||!(dt>0)||age_>=.25) return;
-    dt=std::min(dt,.25-age_);
+    if(!ready_||team.finished||!validSeat(team,recipient)||!(dt>0)||age_>=.65) return;
+    // Bridge short outages, then coast all vehicles to a stop together.
+    dt=std::min(dt,.65-age_);
     age_+=dt;
+    const double fade=std::clamp((age_-.35)/.30,0.,1.);
+    dt*=1.-fade*fade*(3.-2.*fade);
     const float t=static_cast<float>(dt);
     const float retain=std::exp(-t*15.f);
     auto decay=[&](auto& p,Correction& e) {
@@ -267,7 +282,7 @@ void Snapshot::advance(Team& team,int recipient,const DriveInput& input,u32 seq,
                 history_[pending_++]={input,seq};
                 prediction_.updatePlayer(input);
             }
-            p=prediction_.player;p.s+=e.s;p.x+=e.x;p.yaw+=e.yaw;
+            p=present();p.s+=e.s;p.x+=e.x;p.yaw+=e.yaw;
         } else {
             p.s+=p.speed*dt;
             p.x+=lateral_[i]*t;

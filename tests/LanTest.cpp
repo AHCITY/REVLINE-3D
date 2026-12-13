@@ -76,7 +76,7 @@ int main() {
     std::ofstream old(".qa/lan-legacy.txt");
     std::string line;
     while(std::getline(file,line)) {
-        if(line.find("OPTIONS ")==0) line.resize(line.size()-2);
+        if(line.find("OPTIONS ")==0) line.resize(line.size()-4);
         old<<line<<"\n";
     }
     old.close();

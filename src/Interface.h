@@ -7,7 +7,7 @@
 
 namespace median {
 
-enum class Screen { Home, Driving, Pause, Results, Settings, Display, ConfirmDisplay, Garage, Records, Controls, Lobby, Seat, TeamResults, Network, Vehicle };
+enum class Screen { Home, Driving, Pause, Results, Settings, Display, ConfirmDisplay, Garage, Records, Controls, Lobby, Seat, TeamResults, Network, Vehicle, DriverControls };
 
 struct Row {
     std::string title, value, description;
@@ -35,10 +35,10 @@ struct SeatLine {
 };
 struct Marker {float u{},v{}; int index{};unsigned color{};};
 struct SplitHud {
-    int index{},count{},total{},lives{};
+    int index{},count{},total{};
     const std::string* name{};
     unsigned tint{};
-    float repair{},start{};
+    float start{};
     bool out{},spectating{};
     std::string watching;
     std::array<Marker,3> markers{};

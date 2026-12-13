@@ -4,9 +4,18 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <chrono>
 
 namespace median {
 namespace {
+uint32_t milliseconds(){
+    using namespace std::chrono;
+    return uint32_t(duration_cast<std::chrono::milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
+// Retain fractional frame slack. Never flood a slow peer with catch-up bursts.
+uint32_t pace(uint32_t prior,uint32_t now,uint32_t period){
+    return !prior||now-prior>=2*period?now:prior+period;
+}
 uint64_t nonce() {
     uint64_t n{};
     if(BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&n),sizeof n,BCRYPT_USE_SYSTEM_PREFERRED_RNG)!=0) return 0;
@@ -30,7 +39,7 @@ struct Packet : std::string {
     template<class T> void put(T v){append(reinterpret_cast<const char*>(&v),sizeof v);}
     void byte(int v){push_back(static_cast<char>(v));}
     void str(const std::string& v){byte(int(v.size()));append(v);}
-    Packet(Kind type,uint64_t id):std::string("RV16"){byte(type);put(id);}
+    Packet(Kind type,uint64_t id):std::string("RV17"){byte(type);put(id);}
 };
 struct Reader {
     const std::string& bytes;
@@ -78,7 +87,7 @@ void Room::open(bool web,bool server,std::string channel,const Identity& self,in
     close();
     online=web;host=server;code=channel;serverAddr=web?1:address;
     models=choices;identity=self;
-    now=lastHost=GetTickCount();
+    now=lastHost=milliseconds();
     room=server?nonce():0;key=nonce();
     stage=host?Lobby:Joining;
     privateRoom=web?code.size()>3:!code.empty();
@@ -144,7 +153,7 @@ void Room::drop(int i,Team& world){
     lastSend=0;
 }
 void Room::parse(uint64_t from,const std::string& data,Team& world) {
-    if(!from||data.size()<13||data.size()>1400||data.compare(0,4,"RV16"))return;
+    if(!from||data.size()<13||data.size()>1400||data.compare(0,4,"RV17"))return;
     Reader r{data};
     int type=r.byte(Closed);uint64_t token=r.get<uint64_t>();
     if(!token||!r.ok)return;
@@ -239,7 +248,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
             }
         }
         if(epoch!=round||stage==Joining){
-            lastValid=now;pendingSerial=0;
+            lastValid=sampleStart=now;pendingSerial=stateCount=stateHz=0;
             for(auto& p:next)p.finalAck=false;
             codec.reset();pending.clear();lastState=0;
             for(auto& p:next){p.lamp={};p.horn=p.flash=false;p.manual=0;p.lights=-1;}
@@ -260,7 +269,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         int flags=r.byte(63);
         if(((flags>>2)&3)==3)return;
         auto& p=next[j];p.lamp.side=(flags&3)-1;p.lights=((flags>>2)&3)-1;
-        p.horn=flags&16;p.flash=flags&32;p.lamp.age=.74f*r.byte()/255;
+        p.horn=flags&16;p.flash=flags&32;p.lamp.age=blinkPeriod*r.byte()/255;
         p.input.brake=r.byte(1);
     }
     if(!r.ok||r.pos>=data.size())return;
@@ -271,7 +280,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
 
 void Room::poll(Team& world){
     if(!link||!error.empty())return;
-    now=GetTickCount();
+    now=milliseconds();
     const auto st=link->status();
     if(!st.empty()&&st[0]=='!'){error=st.substr(1);return;}
     if(now-noteTime>4500)notice.clear();
@@ -314,7 +323,8 @@ void Room::poll(Team& world){
 void Room::publish(Team& world){
     if(!connected()||!link||!error.empty())return;
     if(!host){
-        if(now-lastSend<(stage==Drive?24u:105u))return;
+        const unsigned interval=stage==Drive?25u:105u;
+        if(now-lastSend<interval)return;
         auto& p=players[me];auto& d=p.input;
         Packet b(Control,key);b.put(room);b.put(++sequence);b.put(now);b.put(echo);b.put(round);
         b.byte(d.handbrake+2*d.analog+4*p.ready+8*p.horn+16*p.flash+32*p.automatic+64*p.finalAck);
@@ -322,7 +332,7 @@ void Room::publish(Team& world){
         b.byte(int(std::round(d.throttle*255)));b.byte(int(std::round(d.brake*255)));
         b.byte(int(std::round(std::clamp(d.steer,-1.f,1.f)*127))+127);
         b.byte(std::clamp(int(std::round((d.response-.61f)/.0078f)),0,100));
-        send(serverAddr,b);lastSend=now;return;
+        send(serverAddr,b);lastSend=pace(lastSend,now,interval);return;
     }
     if(now-lastSend>=180){
         ++serial;
@@ -340,29 +350,34 @@ void Room::publish(Team& world){
         }
         lastSend=now;
     }
-    if(inGame()&&now-lastState>=(stage==Drive?32u:200u)){
+    const unsigned period=stage==Drive?33u:200u;
+    if(inGame()&&now-lastState>=period){
         ++serial;
         for(int i=1;i<count;++i){
             auto& q=players[i];if(q.gone)continue;
+            const bool constrained=q.ping>200||now-q.last>240;
+            if(constrained&&stage==Drive&&now-q.lastSnapshot<55)continue;
+            q.lastSnapshot=now;
             Packet b(State,q.key);b.put(room);b.put(serial);b.put(round);b.put(now);
             for(int j=0;j<count;++j){
                 const auto& p=players[j];
                 b.byte(p.lamp.side+1+4*(p.lights+1)+16*p.horn+32*p.flash);
-                b.byte(int(std::fmod(p.lamp.age,.74f)*255/.74f));
+                b.byte(int(std::fmod(p.lamp.age,blinkPeriod)*255/blinkPeriod));
                 b.byte(p.input.brake>.1f||p.input.handbrake);
             }
             // The grid has live lighting and horns even though physics is stationary.
             // Give its frames their own monotonic ticks before the race clock.
             const auto pregrid=uint32_t(std::clamp((3.42f-countdown)*120.f,0.f,360.f));
-            b+=codec.encode(world,i,pregrid+tick,q.seq);
+            b+=codec.encode(world,i,pregrid+tick,q.seq,constrained);
             send(q.endpoint,b);
         }
-        lastState=now;
+        lastState=pace(lastState,now,period);
     }
 }
 void Room::predict(Team& world,double dt){
     if(!pending.empty()){
         if(codec.apply(world,me,pending)){
+            ++stateCount;
             lastState=pendingSerial;echo=pendingStamp;lastValid=lastHost=now;
             for(int i=0;i<count;++i){
                 auto& p=players[i];auto& q=pendingLights[i];
@@ -373,6 +388,12 @@ void Room::predict(Team& world,double dt){
         }
         pending.clear();
     }
+    if(now-sampleStart>=1000){
+        stateHz=(stateCount*1000+(now-sampleStart)/2)/(now-sampleStart);
+        stateCount=0;sampleStart=now;
+    }
+    if(stage==Drive)for(int i=0;i<count;++i)if(players[i].lamp.side)
+        players[i].lamp.age=std::fmod(players[i].lamp.age+float(dt),blinkPeriod);
     if(stage==Drive&&countdown<=.42f)codec.advance(world,me,players[me].input,sequence+1,dt);
 }
 void Room::signals(){

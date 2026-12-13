@@ -25,3 +25,29 @@ The Windows executable was compiled with GCC and MinGW-w64 using w64devkit. GCC 
 ## Revline Content Manager
 
 The separate library draws on [OpenIV’s mods folder concept](https://openiv.com/?category_name=docs&paged=2). The searchable catalogue and game-rendered previews take inspiration from [Assetto Corsa Content Manager](https://acstuff.club/app/index.php). The manager uses Windows Forms, GDI+ and .NET Framework ZIP support. The two Revline icon masters live in assets/Badges.cs.
+
+## Manager interface icons
+
+[Tabler Icons v3.34.1](https://github.com/tabler/tabler-icons/tree/v3.34.1), outline subset rendered at 48 px.
+
+MIT License
+
+Copyright (c) 2020-2024 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -109,7 +109,7 @@ void Game::networkAction(int change){
         if(focus_==1)networkBack();
         else if(net_.host){net_.rematch();if(net_.stage==Room::Lobby)endNetworkDrive();}
     }else if(!netPage_){
-        if(focus_<2){web_=focus_==1;private_=web_;invite_.clear();netPage_=1;focus_=0;}
+        if(focus_<2){web_=focus_==1;private_=false;invite_.clear();netPage_=1;focus_=0;}
         else if(focus_==2)edit(1);
         else if(focus_==3)driver_.car=cycle(driver_.car,change,int(crew_.roster.size()));
         else if(focus_==4)driver_.paint=cycle(driver_.paint,change,kPaintCount);
@@ -151,6 +151,7 @@ void Game::networkText(const Buttons& b){
 }
 void Game::endNetworkDrive(){
     if(networkDrive_){
+        savedCrew_.solo=crew_.solo;
         crew_=std::move(savedCrew_);
         networkDrive_=coop_=haveRun_=false;
         world_.useView(0);world_.resetCamera();vehicles_.useCar(-1);vehicles_.prepareTeam({},0);
@@ -222,14 +223,13 @@ void Game::networkTick(const Buttons& b,double dt){
         local.flash=cmd.flash?.19f:std::max(0.f,local.flash-delta);
         self.horn=local.horn>0;self.flash=local.flash>0;
         auto before=team_.racers[me].event.id;
-        auto repair=team_.repair;
         for(int i=0;i<net_.count;++i)state_[i].previous=team_.racers[i].player;
         const float wait=std::max(0.f,net_.countdown-.42f);
         net_.countdown=std::max(0.f,net_.countdown-delta);startTime_=net_.countdown;
         if(net_.host&&net_.stage==Room::Drive){
             net_.signals();
             if(wait>0)for(auto& p:net_.players)if(p.lamp.manual)
-                p.lamp.age=std::fmod(p.lamp.age+std::min(wait,delta),.74f);
+                p.lamp.age=std::fmod(p.lamp.age+std::min(wait,delta),blinkPeriod);
             std::array<DriveInput,4> inputs{};
             for(int i=0;i<net_.count;++i)inputs[i]=net_.players[i].input;
             accumulator_+=std::max(0.,dt-wait);
@@ -267,12 +267,15 @@ void Game::networkTick(const Buttons& b,double dt){
                     d.motion.step(a,next);a=next;
                 }
             }
-            if((repair[i]>0&&!team_.repair[i])||std::abs(r.player.s-d.previous.s)>12){
+            if(std::abs(r.player.s-d.previous.s)>12){
                 d.motion={};world_.useView(i+1);world_.resetCamera();world_.useView(0);
             }
         }
         if(team_.racers[me].event.id!=before){local.eventAge=0;teamGrade_=team_.racers[me].event.grade;++audioEvent_;}
-        if(net_.stage==Room::Results&&screen_!=Screen::Network)go(Screen::Network);
+        if(net_.stage==Room::Results&&screen_!=Screen::Network){
+            if(screen_==Screen::Controls)back();
+            go(Screen::Network);
+        }
     }
     net_.publish(team_);
 }

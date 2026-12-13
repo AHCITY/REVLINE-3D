@@ -160,6 +160,17 @@ struct Loader {
             if(k=="id") id=v;
             else if(k=="api") api=v;
             else if(k=="version") version=v;
+            else if(k=="x.min_version") {
+                const auto parts=split(v,'.');
+                require(parts.size()==3&&v.back()!='.',"x.min_version must be major.minor.patch");
+                std::array<int,3> minimum{};
+                for(size_t i=0;i<3;++i) {
+                    require(parts[i].size()<=5&&parts[i].find_first_not_of("0123456789")==std::string::npos,
+                        "invalid x.min_version");
+                    minimum[i]=integer(parts[i],0,65535);
+                }
+                require(minimum<=std::array<int,3>{1,7,1},"requires Revline "+v+" or later");
+            }
             else if(k=="name"||k=="author"||k=="license") label(v,100);
             else if(k=="requires") {
                 for(const auto& dep:split(v,',')) require(token(dep)&&(inspect||std::find(next.packages.begin(),next.packages.end(),dep)!=next.packages.end()),"load dependency first: "+dep);
@@ -250,6 +261,11 @@ struct Loader {
             auto stream=openFile(folder,name,limit);
             std::string row;
             while(std::getline(stream,row)){
+                // Catalogue text, cover and gallery are never simulated.
+                if(name=="mod.ini") {
+                    const auto key=trim(row.substr(0,row.find('=')));
+                    if(key=="name"||key=="author"||key=="license"||key.rfind("x.",0)==0)continue;
+                }
                 for(unsigned char c:row)next.fingerprint=(next.fingerprint^c)*1099511628211ULL;
                 next.fingerprint=(next.fingerprint^10)*1099511628211ULL;
             }

@@ -53,7 +53,11 @@ bool Profile::load() {
         std::string model;
         if((file>>model)&&model.size()<=64) next.model=model;
         bool automatic{};
-        if(file>>automatic) next.autoBlinkers=automatic;
+        if(file>>automatic) {
+            next.autoBlinkers=automatic;
+            bool fx{};
+            if(file>>fx)next.cameraFx=fx;
+        }
         next.classicHandling=handling;
         next.classicHud=hud;
     }
@@ -79,7 +83,7 @@ bool Profile::save() const {
             for (const auto& r : group)
                 file << r.score << ' ' << r.chain << ' ' << r.close << ' ' << r.seconds
                      << ' ' << r.distance << ' ' << r.seed << '\n';
-        file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<'\n';
+        file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<'\n';
         file.close();
         if (!file) return false;
     }

@@ -7,12 +7,13 @@ namespace median {
 // with authoritative scores and a locally predicted driver, never an AI world.
 class Snapshot {
 public:
-    std::string encode(const Team&,int recipient,std::uint32_t tick,std::uint32_t ack) const;
+    std::string encode(const Team&,int recipient,std::uint32_t tick,std::uint32_t ack,bool constrained=false) const;
     bool apply(Team&,int recipient,const std::string&);
     void advance(Team&,int recipient,const DriveInput&,std::uint32_t seq,double dt);
     void reset();
 
 private:
+    Player present() const;
     struct Correction {double s{}; float x{},yaw{};};
     struct Sample {DriveInput input; std::uint32_t seq{};};
     static constexpr int maxCars=64;

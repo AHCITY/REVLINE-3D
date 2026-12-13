@@ -1,10 +1,10 @@
 # Revline modding guide Â· API 1
 
-Mods are local data packages for Revline 1.5.0. They can work alongside one another. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
+Mods are local data packages for Revline 1.7.1. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 
 ## Try a package
 
-Open **RevlineManager.exe**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the five examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
+Open **RevlineManager.exe**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the bundled examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
 
 For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager. Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
 
@@ -13,9 +13,7 @@ A ZIP can contain up to 32 complete packages, optionally inside a wrapper folder
 | Supplied package | What it changes |
 | --- | --- |
 | sprint.gt | Adds a winged Sprint GT under Garage â†’ Car, replaces traffic coupes and tunes Sport globally |
-| northline | Four districts, a new looping centerline, custom beacon towers, weather, vegetation and traffic |
 | amber.dials | Amber instruments with a lateral acceleration readout |
-| prism.bay | 4.8 km coastal highway, illuminated landmarks and changing weather |
 | lightweight | Reduces the far draw distance and limits rendering to 60 FPS |
 
 Select Sprint GT in Garage after activating its package.
@@ -36,6 +34,30 @@ widget=rpm,1050,620,22,ffffff
 ```
 
 The required fields are `api`, `id` matching the folder, and `version`. IDs, versions and asset filenames use up to 64 lowercase letters, digits, dots, underscores or hyphens. Start with a letter or digit. No subpaths, links or trailing dots. All assets live directly in the package. Optional `author`, `license`, `name` and extension metadata `x.*` support cataloguing. `requires=id1,id2` declares packages that must already be active.
+
+## Catalogue and screenshots
+
+The Manager uses the optional fields below from `mod.ini`. The bundled Prism Bay package demonstrates a two-image gallery.
+
+```ini
+name=Ice
+author=My studio
+license=CC0-1.0
+x.type=Instruments
+x.summary=Frost blue dials with a smaller speed readout.
+x.description=Designed for cockpit driving.\nThe lower dial leaves room for a wider dashboard.
+x.website=https://example.org/ice
+x.min_version=1.7.1
+x.icon=badge.png
+x.cover=night.jpg
+x.previews=night.jpg,day.png,cockpit.jpg
+```
+
+- **Overview** shows the summary and description. Keep the summary within 240 characters and the description within 4,000 characters. Use `\n` for a line break. Keep each field on one physical line.
+- **Details** shows the version, author, compatibility, license and dependencies. Use `requires=id1,id2` for installed package IDs, and `x.min_version` for a minimum game version in major.minor.patch format. The game checks the minimum at import and launch. Website links must use HTTPS. The Manager never downloads preview images.
+- **Category** uses `x.type` (up to 42 characters). For consistent filters, choose Highway, Car, Instruments, Performance, Traffic or Environment. If omitted, the Manager infers a type from the content.
+- **Gallery** uses up to 12 distinct filenames in the listed order. `x.cover` moves an image to the first position, even if omitted from the list. Without a cover the first listed image leads. Keep images next to the INI in a folder, ZIP or standalone INI import. Use short names such as `day.png` without subfolders. Include only images you may distribute.
+- **Image limits** are 12 MiB per JPEG, PNG or BMP, up to 8,192 pixels per side and 16,777,216 pixels total. All files together must fit within the 32 MiB package limit. Portrait and landscape images retain their aspect ratios. Missing or unreadable images fall back to a rendered game preview when the package and dependencies can load. The Manager caches thumbnails locally.
 
 ## Content keys
 
@@ -82,3 +104,7 @@ Add up to 24 `widget=field,x,y,size,RRGGBB` entries. Position is the top left in
 
 
 The manager calls --inspect FOLDER LOG for individual structural checks and --validate-set ABSOLUTE_LIST LOG to load the complete selection. --preview-set ABSOLUTE_LIST OUTPUT renders the garage and route. --managed ABSOLUTE_LIST launches that list and rejects invalid configurations. Packages live beside the list. Legacy --mod-list and --preview-mods are explicit developer commands. The default launch reads no list.
+
+### Library icons
+
+Optional **x.icon** selects a package-local PNG, JPEG or BMP file for the library row. A 192 × 192 transparent PNG works well. Images fit within an 84 × 47 logical pixel area, preserving proportions. The same 12 MiB, 8192 pixels per side and 16 megapixel limits apply as for previews. Missing icons fall back to the cover or game preview. Icons do not count against the 12 gallery slots.

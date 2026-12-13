@@ -13,6 +13,8 @@ struct RoadView {
     float yaw = 0.0f;
     float speed = 0.0f;
     float steer = 0.0f;
+    bool cameraFx=true;
+    float loadSide{},loadLong{},heave{};
     float impact = 0.0f;
     float dt = 1.0f / 60.0f;
     int camera = 0;
@@ -43,6 +45,7 @@ struct CameraState {
     float chaseLateral_ = 0;
     float chaseSpeed_ = 0;
     float chaseLoad_ = 0;
+    float neckSide_{},neckLong_{},neckLook_{},neckShock_{},neckSpeed_{};
     float yaw_ = 0;
     float pitch_ = 0;
     float roll_ = 0;

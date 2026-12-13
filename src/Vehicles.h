@@ -29,8 +29,9 @@ public:
     void beginCars(float night) const;
     void draw(const Car& car, double origin, float night, int detail, bool player = false,
               float steer = 0,bool ghost=false) const;
-    void headlights(double s, float lateral, float yaw, float night, float obstruction);
-    void rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split);
+    void headlights(double s, float lateral, float yaw, float night, const std::vector<Car>* traffic);
+    void wings(const std::vector<Car>& cars,double s,float x,float yaw,int vx,int vy);
+    void rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split,float yaw,bool cabin,float side=0);
     void cockpit(const Player& player, float night,const std::vector<Car>& cars) const;
 
 private:
@@ -43,8 +44,11 @@ private:
     std::array<bool,4> owned_{};
     BodyMotion motion_{};
     bool lights_{}, high_{};
+    mutable bool beamActive_{};
+    mutable bool beamHigh_{};
     float beamX_{}, beamSn_{}, beamCs_{}, beamReach_{41}, beamStop_{};
     std::array<unsigned,7> custom_{};
+    unsigned glass_[2]{};
     unsigned bodies_{}, wheels_{}, shadow_{}, lightRamp_{};
     int playerPaint_{};
     float frameTime_{};

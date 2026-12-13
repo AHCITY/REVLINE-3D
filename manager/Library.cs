@@ -8,9 +8,15 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 
+[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.1.0")]
 namespace Revline {
 internal sealed class Package {
     internal string Id,Title,Version,Author,Kind,Folder,Problem="";
+    internal string Summary="",Description="",Website="",Compatibility="API 1",License="",PreviewFolder="";
+    internal string IconFile="";
+    internal IEnumerable<string> Images {get{return IconFile==""?Previews:Previews.Union(new[]{IconFile},StringComparer.OrdinalIgnoreCase);}}
+    internal string[] Previews=new string[0];
     internal string[] Needs;
     internal HashSet<string> Claims=new HashSet<string>();
     internal List<string> Info=new List<string>();
@@ -23,7 +29,7 @@ internal sealed class Package {
         Kind="Unavailable";Needs=new string[0];
     }
     internal Package(string path) {
-        Folder=path;
+        Folder=PreviewFolder=path;
         string ini=Path.Combine(path,"mod.ini");
         if(!File.Exists(ini)||new FileInfo(ini).Length>65536) throw new Exception("Missing or oversized mod.ini");
         var map=new Dictionary<string,string>();
@@ -49,9 +55,44 @@ internal sealed class Package {
              map.ContainsKey("widget")||map.ContainsKey("accent")||map.Keys.Any(k=>k.StartsWith("dial_"))?"Instruments":
              map.ContainsKey("fps_limit")||map.ContainsKey("draw_scale")?"Performance":
              map.Keys.Any(k=>k.StartsWith("traffic"))?"Traffic":"Environment";
+        Func<string,string> field=k=>map.ContainsKey(k)?map[k]:"";
+        if(field("x.type")!="")Kind=field("x.type");
+        Summary=field("x.summary");
+        Description=field("x.description").Replace("\\n",Environment.NewLine);
+        License=field("license");
+        if(Kind.Length>42||Summary.Length>240||Description.Length>4000)throw new Exception("Catalogue text is too long.");
+        if(field("x.min_version")!="")Compatibility="Revline "+field("x.min_version")+"+";
+        var url=field("x.website");
+        Uri link;
+        if(url.Length>0) {
+            if(url.Length>1024||!Uri.TryCreate(url,UriKind.Absolute,out link)||link.Scheme!="https"||
+                link.UserInfo.Length>0||link.Host.Length==0||url.Contains("\\"))throw new Exception("Use an HTTPS website URL.");
+            Website=link.AbsoluteUri;
+        }
+        var gallery=new List<string>();
+        IconFile=field("x.icon");
+        if(IconFile!=""&&(!Token(IconFile.ToLowerInvariant())||!Gallery.IsImage(IconFile)))throw new Exception("Invalid icon filename.");
+        if(field("x.cover")!="")gallery.Add(field("x.cover"));
+        if(field("x.previews")!="")gallery.AddRange(field("x.previews").Split(',').Select(f=>f.Trim()));
+        foreach(string f in gallery)if(!Token(f.ToLowerInvariant())||!Gallery.IsImage(f))throw new Exception("Invalid preview filename.");
+        Previews=gallery.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if(Previews.Length>12)throw new Exception("At most 12 preview images per package.");
         if(stages>0)Info.Insert(0,stages+" districts");
         if(props>0)Info.Insert(1>Info.Count?0:1,props+" landmarks");
         if(map.ContainsKey("car"))Info.Insert(0,map["car"].Split(',')[0]+" in Garage");
+    }
+    // Older installs seeded the same examples once. Read their new catalogue
+    // in memory, preserving the installed package and any local edits.
+    internal void MatchExample(string stock) {
+        if(IconFile!=""||Previews.Length!=0||Summary!=""||Website!="")return;
+        string sample=Path.Combine(stock,Id);
+        var manifest=Path.Combine(sample,"mod.ini");
+        if(!File.Exists(manifest)||new FileInfo(manifest).Length>65536)return;
+        var installed=File.ReadAllLines(Path.Combine(Folder,"mod.ini")).Where(x=>!x.StartsWith("x.description="));
+        if(!installed.SequenceEqual(File.ReadLines(manifest).Where(x=>!x.StartsWith("x."))))return;
+        var factory=new Package(sample);
+        Summary=factory.Summary;if(Description=="")Description=factory.Description;Website=factory.Website;
+        PreviewFolder=sample;Previews=factory.Previews;
     }
 }
 
@@ -72,12 +113,13 @@ internal sealed class Library {
         if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new Exception("Linked files and folders are unsupported.");
     }
     static bool Allowed(string name) {
-        return Regex.IsMatch(name,@"^[a-zA-Z0-9._ -]{1,90}\.(ini|obj|txt|md)$",RegexOptions.IgnoreCase)
+        return Regex.IsMatch(name,@"^[a-zA-Z0-9._ -]{1,90}\.(ini|obj|txt|md|jpe?g|png|bmp)$",RegexOptions.IgnoreCase)
              &&!name.StartsWith(".")&&!Regex.IsMatch(name,@"^(con|aux|prn|nul|com[0-9]|lpt[0-9])\.",RegexOptions.IgnoreCase);
     }
     static void Copy(string source,string target) {
         CheckPath(source);
-        if(new FileInfo(source).Length>2097152)throw new Exception("File exceeds 2 MiB.");
+        if(new FileInfo(source).Length>(Gallery.IsImage(source)?Gallery.ImageLimit:2097152))
+            throw new Exception("Images may use 12 MiB and other files 2 MiB each.");
         File.Copy(source,target);
     }
     static void Unpack(string file,string output) {
@@ -98,7 +140,7 @@ internal sealed class Library {
                     int read;
                     while((read=src.Read(buffer,0,buffer.Length))>0) {
                         size+=read;total+=read;
-                        if(size>2097152||total>33554432)throw new Exception("Archive expansion limit exceeded.");
+                        if(size>(Gallery.IsImage(path)?Gallery.ImageLimit:2097152)||total>33554432)throw new Exception("Archive expansion limit exceeded.");
                         dst.Write(buffer,0,read);
                     }
                 }
@@ -141,6 +183,10 @@ internal sealed class Library {
                     if(Path.GetFileName(source).ToLowerInvariant()=="mod.ini")found.Add(Path.GetDirectoryName(source));
                     else {
                         Copy(source,Path.Combine(inbox,"mod.ini"));
+                        foreach(var name in new Package(inbox).Images){
+                            var pic=Path.Combine(Path.GetDirectoryName(source),name);
+                            if(File.Exists(pic))Copy(pic,Path.Combine(inbox,name));
+                        }
                         foreach(var l in File.ReadLines(source)) {
                             if(!Regex.IsMatch(l,@"^\s*(player|car|prop|traffic\.[0-5])\s*="))continue;
                             var fields=l.Split('=')[1].Split(',');
@@ -164,6 +210,7 @@ internal sealed class Library {
             Directory.CreateDirectory(dest);
             foreach(string file in Directory.EnumerateFiles(dir)) {
                 if(!Allowed(Path.GetFileName(file)))continue;
+                if(Gallery.IsImage(file)&&!item.Images.Contains(Path.GetFileName(file),StringComparer.OrdinalIgnoreCase))continue;
                 if((size+=new FileInfo(file).Length)>33554432)throw new Exception("Combined package size exceeds 32 MiB.");
                 Copy(file,Path.Combine(dest,Path.GetFileName(file)));
             }
@@ -194,6 +241,7 @@ internal sealed class Library {
                 CheckPath(Path.Combine(path,"mod.ini"));
                 p=new Package(path);
                 if(Path.GetFileName(path)!=p.Id)throw new Exception("Folder must match ID "+p.Id);
+                p.MatchExample(Stock);
             }catch(Exception e){Items.Add(new Package(path,e.Message));continue;}
             try{Validate("--inspect",path);}catch(Exception e){p.Problem=e.Message;}
             Items.Add(p);
@@ -203,6 +251,7 @@ internal sealed class Library {
     }
     internal Package Get(string id){return Items.Find(p=>p.Id==id);}
     internal void Init() {
+        Gallery.Trim(Cache);
         if(!File.Exists(Path.Combine(Home,"seeded"))&&Directory.Exists(Stock)) {
             foreach(var id in new[]{"prism.bay","sprint.gt","amber.dials","northline","lightweight"}) {
                 if(Directory.Exists(Path.Combine(Root,id))||!Directory.Exists(Path.Combine(Stock,id)))continue;
@@ -278,18 +327,39 @@ internal sealed class Library {
         if(!stock)Save(Active.ToArray());
         Process.Start(new ProcessStartInfo(Game,stock||Active.Count==0?"":"--managed "+Q(Order)){WorkingDirectory=Path.GetDirectoryName(Game)});
     }
-    internal string Preview(string id) {
+    internal string Thumbnail(string id){
+        var p=Get(id);
+        if(p!=null&&p.IconFile!=""){
+            var file=Gallery.Cached(Cache,id,Path.Combine(p.Folder,p.IconFile),192,true);
+            if(file!=null)return file;
+        }
+        return Preview(id,0,192);
+    }
+    internal string Preview(string id,int index=0,int maxWidth=1600) {
+        var item=Get(id);
+        if(item==null)throw new Exception("Package removed.");
+        if(index>=0&&index<item.Previews.Length) {
+            var file=Path.Combine(item.PreviewFolder,item.Previews[index]);
+            var custom=Gallery.Cached(Cache,id,file,maxWidth);
+            if(custom!=null)return custom;
+        }
+        var fallback=Render(id);
+        return maxWidth<1280?Gallery.Cached(Cache,id,fallback,maxWidth)??fallback:fallback;
+    }
+    string Render(string id) {
         var order=Resolve(new[]{id});
-        string key=string.Join("-",order.Select(k=>Directory.GetFiles(Get(k).Folder).Max(f=>File.GetLastWriteTimeUtc(f).Ticks).ToString()).ToArray());
-        string cache=Path.Combine(Cache,id+"-"+key.GetHashCode().ToString("x8")+".jpg");
+        string key=File.GetLastWriteTimeUtc(Game).Ticks+"|"+string.Join("|",order.SelectMany(k=>Directory.GetFiles(Get(k).Folder)
+            .Where(f=>!Gallery.IsImage(f)).OrderBy(f=>f,StringComparer.Ordinal).Select(f=>f+":"+File.GetLastWriteTimeUtc(f).Ticks+":"+new FileInfo(f).Length)));
+        string cache=Path.Combine(Cache,id+"-"+Gallery.Hash(key)+".jpg");
         if(File.Exists(cache))return cache;
         string list=Path.Combine(Root,"preview-"+Guid.NewGuid().ToString("N")+".txt"),dir=Temp();
         try {
             File.WriteAllLines(list,order,Encoding.ASCII);
             Tool("--preview-set "+Q(list)+" "+Q(dir),Path.Combine(dir,"mods.log"));
             string name=Get(id).Kind=="Car"?"garage.bmp":"route.bmp";
-            using(var bmp=System.Drawing.Image.FromFile(Path.Combine(dir,name)))
-                bmp.Save(cache,System.Drawing.Imaging.ImageFormat.Jpeg);
+            var rendered=Gallery.Cached(Cache,id,Path.Combine(dir,name),1600);
+            if(rendered==null)throw new Exception("The game returned an unreadable preview.");
+            try{File.Move(rendered,cache);}catch(IOException){if(!File.Exists(cache))throw;File.Delete(rendered);}
             return cache;
         } finally {if(File.Exists(list))File.Delete(list);if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }

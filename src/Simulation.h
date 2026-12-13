@@ -108,9 +108,6 @@ public:
     int count = 0;
     bool finished = false;
     float elapsed = 0;
-    std::array<float,4> repair{};
-    std::array<int,4> lives{};
-
     void retire(int seat);
     void start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::array<CarModel,4>& models);
     void step(const std::array<DriveInput,4>& inputs);
@@ -119,11 +116,9 @@ public:
 
 private:
     bool collisions_ = false;
-    std::array<int,4> repairTicks_{};
     std::array<std::array<bool,4>,4> touching_{};
-    bool active(int seat) const {return !repairTicks_[seat] && !racers[seat].finished;}
+    bool active(int seat) const {return !racers[seat].finished;}
     void populate();
     bool separate(int a,int b);
-    bool rejoin(int seat);
 };
 } // namespace median

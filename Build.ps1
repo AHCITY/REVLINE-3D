@@ -14,7 +14,7 @@ if (-not $Compiler) { throw 'A 64-bit MinGW-w64 C++ compiler is required. Pass -
 
 $release = Join-Path $project 'dist'
 if ($Stage) { $release = Join-Path $project '.qa\rev\staging' }
-$windows = Join-Path $release 'Windows-x64-1.6.0'
+$windows = Join-Path $release 'Windows-x64-1.7.1'
 New-Item -ItemType Directory -Path $windows -Force | Out-Null
 $binary = Join-Path $windows 'Revline.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $project 'src') -Filter '*.cpp' | ForEach-Object FullName)
@@ -47,8 +47,15 @@ $managerFiles=Get-ChildItem -LiteralPath (Join-Path $project 'manager') -Filter 
 if ($LASTEXITCODE -ne 0) {throw 'Content Manager compilation failed.'}
 & (Join-Path $project 'online\Build.ps1') -OutputDir $windows
 if ($Package) {
-    $archive = Join-Path $release 'Revline-1.6.0-Windows-x64.zip'
-    $documents = @((Join-Path $project 'README.md'),(Join-Path $project 'Credits.md'),(Join-Path $project 'Release-1.5.md'),(Join-Path $project 'Modding.md'),(Join-Path $project 'LICENSE.txt'),$mods)
+    $archive = Join-Path $release 'Revline-1.7.1-Windows-x64.zip'
+    $bundle=Join-Path $release ('bundle-'+[guid]::NewGuid().ToString('N')+'\mods')
+    New-Item -ItemType Directory -Path $bundle | Out-Null
+    foreach($id in 'amber.dials','lightweight','sprint.gt'){
+        $out=New-Item -ItemType Directory -Path (Join-Path $bundle $id)
+        Copy-Item -LiteralPath (Join-Path $mods "$id\mod.ini") -Destination $out.FullName
+        if($id -eq 'sprint.gt'){Copy-Item -LiteralPath (Join-Path $mods "$id\sprint.obj") -Destination $out.FullName}
+    }
+    $documents = @((Join-Path $project 'README.md'),(Join-Path $project 'Credits.md'),(Join-Path $project 'Release-1.5.md'),(Join-Path $project 'Modding.md'),(Join-Path $project 'LICENSE.txt'),$bundle)
     Compress-Archive -LiteralPath (@($binary,$manager,(Join-Path $windows 'online'),(Join-Path $project 'Multiplayer.md'))+$documents) -DestinationPath $archive -Force
 }
 Get-Item -LiteralPath $binary | Select-Object FullName, Length

@@ -55,7 +55,7 @@ std::string timer(float seconds) {
 }
 float top(Screen s) {
     switch (s) {
-    case Screen::Network: case Screen::Vehicle: return 158;
+    case Screen::DriverControls: case Screen::Network: case Screen::Vehicle: return 158;
     case Screen::Home: return 155;
     case Screen::Lobby: return 159;
     case Screen::Seat: return 173;
@@ -504,11 +504,11 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
             rect(edge-16-i*19,60,16,4,kLine);
             rect(edge-16-i*19,60,16*std::clamp(p.integrity*6-i,0.f,1.f),4,p.integrity<.4f?kRed:color);
         }
-        if(!rush) for(int i=0;i<s.lives;++i) rect(edge-8-i*12,71,8,4,color);
+
     }
     if(r.showFps) text(x,66,fixed(r.fps,0)+" FPS    P95 "+fixed(r.p95)+" ms",14,kWhite,1);
     const float rpm=std::clamp(p.rpm/8000.f,0.f,1.f);
-    if(!s.out&&!s.repair) {
+    if(!s.out) {
         if(!s.start) for(auto mark:s.markers) {
             if(!mark.index) continue;
             const float cx=mark.u*width_,y=mark.v*height_-30;
@@ -543,9 +543,9 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
             text(x+11,bottom-31,p.offRoad?"SHOULDER":cameraTitle(r.camera),16,p.offRoad?kAmber:kWhite,1);
         }
     }
-    if(s.start>0||s.out||s.repair>0) {
+    if(s.start>0||s.out) {
         const float mid=width_/2,cy=height_*.45f;
-        const std::string message=s.out?"OUT":s.repair>0?"REPAIR   "+fixed(s.repair):
+        const std::string message=s.out?"OUT":
             s.start<.42f?"GO":std::to_string(static_cast<int>(std::ceil(s.start-.42f)));
         chip(mid-122,cy-34,244,70,0x041121dd);
         center(mid,cy-25,message,39,color,2);
@@ -647,6 +647,7 @@ void Interface::menu(const MenuView& m) const {
         if(m.screen==Screen::ConfirmDisplay) label="Keep display changes?";
         if(m.screen==Screen::Garage) label="Garage";
         if(m.screen==Screen::Network) label=m.heading.c_str();
+        if(m.screen==Screen::DriverControls) label="Controls";
         if(m.screen==Screen::Vehicle) label="Vehicle";
         text(x,y+68,label,m.screen==Screen::ConfirmDisplay?47.f:59.f,kWhite,2);
     }

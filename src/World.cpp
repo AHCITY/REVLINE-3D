@@ -393,7 +393,7 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     const float pace=smooth(24,75,view.speed);
     const float rough=smooth(6.84f,8.9f,std::abs(view.lateral));
     const float impact=std::clamp(view.impact,0.0f,1.0f);
-    const float shake=std::sin(time_*45)*(impact*.013f + rough*pace*.005f);
+    const float shake=index==1?0.f:std::sin(time_*45)*(impact*.013f + rough*pace*.005f);
     const float tracking=1.0f-std::exp(-step*15.0f);
     const bool chase=index==0&&!view.menu;
     const float lens=view.menu ? 55.0f : (chase ? std::clamp(view.chaseFov,45.0f,80.0f)
@@ -416,7 +416,7 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     if(chase) {
         // Track bends separately from the car's lateral path. This keeps a quick
         // change of steering from whipping the horizon through the full body yaw.
-        const float target=roadHeading(view.s+view.speed*.16f)+view.yaw*.23f;
+        const float target=roadHeading(view.s+view.speed*.105f)+view.yaw*.54f;
         if(cut) {
             chaseAngle_=target;
             chaseAngularSpeed_=0;
@@ -425,7 +425,7 @@ void WorldRenderer::updateCamera(const RoadView& view) {
             chaseLoad_=0;
         }
         // Closed-form critically damped spring on heading, stable through stalls.
-        constexpr float frequency=12.5f;
+        constexpr float frequency=16.5f;
         const float error=std::remainder(chaseAngle_-target,2*pi);
         const float slope=chaseAngularSpeed_+frequency*error;
         const float decay=std::exp(-frequency*step);
@@ -435,8 +435,8 @@ void WorldRenderer::updateCamera(const RoadView& view) {
 
         // Only the lateral component trails. A lag on absolute world position
         // would pull the car to one side on long bends and at high speeds.
-        chaseLateral_=blend(chaseLateral_,view.lateral,1-std::exp(-step*9.f));
-        side=std::clamp((chaseLateral_-view.lateral)*.76f,-.44f,.44f);
+        chaseLateral_=blend(chaseLateral_,view.lateral,1-std::exp(-step*14.f));
+        side=std::clamp((chaseLateral_-view.lateral)*.38f,-.19f,.19f);
 
         // Braking brings the camera in and up slightly. Filter the response to
         // changes in speed so a shift or collision cannot produce a camera jump.
@@ -449,6 +449,31 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         height-=pace*.09f+chaseLoad_*.085f;
         tilt+=chaseLoad_*.011f-narrow*.018f;
     }
+    const bool neck=index==1&&!view.menu&&view.cameraFx;
+    if(cut||!neck){
+        neckSide_=neckLong_=neckLook_=neckShock_=0;
+        neckSpeed_=view.speed;
+    }
+    if(neck){
+        // Eye travel in metres, angles in radians. Keep head motion bounded
+        // independently from the chassis and never integrate camera impulses.
+        const float speedWeight=smooth(3,23,view.speed);
+        const float load=std::abs(view.loadSide)>.001f?view.loadSide:view.steer*speedWeight*.5f;
+        const float g=(view.speed-neckSpeed_)/std::max(.001f,step*9.81f);
+        neckSpeed_=view.speed;
+        const float filter=1.f-std::exp(-step*9.f);
+        neckSide_=blend(neckSide_,std::clamp(load,-1.2f,1.2f),filter);
+        neckLong_=blend(neckLong_,std::clamp(.6f*view.loadLong+.4f*g,-1.f,1.f),filter);
+        neckLook_=blend(neckLook_,view.steer*speedWeight,1-std::exp(-step*6.f));
+        neckShock_=blend(neckShock_,impact,1.f-std::exp(-step*18.f));
+        float ripple=float(std::sin(view.s*.49)+.5*std::sin(view.s*1.07));
+        side-=.017f*neckSide_;
+        ahead-=.035f*neckLong_;
+        height+=std::clamp(view.heave*.5f,-.009f,.009f)+speedWeight*ripple*(.00075f+rough*.0017f);
+        height+=neckShock_*.007f*std::sin(time_*31);
+        heading+=neckLook_*.025f;
+        tilt+=.010f*neckLong_+neckShock_*.012f*std::cos(time_*25);
+    }
     cameraOrigin_=view.s;
     cameraOriginX_=roadCenter(view.s);
     eyeX_=cameraOriginX_+view.lateral+ahead*std::sin(heading)+side*std::cos(heading);
@@ -456,7 +481,7 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     eyeY_=height+shake*.15f;
     yaw_=view.showroom?heading+.59f:view.garage?heading+.32f:view.menu?heading-.095f:heading;
     if(chase) yaw_+=std::atan2(-side,-ahead);
-    const float roll=(index==0 || view.menu) ? 0 : -.008f*view.steer*pace;
+    const float roll=index==1?-.006f*neckSide_:(index==0||view.menu)?0:-.008f*view.steer*pace;
     pitch_=cut ? tilt : blend(pitch_,tilt,tracking);
     roll_=cut ? roll : blend(roll_,roll,tracking);
     // Keep menu and first-person FOV fixed, including at their configured limits.

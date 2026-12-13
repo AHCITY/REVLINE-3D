@@ -63,9 +63,10 @@ struct Player {
 };
 
 // One lamp phase per vehicle. Smooth warm-up and decay replace the binary flash.
+constexpr float blinkPeriod=.66f;
 inline float blink(float seconds) {
-    const float phase=std::fmod(seconds,.74f);
-    float x=std::fmax(0.f,std::fmin(1.f,std::fmin(phase/.075f,(.47f-phase)/.14f)));
+    const float phase=std::fmod(seconds,blinkPeriod);
+    float x=std::fmax(0.f,std::fmin(1.f,std::fmin(phase/.105f,(.445f-phase)/.165f)));
     return x*x*(3.f-2.f*x);
 }
 struct Indicator {
@@ -84,7 +85,7 @@ struct Indicator {
     }
     void tick(float steer,bool automatic=true) {
         if(manual) {
-            age=std::fmod(age+static_cast<float>(kStep),.74f);
+            age=std::fmod(age+static_cast<float>(kStep),blinkPeriod);
             return;
         }
         if(std::abs(steer)<.16f) waitForCenter=false;

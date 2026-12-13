@@ -11,7 +11,7 @@ struct Pilot {
     Identity id;
     DriveInput input;
     uint64_t endpoint{},key{};
-    uint32_t last{},seq{},echo{},ping{};
+    uint32_t last{},seq{},echo{},ping{},lastSnapshot{};
     Indicator lamp;
     int manual{},lights{-1};
     bool horn{},flash{},automatic{true},ready{},gone{},finalAck{},retired{};
@@ -35,6 +35,8 @@ public:
     std::vector<Listing> found;
     std::string code,error,notice;
     uint32_t now{},lastHost{};
+    unsigned stateHz{},stateCount{},sampleStart{};
+    unsigned snapshotAge()const{return now-lastValid;}
     void open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address=0);
     void discover();
     void close();

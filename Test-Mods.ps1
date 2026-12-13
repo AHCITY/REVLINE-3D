@@ -1,4 +1,4 @@
-param([string]$Executable = "$PSScriptRoot\dist\Windows-x64-1.6.0\Revline.exe")
+param([string]$Executable = "$PSScriptRoot\dist\Windows-x64-1.7.1\Revline.exe")
 $ErrorActionPreference = 'Stop'
 
 # Isolate both the content directory and the preview profile from player data.
@@ -25,7 +25,7 @@ $after = New-Item -ItemType Directory -Path (Join-Path $mods 'after')
     Set-Content -LiteralPath (Join-Path $after.FullName 'mod.ini') -Encoding Ascii
 
 $invalid = @('grip=nan','requires=missing','traffic.0=Car,../car.obj,1.92,4.54,0.34,1.38,1.44,0.86,0.55,0.62',
-             'route=0,335,0,0','rain=2')
+             'route=0,335,0,0','rain=2','x.min_version=1.7','x.min_version=9.0.0')
 for ($i=0; $i -lt $invalid.Count; ++$i) {
     @('api=1','id=broken','version=1','power=1.55','accent=ff0055','hide_dial=1',$invalid[$i]) |
         Set-Content -LiteralPath (Join-Path $broken.FullName 'mod.ini') -Encoding Ascii
@@ -43,4 +43,4 @@ foreach ($shot in 'turn','route','garage','stage-0','stage-1','stage-2','stage-3
     $b = Get-FileHash -LiteralPath (Join-Path $work "repeat\$shot.bmp")
     if ($a.Hash -ne $b.Hash) { throw "Rejected package changed $shot. Compare images in $work" }
 }
-"PASS 5 examples, 5 invalid packages, dependency order, rollback and 7 image comparisons. Logs in $work"
+"PASS 5 examples, 7 invalid packages, dependency order, rollback and 7 image comparisons. Logs in $work"

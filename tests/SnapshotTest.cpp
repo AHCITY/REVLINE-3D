@@ -72,13 +72,13 @@ void loss(int n,int delay,int loss,bool classic) {
     mt19937 rng(103);
     Team h,c;
     Snapshot net;
-    start(h,n,Mode::Rush,classic);start(c,n,Mode::Rush,classic);
+    start(h,n,Mode::Practice,classic);start(c,n,Mode::Practice,classic);
     int who=n-1;
     vector<Up> up;
     vector<Down> down;
     array<DriveInput,4> inputs{};
     Seq seq=0,ack=0;
-    int corrected=0,reordered=0,samples=0,repaired=0;
+    int corrected=0,reordered=0,samples=0,retired=0;
     double bytes=0,mean=0,meanx=0,prev=0;
     vector<double> errors;
     for(int i=0;i<10800;++i) {
@@ -103,7 +103,7 @@ void loss(int n,int delay,int loss,bool classic) {
             if(it->due>i){++it;continue;}
             if(net.apply(c,who,it->data)) {
                 corrected++;
-                if(c.repair[who])repaired++;
+                if(c.racers[who].finished)retired++;
             }else reordered++;
             it=down.erase(it);
         }
@@ -118,6 +118,7 @@ void loss(int n,int delay,int loss,bool classic) {
         }
         prev=p.s;
     }
+    h.finished=true;
     auto p=net.encode(h,who,10801,ack);
     assert(net.apply(c,who,p));
     assert(c.finished&&c.elapsed==90);
@@ -126,7 +127,7 @@ void loss(int n,int delay,int loss,bool classic) {
                c.racers[i].player.s==h.racers[i].player.s&&c.racers[i].bestCombo==h.racers[i].bestCombo);
     }
     sort(errors.begin(),errors.end());
-    cout<<"PASS "<<n<<" seats simulated RTT "<<delay*25<<" ms, "<<loss<<"% drop, "<<bytes/90/1024<<" KiB/s, "<<corrected<<" snapshots, "<<reordered<<" stale, "<<repaired<<" repair. Mean longitudinal/lateral discrepancy "<<mean/samples<<" / "<<meanx/samples<<" m. P99 longitudinal discontinuity "<<errors[errors.size()*99/100]<<" m"<<endl;
+    cout<<"PASS "<<n<<" seats simulated RTT "<<delay*25<<" ms, "<<loss<<"% drop, "<<bytes/90/1024<<" KiB/s, "<<corrected<<" snapshots, "<<reordered<<" stale, "<<retired<<" retired. Mean longitudinal/lateral discrepancy "<<mean/samples<<" / "<<meanx/samples<<" m. P99 longitudinal discontinuity "<<errors[errors.size()*99/100]<<" m"<<endl;
 }
 int main() {
     validate();

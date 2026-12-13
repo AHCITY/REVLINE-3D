@@ -12,10 +12,6 @@ void Team::start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::a
     elapsed=0;
     collisions_=collisions;
     touching_={};
-    repairTicks_={};
-    repair={};
-    lives={};
-
     auto& world=racers[0];
     world.start(mode,seed);
     world.trafficLimit_=count*Sim::trafficPerSeat;
@@ -28,7 +24,6 @@ void Team::start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::a
         r.halfWidth_=models[i].halfWidth;
         r.halfLength_=models[i].halfLength;
         r.player.x=laneX(grid[i]);
-        lives[i]=mode==Mode::Flow?3:0;
         // Avoid a spawn burst from identical timers across the grid.
         r.spawnTime_+=.12f*i;
         r.rearSpawnTime_+=.64f*i;
@@ -141,61 +136,7 @@ bool Team::separate(int a,int b) {
     return true;
 }
 
-// Return behind the nearest moving teammate when possible. Reserve a clear
-// corridor in both directions, including the destination of merging traffic.
-bool Team::rejoin(int seat) {
-    auto& self=racers[seat];
-    const Player* pack=nullptr;
-    for(int i=0;i<count;++i) {
-        const auto& p=racers[i].player;
-        if(i==seat||!active(i)||p.s<self.player.s-50) continue;
-        if(!pack||std::abs(p.s-self.player.s)<std::abs(pack->s-self.player.s)) pack=&p;
-    }
-    const double anchor=pack?std::max(pack->s-22,self.player.s):self.player.s;
-    constexpr int grid[]={1,2,0,3};
-    const auto& world=racers[0];
-    for(int slot=0;slot<18;++slot) {
-        const double s=anchor+((slot%2)?-1:1)*((slot+1)/2)*13.;
-        if(s<0) continue;
-        for(int j=0;j<kLaneCount;++j) {
-            const int lane=grid[(seat+j)%kLaneCount];
-            const float x=laneX(lane);
-            bool safe=true;
-            for(int k=0;k<count&&safe;++k) {
-                if(k==seat||!active(k)) continue;
-                const auto& p=racers[k].player;
-                if(std::abs(p.x-x)<2.9f && std::abs(p.s-s)<32) safe=false;
-            }
-            for(std::size_t k=0;k<world.cars.size()&&safe;++k) {
-                const auto& car=world.cars[k];
-                if(car.s-s < -20 || car.s-s > 35) continue;
-                if(world.occupies(world.drivers_[k],lane)||std::abs(car.x-x)<2.8f) safe=false;
-            }
-            if(!safe) continue;
-            self.player={};
-            self.player.x=x;
-            self.player.s=s;
-            self.player.speed=pack?std::clamp(pack->speed,23.f,34.f):28.5f;
-            self.player.gear=3;
-            self.player.rpm=1050+self.player.speed*6750/40;
-            self.transfer_=self.lateralLoad_=self.yawRate_=self.drive_=self.brakes_=0;
-            self.laneVelocity_=self.shiftTime_=0;
-            self.impactLock_=.8f;
-            self.crashed=false;
-            for(auto& driver:racers[0].drivers_) {
-                auto& mark=driver.pass[seat];
-                mark.approached=mark.touching=false;
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 void Team::retire(int i) {
-    repairTicks_[i]=0;
-    repair[i]=0;
-    lives[i]=0;
     racers[i].finished=true;
     racers[i].crashed=false;
     racers[i].player.speed=0;
@@ -208,10 +149,6 @@ void Team::step(const std::array<DriveInput,4>& inputs) {
     for(int i=0;i<count;++i) {
         auto& r=racers[i];
         r.advanceClock();
-        if(repairTicks_[i]) {
-            if(--repairTicks_[i]==0 && !rejoin(i)) repairTicks_[i]=12;
-            repair[i]=static_cast<float>(repairTicks_[i]*kStep);
-        }
         before[i]=r.player;
         if(active(i)) r.updatePlayer(inputs[i]);
     }
@@ -239,15 +176,7 @@ void Team::step(const std::array<DriveInput,4>& inputs) {
     for(int i=0;i<count;++i) {
         Sim& r=racers[i];
         if(active(i)) r.scorePasses(before[i],world,i,contact[i]);
-        if(r.finished&&r.crashed&& (world.mode==Mode::Rush||lives[i]>0)) {
-            for(int j=0;j<count;++j) touching_[i][j]=touching_[j][i]=false;
-            r.player.speed=r.player.impact=r.player.steer=0;
-            if(world.mode==Mode::Rush||--lives[i]>0) {
-                repairTicks_[i]=360;
-                repair[i]=3;
-                r.finished=false;
-            }
-        }
+        if(r.crashed) r.player.speed=r.player.impact=r.player.steer=0;
         any|=!r.finished;
     }
     populate();
@@ -333,15 +262,10 @@ bool Team::verify(std::ostream& report) {
     a.score=800;
     a.hit(1);
     team.step(inputs);
-    const bool repairing=team.repair[0]==3 && team.lives[0]==2 && !a.finished;
-    for(int tick=0;tick<360;++tick) team.step(inputs);
-    check(repairing && !team.repair[0] && !a.crashed && a.player.integrity==1 && a.score==800 &&
-          std::abs(a.player.s-b.player.s)<130 && a.passes==0,
-          "three-second repair rejoins safely without free pass awards");
-    team.lives[0]=team.lives[1]=1;
-    a.impactLock_=0;
-    a.hit(1);
-    team.step(inputs);
+    const double wreck=a.player.s;
+    for(int tick=0;tick<480;++tick)team.step(inputs);
+    check(a.crashed&&a.finished&&a.player.integrity==0&&a.player.s==wreck&&a.score==800,
+          "Wrecked seat stays out without repair, relocation or bonus points");
     bool solo=a.finished&&!team.finished;
     double at=b.player.s;
     for(int tick=0;tick<100;++tick) team.step(inputs);
@@ -361,7 +285,7 @@ bool Team::verify(std::ostream& report) {
         for(int i=0;i<4;++i) {
             inputs[i].throttle=i==0?0.f:1.f;
             inputs[i].brake=i==0?1.f:0.f;
-            inputs[i].steer=static_cast<float>((tick/90+i)%3-1)*.52f;
+            inputs[i].steer=i==0?0.f:static_cast<float>((tick/90+i)%3-1)*.52f;
         }
         team.step(inputs);
         repeat.step(inputs);

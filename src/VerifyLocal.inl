@@ -81,10 +81,12 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
     const auto time=team_.elapsed;
     button(VK_ESCAPE);update(all,.05);
     check(screen_==Screen::Pause&&time==team_.elapsed&&shot(1280,720,"39-pause"),"shared pause freezes all clocks");
-    button(VK_RETURN);
+    button(VK_UP);button(VK_RETURN);button(VK_DOWN);button(VK_RETURN);
+    check(screen_==Screen::Controls&&seat_==1&&team_.elapsed==time,"split pause opens second driver's controls");
+    button(VK_ESCAPE);button(VK_ESCAPE);button(VK_DOWN);button(VK_RETURN);
     const int old=profile_.best(Mode::Rush);
     for(int i=0;i<5401&&screen_==Screen::Driving;++i) update(all,1./60);
-    check(screen_==Screen::TeamResults&&team_.elapsed==90&&profile_.best(Mode::Rush)==old&&
+    check(screen_==Screen::TeamResults&&team_.finished&&team_.elapsed<=90&&profile_.best(Mode::Rush)==old&&
           crew_.totalBest()==teamScore()&&teamScore()>0&&shot(1280,720,"40-results"),"synchronized finish and separate team score");
     const auto seed=team_.racers[0].seed;
     button(VK_RETURN);

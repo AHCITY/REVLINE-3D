@@ -10,7 +10,7 @@ try {
         if($LASTEXITCODE){throw "Failed to compile $unit"}
     }
     $objects=(Get-ChildItem "$out/*.o").FullName
-    foreach($test in 'LanTest','Rooms','SnapshotTest'){
+    foreach($test in 'LanTest','Rooms','SnapshotTest','Refresh'){
         & $Compiler @common "tests/$test.cpp" @objects -lws2_32 -liphlpapi -lbcrypt -o "$out/$test.exe"
         if($LASTEXITCODE){throw "Failed to link $test"}
         & "$out/$test.exe"

@@ -85,7 +85,7 @@ private:
     std::filesystem::path crewPath_;
     Crew crew_,savedCrew_;
     Room net_;
-    bool networkDrive_{},web_{},private_{true};
+    bool networkDrive_{},web_{},private_{};
     int netPage_{},netEdit_{},channel_{1};
     uint32_t driveRound_{};
     Identity driver_;
@@ -326,8 +326,8 @@ MenuView Game::menu() const {
     view.crashed=sim_.crashed;
     if(screen_==Screen::Network){networkMenu(view);return view;}
     if(networkDrive_&&screen_==Screen::Pause){
-        view.rows={{"Resume","",""},{"Leave room","",""}};
-        if(net_.host)view.rows.insert(view.rows.begin()+1,{"End drive for all","",""});
+        view.rows={{"Resume","",""},{"Controls","",""},{"Leave room","",""}};
+        if(net_.host)view.rows.insert(view.rows.begin()+2,{"End drive for all","",""});
         view.tip="The session continues while this menu is open.";
         return view;
     }
@@ -342,12 +342,12 @@ MenuView Game::menu() const {
     case Screen::Home:
         view.rows={row("Endless","Chain close passes in heavier traffic."),
             row("90-Second Rush","Same traffic every run. Beat your best."),
-            row("Practice","Lighter traffic and unlimited repairs."),
+            row("Practice","Lighter traffic without permanent damage."),
             row("Split screen","2-4 drivers. One highway, one team score."),
             row("Multiplayer","LAN and online rooms."),row("Local records"),row("Settings"),row("Controls"),row("Garage"),row("Quit")};
         break;
     case Screen::Pause:
-        view.rows={row("Resume"),row("Retry this seed"),row("Settings"),row("End run")};
+        view.rows={row("Resume"),row("Retry this seed"),row("Settings"),row("End run"),row("Controls")};
         break;
     case Screen::Results:
         view.rows={row("Retry this seed"),row(sim_.mode==Mode::Rush?"Local records":"New run"),row("Main menu")};
@@ -365,8 +365,12 @@ MenuView Game::menu() const {
             choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),row("Vehicle"),row("Back")};
         break;
     }
+    case Screen::DriverControls:
+        for(int i=0;i<crew_.count;++i)view.rows.push_back(row(crew_.seats[i].name.c_str()));
+        view.rows.push_back(row("Back"));
+        break;
     case Screen::Vehicle:
-        view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),row("Back")};
+        view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),choice("First-Person Camera FX",yesNo(s.cameraFx)),row("Back")};
         view.tip="Z   Left      X   Right      C   Hazards";
         break;
     case Screen::Display: {
@@ -425,6 +429,14 @@ void Game::settings(int row,int change) {
 void Game::back() {
     if(screen_==Screen::Network){networkBack();return;}
     if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=11;return;}
+    if(screen_==Screen::DriverControls){go(Screen::Pause);focus_=4;seat_=-1;return;}
+    if(screen_==Screen::Controls&&haveRun_){
+        if(networkDrive_){savedCrew_.solo=crew_.solo;saveError_=!savedCrew_.save(crewPath_);}
+        else saveCrew();
+        if(coop_&&!networkDrive_){go(Screen::DriverControls);focus_=seat_;}
+        else {go(Screen::Pause);focus_=networkDrive_?1:4;}
+        seat_=-1;return;
+    }
     if(networkDrive_){go(screen_==Screen::Driving?Screen::Pause:Screen::Driving);return;}
     switch(screen_) {
     case Screen::Driving:
@@ -464,13 +476,18 @@ void Game::back() {
 void Game::activate(int direction) {
     if(screen_==Screen::Network){networkAction(direction);return;}
     if(screen_==Screen::Vehicle){
-        if(focus_)back();
-        else {auto& on=profile_.settings.autoBlinkers;on=!on;persist();}
+        if(focus_==2)back();
+        else {auto& on=focus_?profile_.settings.cameraFx:profile_.settings.autoBlinkers;on=!on;persist();}
+        return;
+    }
+    if(screen_==Screen::DriverControls){
+        if(focus_>=crew_.count)back();else {seat_=focus_;go(Screen::Controls);}
         return;
     }
     if(screen_==Screen::Pause&&networkDrive_){
         if(!focus_)back();
-        else if(net_.host&&focus_==1){team_.finished=true;net_.finish();go(Screen::Network);}
+        else if(focus_==1){seat_=-1;go(Screen::Controls);}
+        else if(net_.host&&focus_==2){team_.finished=true;net_.finish();go(Screen::Network);}
         else networkBack();
         return;
     }
@@ -492,6 +509,7 @@ void Game::activate(int direction) {
         if(focus_==0) back();
         if(focus_==1) {if(coop_) beginTeam(true); else start(sim_.mode,sim_.seed);}
         if(screen_==Screen::Pause&&focus_==2) {settingsFrom_=screen_; go(Screen::Settings);}
+        if(screen_==Screen::Pause&&focus_==4){seat_=-1;go(coop_?Screen::DriverControls:Screen::Controls);}
         if(screen_==Screen::Pause&&focus_==3) {if(coop_) finishTeam(); else finish();}
         break;
     case Screen::Results:
@@ -638,23 +656,14 @@ void Game::frame(const RoadView& view,bool benchmark) {
     const int paint=previewing?crew_.seats[seat_].paint:profile_.settings.paint;
     vehicles_.useCar(previewing?seat_:-1);
     vehicles_.setFrame(view.menu?static_cast<float>(demoS_/18):sim_.elapsed,paint);
+    if(!view.menu&&view.camera==1)vehicles_.wings(sim_.cars,view.s,view.lateral,view.yaw,0,0);
     world_.draw(view,desktop_.width,desktop_.height);
     const float night=world_.night();
     const bool lights=view.menu?night>.32f:beams(night);
     vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
     if(lights) {
-        // Stop the road pool behind a car directly in the light path.
-        float limit=100;
-        const float angle=roadHeading(view.s)+view.yaw;
-        const float sine=std::sin(angle), cosine=std::cos(angle);
-        if(!view.menu&&!benchmark) for(const auto& c:sim_.cars) {
-            const float dz=static_cast<float>(c.s-view.s);
-            if(dz<=0||dz>95) continue;
-            const float dx=trackX(c.s,c.x,view.s)-view.lateral;
-            if(std::abs(dx*cosine-dz*sine)<c.halfWidth)
-                limit=std::min(limit,dz*cosine+dx*sine-c.halfLength);
-        }
-        vehicles_.headlights(view.s,view.lateral,view.yaw,night,limit);
+        vehicles_.headlights(view.s,view.lateral,view.yaw,night,
+            view.menu||benchmark?nullptr:&sim_.cars);
     }
     vehicles_.beginCars(night);
     const auto drawTraffic=[&](const Car& car) {
@@ -697,11 +706,12 @@ void Game::frame(const RoadView& view,bool benchmark) {
     if(cockpit) {
         Player cabin=sim_.player;
         cabin.s=view.s; cabin.x=view.lateral; cabin.yaw=view.yaw;
+        if(!view.cameraFx)vehicles_.setMotion({},lights,flashTime_>0);
         vehicles_.cockpit(cabin,night,sim_.cars);
     }
     world_.drawEffects(view,desktop_.width,desktop_.height);
     if(!benchmark&&screen_==Screen::Driving)
-        vehicles_.rearView(sim_.cars,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false);
+        vehicles_.rearView(sim_.cars,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false,view.yaw,cockpit);
     const RunView r=run();
     if(showroom_) return;
     if(screen_==Screen::Driving) ui_.hud(r);
@@ -729,7 +739,7 @@ void Game::render(float dt) {
     RoadView view;
     view.dt=dt;
     const auto& s=profile_.settings;
-    view.quality=s.quality; view.weather=s.weather;
+    view.quality=s.quality; view.weather=s.weather;view.cameraFx=s.cameraFx;
     view.camera=s.camera;
     view.firstPersonFov=static_cast<float>(s.firstPersonFov);
     view.chaseFov=static_cast<float>(s.chaseFov);
@@ -743,6 +753,7 @@ void Game::render(float dt) {
         view.lateral=mix(previous_.x,p.x,static_cast<float>(t));
         view.yaw=mix(previous_.yaw,p.yaw,static_cast<float>(t));
         view.speed=p.speed; view.steer=p.steer; view.impact=p.impact;
+        view.loadSide=p.lateralG;view.loadLong=p.longitudinalG;view.heave=motion_.lift;
     }
     frame(view);
 }
@@ -953,6 +964,9 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         Profile stored(directory/L"test-profile.txt");
         bool saved=screen_==Screen::Vehicle&&stored.load()&&!stored.settings.autoBlinkers;
         check(saved&&snapshot(L"01-vehicle.bmp"),"automatic blinkers off survives profile restart");
+        press(VK_DOWN);press(VK_LEFT);
+        check(stored.load()&&!stored.settings.cameraFx,"first-person FX preference survives restart");
+        press(VK_RIGHT);
         press(VK_ESCAPE);press(VK_ESCAPE);press(VK_RETURN);
         Buttons turn;turn.held['D']=true;
         for(int i=0;i<22;++i)update(turn,1./60);
@@ -997,6 +1011,19 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     for(int i=0;i<360&&screen_==Screen::Driving&&sim_.score==0;++i) update(throttle,1.0/60);
     check(sim_.score>0&&sim_.passes>0,"normal throttle input reaches an overtake and increases the score");
     check(snapshot(L"02-chase.bmp"),"chase rendering and instruments");
+    if(!profileOnly){
+        auto prior=sim_.cars;
+        sim_.cars.assign(1,Car{});
+        auto& lead=sim_.cars[0];
+        lead.x=lead.previousX=sim_.player.x+.6f;lead.body=Body::Sedan;
+        lead.s=lead.previousS=sim_.player.s+11;
+        lightOverride_=1;
+        check(snapshot(L"02-partial-beam.bmp"),"offset lead vehicle in low beam");
+        lead.x=lead.previousX=sim_.player.x;
+        lead.s=lead.previousS=sim_.player.s+7;
+        check(snapshot(L"02-close-beam.bmp"),"close lead vehicle in low beam");
+        sim_.cars=std::move(prior);lightOverride_=-1;
+    }
     if(!profileOnly) {
         settings(10,1);
         check(profile_.settings.classicHud&&snapshot(L"02-classic.bmp"),"Classic HUD is selectable");
@@ -1041,6 +1068,11 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     const float pausedAt=sim_.elapsed;
     update(throttle,.05);
     check(screen_==Screen::Pause&&sim_.elapsed==pausedAt,"pause freezes simulation");
+    press(VK_UP);press(VK_RETURN);
+    bool pausedControls=screen_==Screen::Controls;
+    press(VK_DOWN);press(VK_RETURN);press('R');press(VK_ESCAPE);
+    check(pausedControls&&crew_.solo.binds[0]=='R'&&screen_==Screen::Pause&&sim_.elapsed==pausedAt,"pause remaps throttle without restarting");
+    crew_.solo=defaults(0);saveCrew();focus_=0;
     press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
     check(screen_==Screen::Results&&profile_.best(Mode::Flow)>0,"End run saves a scored result");
     check(snapshot(L"06-results.bmp"),"results rendering");
