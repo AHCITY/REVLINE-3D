@@ -55,6 +55,7 @@ std::string timer(float seconds) {
 }
 float top(Screen s) {
     switch (s) {
+    case Screen::Network: case Screen::Vehicle: return 158;
     case Screen::Home: return 155;
     case Screen::Lobby: return 159;
     case Screen::Seat: return 173;
@@ -71,7 +72,8 @@ float top(Screen s) {
     }
 }
 float spacing(Screen s) {
-    if(s==Screen::Home) return 48;
+    if(s==Screen::Home) return 45;
+    if(s==Screen::Network)return 47;
     if(s==Screen::Lobby) return 47;
     if(s==Screen::Seat) return 53;
     if(s==Screen::Controls) return 37;
@@ -81,13 +83,14 @@ float spacing(Screen s) {
 }
 float menuWidth(Screen s) {
     if(s==Screen::Controls||s==Screen::Seat) return 504;
+    if(s==Screen::Network||s==Screen::Vehicle)return 508;
     if(s==Screen::Lobby) return 496;
     if(s==Screen::Records) return 640;
     if(s==Screen::Home) return 421;
     return s==Screen::Settings||s==Screen::Display||s==Screen::ConfirmDisplay ? 535 : 435;
 }
 float rowOffset(Screen screen,int i) {
-    return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=4?18:screen==Screen::Lobby&&i>=5?12:0);
+    return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=5?18:screen==Screen::Lobby&&i>=5?12:0);
 }
 } // namespace
 
@@ -494,7 +497,8 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
         rect(a,53,56*r.comboTime/5.2f,3,color);
     }
     right(edge,9,rush?timer(r.remaining):fixed(p.s/1000,2)+" KM",19,rush&&r.remaining<10?kAmber:kWhite,1);
-    right(edge,35,"TEAM   "+count(s.total),15,color,1);
+    right(edge,35,s.rank.empty()?"TEAM   "+count(s.total):s.rank,15,color,1);
+    if(!s.connection.empty()) center(width_*.5f,91,s.connection,15,kAmber,1);
     if(r.mode!=Mode::Practice) {
         for(int i=0;i<6;++i) {
             rect(edge-16-i*19,60,16,4,kLine);
@@ -625,7 +629,7 @@ void Interface::menu(const MenuView& m) const {
     if(m.screen==Screen::Home) {
         text(x-2,y+46,"REV",72,kWhite,2);
         text(x+measure("REV",72,2)-2,y+46,"LINE",72,kMint,2);
-        line(x,y+352,w);
+        line(x,y+386,w);
         if(m.profile&&m.profile->best(Mode::Flow)>0) {
             right(rightEdge,y+35,"ENDLESS BEST",13,kSoft,1);
             right(rightEdge,y+56,count(m.profile->best(Mode::Flow)),33,kWhite,2);
@@ -642,6 +646,8 @@ void Interface::menu(const MenuView& m) const {
         if(m.screen==Screen::Display) label="Display";
         if(m.screen==Screen::ConfirmDisplay) label="Keep display changes?";
         if(m.screen==Screen::Garage) label="Garage";
+        if(m.screen==Screen::Network) label=m.heading.c_str();
+        if(m.screen==Screen::Vehicle) label="Vehicle";
         text(x,y+68,label,m.screen==Screen::ConfirmDisplay?47.f:59.f,kWhite,2);
     }
     if(m.screen==Screen::Home&&!content.packages.empty()&&m.notice.empty()) {
@@ -650,7 +656,7 @@ void Interface::menu(const MenuView& m) const {
     }
     if(!m.notice.empty())
         text(x,y+(m.screen==Screen::ConfirmDisplay?175:m.screen==Screen::Display?147:668),m.notice,18,kAmber,1);
-    if(m.screen==Screen::Pause&&m.run&&!m.team) {
+    if(m.screen==Screen::Pause&&m.run&&!m.team&&m.tip.empty()) {
         text(x,y+164,std::string(modeTitle(m.run->mode))+"  /  "+(m.run->district?m.run->district:"Coast"),17,kSoft);
         text(x,y+201,count(m.run->score),52,kMint,2);
     }
@@ -701,8 +707,8 @@ void Interface::menu(const MenuView& m) const {
         text(x,y+306,"TEAM BEST    "+count(m.best),18,kWhite,1);
     }
     const float rx=rightEdge-530;
-    if(m.screen==Screen::Lobby||m.screen==Screen::TeamResults||(m.screen==Screen::Pause&&m.team)) {
-        const bool lobby=m.screen==Screen::Lobby;
+    if(m.drivers||m.screen==Screen::Lobby||m.screen==Screen::TeamResults||(m.screen==Screen::Pause&&m.team)) {
+        const bool lobby=m.screen==Screen::Lobby||(m.drivers&&!m.results);
         text(rx,y+102,lobby?"DRIVERS":"SCOREBOARD",17,kWhite,1);
         if(lobby&&m.best>0) right(rightEdge,y+102,"TEAM BEST    "+count(m.best),16,kMint,1);
         line(rx,y+132,530);
@@ -711,7 +717,7 @@ void Interface::menu(const MenuView& m) const {
             const float top=y+159+i*111;
             chip(rx,top,530,100,kPanel);
             rect(rx,top,4,100,d.tint);
-            text(rx+18,top+12,"P"+std::to_string(i+1),19,d.tint,1);
+            text(rx+18,top+12,"P"+std::to_string(d.number?d.number:i+1),19,d.tint,1);
             text(rx+65,top+11,d.name,21,kWhite,1);
             right(rightEdge-18,top+12,lobby?d.device:count(d.score),18,d.online?d.tint:kAmber,1);
             if(lobby) {
@@ -719,7 +725,7 @@ void Interface::menu(const MenuView& m) const {
                 text(rx+18,top+70,d.keys,14,kSoft,1);
             } else {
                 text(rx+18,top+55,fixed(d.distance/1000,2)+" KM",18,kSoft,1);
-                text(rx+170,top+55,std::to_string(d.passes)+" PASSES",18,kWhite,1);
+                text(rx+170,top+55,std::to_string(d.passes)+(d.passes==1?" PASS":" PASSES"),18,kWhite,1);
                 right(rightEdge-18,top+55,std::to_string(d.combo)+" BEST CHAIN",18,kSoft,1);
             }
         }
@@ -753,7 +759,7 @@ void Interface::menu(const MenuView& m) const {
         const Row& row=m.rows[i];
         const bool focus=static_cast<int>(i)==m.focus;
         const float rowY=y+rowOffset(m.screen,static_cast<int>(i));
-        const bool utility=m.screen==Screen::Home&&i>=4;
+        const bool utility=m.screen==Screen::Home&&i>=5;
         const float label=utility?17.f:19.f;
         const float ty=rowY+(step-4-label*1.24f)*.5f;
         if(focus||!utility) chip(x,rowY,w,step-4,focus?0x15413ff5:0x0a1924d8);
@@ -769,7 +775,7 @@ void Interface::menu(const MenuView& m) const {
         } else if(focus) right(x+w-14,ty,">",19,kMint,1);
     }
     if(m.focus>=0&&m.focus<static_cast<int>(m.rows.size())&&
-       ((m.screen==Screen::Home&&m.focus<4)||m.screen==Screen::Display)) {
+       ((m.screen==Screen::Home&&m.focus<5)||m.screen==Screen::Display)) {
         const auto& description=m.rows[static_cast<std::size_t>(m.focus)].description;
         if(!description.empty()) text(x,y+(m.screen==Screen::Display?413:633),description,15,kSoft);
     }

@@ -14,7 +14,7 @@ if (-not $Compiler) { throw 'A 64-bit MinGW-w64 C++ compiler is required. Pass -
 
 $release = Join-Path $project 'dist'
 if ($Stage) { $release = Join-Path $project '.qa\rev\staging' }
-$windows = Join-Path $release 'Windows-x64-1.5.0'
+$windows = Join-Path $release 'Windows-x64-1.6.0'
 New-Item -ItemType Directory -Path $windows -Force | Out-Null
 $binary = Join-Path $windows 'Revline.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $project 'src') -Filter '*.cpp' | ForEach-Object FullName)
@@ -33,7 +33,7 @@ if (Test-Path -LiteralPath $asset) {
 }
 $options = @('-std=c++17','-O2','-DNOMINMAX','-DUNICODE','-D_UNICODE','-Wall','-Wextra','-Wpedantic',
     '-static','-static-libgcc','-static-libstdc++','-municode','-mwindows')
-& $Compiler @options @sources '-o' $binary '-lopengl32' '-lglu32' '-lgdi32' '-luser32' '-lwinmm' '-lshell32'
+& $Compiler @options @sources '-o' $binary '-lopengl32' '-lglu32' '-lgdi32' '-luser32' '-lwinmm' '-lshell32' '-lws2_32' '-liphlpapi' '-lbcrypt'
 if ($LASTEXITCODE -ne 0) { throw 'Revline C++ build failed.' }
 
 $mods=Join-Path $project 'mods'
@@ -45,9 +45,10 @@ $cs=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $managerFiles=Get-ChildItem -LiteralPath (Join-Path $project 'manager') -Filter '*.cs' | ForEach-Object FullName
 & $cs /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 "/win32icon:$project\assets\RevlineManager.ico" "/out:$manager" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll @managerFiles
 if ($LASTEXITCODE -ne 0) {throw 'Content Manager compilation failed.'}
+& (Join-Path $project 'online\Build.ps1') -OutputDir $windows
 if ($Package) {
-    $archive = Join-Path $release 'Revline-1.5.0-Windows-x64.zip'
+    $archive = Join-Path $release 'Revline-1.6.0-Windows-x64.zip'
     $documents = @((Join-Path $project 'README.md'),(Join-Path $project 'Credits.md'),(Join-Path $project 'Release-1.5.md'),(Join-Path $project 'Modding.md'),(Join-Path $project 'LICENSE.txt'),$mods)
-    Compress-Archive -LiteralPath (@($binary,$manager)+$documents) -DestinationPath $archive -Force
+    Compress-Archive -LiteralPath (@($binary,$manager,(Join-Path $windows 'online'),(Join-Path $project 'Multiplayer.md'))+$documents) -DestinationPath $archive -Force
 }
 Get-Item -LiteralPath $binary | Select-Object FullName, Length

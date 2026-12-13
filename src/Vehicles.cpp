@@ -250,7 +250,7 @@ void lamps(const Shape& sh, bool brake, bool front, float night, int signal, flo
         color(front ? white : red);
         quad({lo,y,z+(front ? -.004f : .005f)},{hi,y,z+(front ? -.004f : .005f)},
              {hi,top,z+(front ? -.004f : .005f)},{lo,top,z+(front ? -.004f : .005f)});
-        const float level=signal==static_cast<int>(side)?blink(signalTime):0;
+        const float level=(signal==2||signal==static_cast<int>(side))?blink(signalTime):0;
         const float sx=side*.758f,sz=z+(front?-.011f:.012f);
         if(level>0) {
             const float power=.21f+.79f*level;
@@ -666,8 +666,9 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
             glDisable(GL_TEXTURE_2D);glDepthMask(GL_FALSE);glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA,GL_ONE);
-            for(float end:{-1.f,1.f}) {
-                const float cx=car.signal*.84f;
+            for(int side:{-1,1}) for(float end:{-1.f,1.f}) {
+                if(car.signal!=2&&car.signal!=side) continue;
+                const float cx=side*.84f;
                 const float z=end*(custom?(end<0?model.frontZ:model.rearZ):2.22f);
                 glBegin(GL_TRIANGLE_FAN);
                 color({1,.34f,.025f},1,glow*(.075f+.23f*night));vert({cx,.026f,z});

@@ -71,8 +71,28 @@ inline float blink(float seconds) {
 struct Indicator {
     int side{};
     float age{},hold{};
-    void tick(float steer) {
-        if(std::abs(steer)>.24f) {
+    bool manual{}, waitForCenter{};
+    void select(int direction) {
+        if(direction!=1 && direction!=-1 && direction!=2 && direction!=0) return;
+        const int next=(manual && side==direction)?0:direction;
+        if(next!=side) age=0;
+        side=next;
+        hold=0;
+        manual=side!=0;
+        // Cancelling mid-turn must not immediately re-arm the automatic lamp.
+        waitForCenter=!manual;
+    }
+    void tick(float steer,bool automatic=true) {
+        if(manual) {
+            age=std::fmod(age+static_cast<float>(kStep),.74f);
+            return;
+        }
+        if(std::abs(steer)<.16f) waitForCenter=false;
+        if(!automatic) {
+            side=0;age=hold=0;
+            return;
+        }
+        if(!waitForCenter && std::abs(steer)>.24f) {
             const int next=steer>0?1:-1;
             if(side!=next) {side=next;age=0;}
             hold=1.22f;

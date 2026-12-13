@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <filesystem>
@@ -39,6 +40,7 @@ struct Widget {
     unsigned color;
 };
 struct Content {
+    std::uint64_t fingerprint=14695981039346656037ULL;
     Tuning tune;
     CarModel player;
     struct Entry { std::string id; CarModel car; };

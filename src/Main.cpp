@@ -1,4 +1,5 @@
 #include "Desktop.h"
+#include "Room.h"
 #include "Crew.h"
 #include "Interface.h"
 #include "Perf.h"
@@ -82,7 +83,22 @@ private:
         bool braking{},armed{};
     };
     std::filesystem::path crewPath_;
-    Crew crew_;
+    Crew crew_,savedCrew_;
+    Room net_;
+    bool networkDrive_{},web_{},private_{true};
+    int netPage_{},netEdit_{},channel_{1};
+    uint32_t driveRound_{};
+    Identity driver_;
+    std::string invite_;
+    void networkMenu(MenuView&) const;
+    void networkAction(int);
+    void networkBack();
+    void networkText(const Buttons&);
+    void networkTick(const Buttons&,double);
+    void setupNetworkDrive();
+    void endNetworkDrive();
+    void connectRoom(bool,uint64_t,std::string);
+    void signalInput(const Buttons&,Indicator&) const;
     PassGrade teamGrade_{};
     Team team_;
     std::array<SeatState,4> state_{};
@@ -156,6 +172,8 @@ bool Game::open(HINSTANCE instance,bool hidden) {
     }
     vehicles_.init();
     crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
+    driver_.paint=profile_.settings.paint;
+    driver_.name=crew_.seats[0].name;
     if(hidden) {crew_.solo=defaults(0);}
     visibleTraffic_.reserve(185);
     exclusiveAvailable_=desktop_.exclusiveSupported();
@@ -170,6 +188,7 @@ bool Game::open(HINSTANCE instance,bool hidden) {
     return true;
 }
 void Game::shutdown() {
+    net_.close();
     sound_.shutdown();
     vehicles_.release();
     world_.release();
@@ -305,6 +324,13 @@ MenuView Game::menu() const {
     view.recordMode=recordMode_;
     view.personalBest=personalBest_;
     view.crashed=sim_.crashed;
+    if(screen_==Screen::Network){networkMenu(view);return view;}
+    if(networkDrive_&&screen_==Screen::Pause){
+        view.rows={{"Resume","",""},{"Leave room","",""}};
+        if(net_.host)view.rows.insert(view.rows.begin()+1,{"End drive for all","",""});
+        view.tip="The session continues while this menu is open.";
+        return view;
+    }
     crewMenu(view);
     if(screen_==Screen::Home||screen_==Screen::Pause) view.notice=warning_;
     const auto& s=profile_.settings;
@@ -318,7 +344,7 @@ MenuView Game::menu() const {
             row("90-Second Rush","Same traffic every run. Beat your best."),
             row("Practice","Lighter traffic and unlimited repairs."),
             row("Split screen","2-4 drivers. One highway, one team score."),
-            row("Local records"),row("Settings"),row("Controls"),row("Garage"),row("Quit")};
+            row("Multiplayer","LAN and online rooms."),row("Local records"),row("Settings"),row("Controls"),row("Garage"),row("Quit")};
         break;
     case Screen::Pause:
         view.rows={row("Resume"),row("Retry this seed"),row("Settings"),row("End run")};
@@ -336,9 +362,13 @@ MenuView Game::menu() const {
             choice("Engine volume",std::to_string(s.engine)+"%"),
             choice("Steering sensitivity",std::to_string(s.sensitivity)+"%"),
             choice("Handling",s.classicHandling?"Classic 1.2":"Sport"),
-            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),row("Back")};
+            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),row("Vehicle"),row("Back")};
         break;
     }
+    case Screen::Vehicle:
+        view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),row("Back")};
+        view.tip="Z   Left      X   Right      C   Hazards";
+        break;
     case Screen::Display: {
         const auto& c=proposedDisplay_;
         const bool borderless=c.mode==DisplayMode::Borderless;
@@ -393,6 +423,9 @@ void Game::settings(int row,int change) {
     persist();
 }
 void Game::back() {
+    if(screen_==Screen::Network){networkBack();return;}
+    if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=11;return;}
+    if(networkDrive_){go(screen_==Screen::Driving?Screen::Pause:Screen::Driving);return;}
     switch(screen_) {
     case Screen::Driving:
         hornTime_=flashTime_=0;
@@ -411,7 +444,7 @@ void Game::back() {
     case Screen::Controls:
         saveCrew();
         if(seat_>=0) {go(Screen::Seat);focus_=5;break;}
-        go(Screen::Home);focus_=6;break;
+        go(Screen::Home);focus_=7;break;
     case Screen::Seat: saveCrew();go(Screen::Lobby);focus_=5+seat_;break;
     case Screen::TeamResults: toLobby(); break;
     case Screen::Lobby:
@@ -429,6 +462,18 @@ void Game::back() {
     }
 }
 void Game::activate(int direction) {
+    if(screen_==Screen::Network){networkAction(direction);return;}
+    if(screen_==Screen::Vehicle){
+        if(focus_)back();
+        else {auto& on=profile_.settings.autoBlinkers;on=!on;persist();}
+        return;
+    }
+    if(screen_==Screen::Pause&&networkDrive_){
+        if(!focus_)back();
+        else if(net_.host&&focus_==1){team_.finished=true;net_.finish();go(Screen::Network);}
+        else networkBack();
+        return;
+    }
     switch(screen_) {
     case Screen::Home:
         if(focus_<3) {
@@ -436,10 +481,11 @@ void Game::activate(int direction) {
             const auto seed=mode==Mode::Rush ? rushSeed : (desktop_.hidden ? verificationSeed : newSeed());
             start(mode,seed);
         } else if(focus_==3) toLobby();
-        else if(focus_==4) {recordMode_=Mode::Flow; go(Screen::Records);}
-        else if(focus_==5) {settingsFrom_=screen_; go(Screen::Settings);}
-        else if(focus_==6) {seat_=-1;go(Screen::Controls);}
-        else if(focus_==7) go(Screen::Garage);
+        else if(focus_==4) {netPage_=0;go(Screen::Network);}
+        else if(focus_==5) {recordMode_=Mode::Flow; go(Screen::Records);}
+        else if(focus_==6) {settingsFrom_=screen_; go(Screen::Settings);}
+        else if(focus_==7) {seat_=-1;go(Screen::Controls);}
+        else if(focus_==8) go(Screen::Garage);
         else desktop_.alive=false;
         break;
     case Screen::Pause:
@@ -456,7 +502,8 @@ void Game::activate(int direction) {
         } else back();
         break;
     case Screen::Settings:
-        if(focus_==11) back();
+        if(focus_==12) back();
+        else if(focus_==11)go(Screen::Vehicle);
         else if(focus_==1) {
             proposedDisplay_=profile_.settings.display;
             displayNotice_.clear();
@@ -498,12 +545,19 @@ void Game::activate(int direction) {
 }
 void Game::update(const Buttons& b,double dt) {
     controller_=b.controller;
+    if(net_.stage!=Room::Idle){
+        auto prev=screen_;auto stage=net_.stage;
+        networkTick(b,dt);
+        if(screen_!=prev||net_.stage!=stage){focus_=0;netEdit_=0;warning_=net_.stage==Room::Idle?warning_:"";return;}
+        if(screen_==Screen::Network)focus_=std::clamp(focus_,0,int(menu().rows.size())-1);
+    }
+    if(netEdit_){networkText(b);return;}
     if(testing_) {
         if(b.hit(VK_ESCAPE)||b.pad(XINPUT_GAMEPAD_START)) testing_=false;
         return;
     }
     if(capture_||editingName_) {captureInput(b);return;}
-    if(b.hit(VK_F11)&&screen_!=Screen::ConfirmDisplay) {
+    if(net_.stage==Room::Idle&&b.hit(VK_F11)&&screen_!=Screen::ConfirmDisplay) {
         auto config=profile_.settings.display;
         config.mode=config.mode==DisplayMode::Windowed?DisplayMode::Borderless:DisplayMode::Windowed;
         previewDisplay(config);
@@ -517,10 +571,12 @@ void Game::update(const Buttons& b,double dt) {
         return;
     }
     if(screen_==Screen::Driving) {
+        if(networkDrive_)return;
         if(coop_) {updateTeam(b,dt);return;}
         if(!connected(crew_.solo.device,b)) {
             back();warning_="Controller disconnected. Reconnect or end this run.";return;
         }
+        signalInput(b,soloIndicator_);
         auto command=sample(crew_.solo,b,true);
         if(command.lights)
             lightOverride_=!(lightOverride_<0 ? world_.night()>.32f : lightOverride_!=0);
@@ -540,7 +596,7 @@ void Game::update(const Buttons& b,double dt) {
             previous_=sim_.player;
             sim_.step(input);
             motion_.step(previous_,sim_.player);
-            soloIndicator_.tick(sim_.player.steer);
+            soloIndicator_.tick(sim_.player.steer,profile_.settings.autoBlinkers);
             accumulator_-=kStep;
             if(sim_.finished) {finish();break;}
         }
@@ -568,7 +624,7 @@ void Game::update(const Buttons& b,double dt) {
     if(direction) {focus_=cycle(focus_,direction,total); ++uiEvent_;}
     const int change=static_cast<int>(b.hit(VK_RIGHT)||b.pad(XINPUT_GAMEPAD_DPAD_RIGHT))-
                      static_cast<int>(b.hit(VK_LEFT)||b.pad(XINPUT_GAMEPAD_DPAD_LEFT));
-    if(change&&(screen_==Screen::Seat||screen_==Screen::Lobby||screen_==Screen::Controls)&&
+    if(change&&(screen_==Screen::Network||screen_==Screen::Vehicle||screen_==Screen::Seat||screen_==Screen::Lobby||screen_==Screen::Controls)&&
        current.rows[focus_].adjustable) {activate(change);++uiEvent_;return;}
     if(change&&screen_==Screen::Settings&&focus_<11) {settings(focus_,change);++uiEvent_;}
     if(change&&screen_==Screen::Display&&focus_<2) {displayChoice(focus_,change);++uiEvent_;}
@@ -654,7 +710,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         m.run=&r;
         // Sample hover after submitting the 3D scene, as close to presentation
         // as possible. Avoid stealing focus from keyboard or controller input.
-        if(!testing_&&!capture_&&!editingName_&&desktop_.active&&!desktop_.hidden&&desktop_.keys.mouseMoved&&!desktop_.keys.click&&
+        if(!netEdit_&&!testing_&&!capture_&&!editingName_&&desktop_.active&&!desktop_.hidden&&desktop_.keys.mouseMoved&&!desktop_.keys.click&&
            !desktop_.keys.padPressed&&!desktop_.keys.hit(VK_UP)&&!desktop_.keys.hit(VK_DOWN)) {
             POINT cursor;
             if(GetCursorPos(&cursor)&&ScreenToClient(desktop_.window,&cursor)) {
@@ -715,10 +771,12 @@ void Game::audio() {
         }
     }
     if(coop_&&haveRun_) {
-        int lead=0;
+        int lead=networkDrive_?net_.me:0;
         for(int i=0;i<team_.count;++i) {
             const auto& car=team_.racers[i];
+            if(networkDrive_&&net_.players[i].gone)continue;
             if(team_.racers[lead].crashed&&!car.crashed) lead=i;
+            if(networkDrive_&&std::abs(car.player.s-team_.racers[net_.me].player.s)>65)continue;
             if(state_[i].horn>0&&a.driving) a.horn=true;
             a.peerRpm[i]=car.crashed?0.f:car.player.rpm;
             a.peerLoad[i]=car.player.load;
@@ -731,7 +789,7 @@ void Game::audio() {
         a.trafficDistance=100;
         for(int i=0;i<team_.count;++i) {
             const auto& driver=team_.racers[i];
-            if(driver.crashed) continue;
+            if(driver.crashed||(networkDrive_&&i!=lead)) continue;
             a.impact=std::max(a.impact,driver.player.impact);
             for(const auto& c:team_.racers[0].cars) {
                 const float gap=static_cast<float>(c.s-driver.player.s);
@@ -774,7 +832,12 @@ void Game::loop() {
         tickDisplayConfirmation();
         if(!desktop_.active||!desktop_.visible) {
             previouslyActive=false;
-            if(screen_==Screen::Driving) back();
+            if(net_.stage!=Room::Idle){
+                auto old=net_.stage;
+                networkTick(Buttons{},dt);
+                if(net_.stage!=old)focus_=netEdit_=0;
+            }
+            else if(screen_==Screen::Driving) back();
             audio();
             MsgWaitForMultipleObjectsEx(0,nullptr,30,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             if(!desktop_.visible) continue;
@@ -808,6 +871,7 @@ void Game::loop() {
     shutdown();
 }
 
+#include "NetworkPlay.inl"
 #include "LocalPlay.inl"
 
 bool Game::preview(const std::filesystem::path& path,bool thumbnail) {
@@ -882,6 +946,23 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         return desktop_.capture(directory/name);
     };
     check(snapshot(L"01-menu.bmp"),"hidden desktop draws the title screen");
+    if(!profileOnly){
+        for(int i=0;i<6;++i)press(VK_DOWN);
+        press(VK_RETURN);press(VK_UP);press(VK_UP);press(VK_RETURN);
+        press(VK_LEFT);
+        Profile stored(directory/L"test-profile.txt");
+        bool saved=screen_==Screen::Vehicle&&stored.load()&&!stored.settings.autoBlinkers;
+        check(saved&&snapshot(L"01-vehicle.bmp"),"automatic blinkers off survives profile restart");
+        press(VK_ESCAPE);press(VK_ESCAPE);press(VK_RETURN);
+        Buttons turn;turn.held['D']=true;
+        for(int i=0;i<22;++i)update(turn,1./60);
+        bool disabled=!soloIndicator_.side;
+        press('Z');bool manual=soloIndicator_.side==-1;
+        press('C');bool both=soloIndicator_.side==2;
+        press('C');
+        check(disabled&&manual&&both&&soloIndicator_.side==0,"manual and hazard keys work with automatic blinkers off");
+        haveRun_=false;profile_.settings.autoBlinkers=true;persist();go(Screen::Home);
+    }
     if(!profileOnly) {
         // Exercise the actual window queue with multiple crossings per frame.
         bool accurate=true;
@@ -890,12 +971,12 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         for(int n=0;n<160;++n) {
             const auto t=Clock::now();
             for(int j=0;j<25;++j) {
-                const int index=(n*5+j)%9;
-                PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,175+48*index+(index>=4?18:0)));
+                const int index=(n*5+j)%10;
+                PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,175+45*index+(index>=5?18:0)));
             }
             desktop_.poll();
             update(desktop_.keys,1./120);
-            accurate&=focus_==(n*5+24)%9;
+            accurate&=focus_==(n*5+24)%10;
             render(1.f/120);
             glFinish();
             times[n]=std::chrono::duration<double,std::milli>(Clock::now()-t).count();
@@ -903,7 +984,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         std::sort(times.begin(),times.end());
         check(accurate,"4000 queued mouse moves select the latest row in all 160 frames");
         report<<"Menu queue through GPU completion median "<<times[80]<<" ms, p95 "<<times[152]<<" ms, excluding presentation.\n";
-        PostMessageW(desktop_.window,WM_LBUTTONDOWN,0,MAKELPARAM(160,175+48*6+18));
+        PostMessageW(desktop_.window,WM_LBUTTONDOWN,0,MAKELPARAM(160,175+45*7+18));
         PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,195));
         desktop_.poll();
         update(desktop_.keys,1./60);
@@ -1004,11 +1085,11 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     check(screen_==Screen::Driving&&profile_.settings.display.mode==DisplayMode::Borderless,
           "elapsed confirmation deadline reverts to the last kept mode");
     press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);press(VK_ESCAPE);
-    for(int i=0;i<7;++i) press(VK_DOWN);
+    for(int i=0;i<8;++i) press(VK_DOWN);
     press(VK_RETURN);
     check(screen_==Screen::Garage,"garage has its own menu");
     press(VK_ESCAPE);
-    for(int i=0;i<6;++i) press(VK_DOWN);
+    for(int i=0;i<7;++i) press(VK_DOWN);
     press(VK_RETURN);
     check(screen_==Screen::Controls&&snapshot(L"10-controls.bmp"),"controls show camera, horn and lights");
     press(VK_ESCAPE);

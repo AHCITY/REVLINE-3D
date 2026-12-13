@@ -192,6 +192,15 @@ bool Team::rejoin(int seat) {
     return false;
 }
 
+void Team::retire(int i) {
+    repairTicks_[i]=0;
+    repair[i]=0;
+    lives[i]=0;
+    racers[i].finished=true;
+    racers[i].crashed=false;
+    racers[i].player.speed=0;
+}
+
 void Team::step(const std::array<DriveInput,4>& inputs) {
     if(finished || !count) return;
     Sim& world=racers[0];

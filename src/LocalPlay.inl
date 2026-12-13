@@ -206,6 +206,7 @@ void Game::updateTeam(const Buttons& b,double dt) {
             back();warning_=crew_.seats[i].name+" disconnected. Reconnect the controller to resume.";
             return;
         }
+        if(i==0)signalInput(b,d.indicator);
         auto c=sample(map,b);
         tune(c.drive);inputs[i]=c.drive;
         if(!c.horn||actionPressed(map,6,b)) d.armed=true;
@@ -237,7 +238,7 @@ void Game::updateTeam(const Buttons& b,double dt) {
                 world_.useView(i+1);world_.resetCamera();world_.useView(0);
             }
             d.motion.step(d.previous,r.player);
-            if(r.crashed) d.indicator={};else d.indicator.tick(r.player.steer);
+            if(r.crashed) d.indicator={};else d.indicator.tick(r.player.steer,profile_.settings.autoBlinkers);
             if(events[i]!=r.event.id) {d.eventAge=0;teamGrade_=r.event.grade;++audioEvent_;}
         }
         accumulator_-=kStep;
@@ -248,9 +249,10 @@ void Game::updateTeam(const Buttons& b,double dt) {
 void Game::renderTeam(float dt) {
     const auto& s=profile_.settings;
     const int n=team_.count,W=desktop_.width,H=desktop_.height;
-    const auto tiles=splitTiles(W,H,n,crew_.layout);
+    auto tiles=splitTiles(W,H,n,crew_.layout);
+    if(networkDrive_){tiles={};tiles[net_.me]={0,0,W,H};}
     const bool live=screen_==Screen::Driving;
-    const float blend=live?static_cast<float>(std::clamp(accumulator_/kStep,0.,1.)):1.f;
+    const float blend=live&&!networkDrive_?static_cast<float>(std::clamp(accumulator_/kStep,0.,1.)):1.f;
     // Sample all vehicles once. Mirrors, other players and the cameras see the same tick.
     visibleTraffic_.clear();
     for(auto c:team_.racers[0].cars) {
@@ -269,7 +271,7 @@ void Game::renderTeam(float dt) {
         peer.seat=i;peer.signal=d.indicator.side;peer.signalTime=d.indicator.age;
         peer.bright=d.flash>0;
         peer.lampsOn=peer.bright||(d.lights<0?content.condition(peer.s,false)>.32f:d.lights!=0);
-        if(!team_.racers[i].crashed) visibleTraffic_.push_back(peers_[i]);
+        if(!team_.racers[i].crashed&&(!networkDrive_||!net_.players[i].gone)) visibleTraffic_.push_back(peers_[i]);
     }
     const auto lights=[&](int i) {return peers_[i].lampsOn;};
     glEnable(GL_SCISSOR_TEST);
@@ -279,7 +281,7 @@ void Game::renderTeam(float dt) {
         const auto& racer=team_.racers[i];
         int k=i;
         if(racer.finished) {
-            for(int j=1;j<n;++j) if(!team_.racers[(i+j)%n].crashed) {k=(i+j)%n;break;}
+            for(int j=1;j<n;++j) if(!team_.racers[(i+j)%n].crashed&&(!networkDrive_||!net_.players[(i+j)%n].gone)) {k=(i+j)%n;break;}
         }
         world_.useView(i+1);
         if(state_[i].watch!=k) {world_.resetCamera();state_[i].watch=k;}
@@ -289,9 +291,9 @@ void Game::renderTeam(float dt) {
         RoadView v;
         v.dt=live?dt:0;v.s=car.s;v.lateral=car.x;v.yaw=car.yaw;
         v.speed=p.speed;v.steer=p.steer;v.impact=p.impact;
-        v.camera=state_[i].camera;v.quality=s.quality;v.weather=s.weather;
+        v.camera=state_[i].camera;v.quality=s.quality;v.weather=networkDrive_?net_.weather:s.weather;
         v.firstPersonFov=static_cast<float>(s.firstPersonFov);v.chaseFov=static_cast<float>(s.chaseFov);
-        v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=n;v.car=&models_[k];
+        v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=networkDrive_?1:n;v.car=&models_[k];
         glScissor(v.viewportX,v.viewportY,tile.w,tile.h);
         world_.draw(v,tile.w,tile.h);
         const float night=world_.night();
@@ -303,7 +305,7 @@ void Game::renderTeam(float dt) {
         for(int a=1;a<=n;++a) {
             int j=(k+a)%n;
             const auto& source=peers_[j];
-            if(!lights(j)||team_.racers[j].crashed||source.s<v.s-88||source.s>v.s+170) continue;
+            if((networkDrive_&&net_.players[j].gone)||!lights(j)||team_.racers[j].crashed||source.s<v.s-88||source.s>v.s+170) continue;
             const float angle=roadHeading(source.s)+source.yaw;
             const float sn=std::sin(angle),cs=std::cos(angle);
             float stop=100;
@@ -332,7 +334,7 @@ void Game::renderTeam(float dt) {
         }
         for(int j=0;j<n;++j) {
             const auto& other=peers_[j];
-            if(j==k||team_.racers[j].crashed||!world_.visible(other.s,other.x,1.1f,other.halfLength+1)) continue;
+            if((networkDrive_&&net_.players[j].gone)||j==k||team_.racers[j].crashed||!world_.visible(other.s,other.x,1.1f,other.halfLength+1)) continue;
             const bool ghost=std::abs(other.x-car.x)<car.halfWidth+other.halfWidth&&
                 other.s<car.s+car.halfLength+other.halfLength&&other.s>car.s-11;
             vehicles_.useCar(j);
@@ -359,11 +361,21 @@ void Game::renderTeam(float dt) {
             r.showFps=s.fps&&i==0;r.fps=fps_;r.p95=p95_;
             SplitHud panel{i,n,teamScore(),team_.lives[i],&crew_.seats[i].name,seatTint[i],
                            team_.repair[i],startTime_,racer.finished,k!=i,crew_.seats[k].name};
+            if(networkDrive_){
+                if(net_.competitive){
+                    int place=1;
+                    for(int j=0;j<n;++j)if(!net_.players[j].gone&&team_.racers[j].score>racer.score)++place;
+                    panel.rank="POS   "+std::to_string(place)+" / "+std::to_string(n);
+                }
+                r.showFps=s.fps;
+                panel.connection=net_.status();
+                if(!connected(crew_.solo.device,desktop_.keys))panel.connection="Reconnect controller";
+            }
             int marks=0;
             for(int j=0;j<n;++j) {
                 const auto& peer=peers_[j];
                 float u=0,y=0;
-                if(j==i||team_.racers[j].crashed||peer.s-v.s>85||peer.s<v.s-1||
+                if((networkDrive_&&net_.players[j].gone)||j==i||team_.racers[j].crashed||peer.s-v.s>85||peer.s<v.s-1||
                    !world_.visible(peer.s,peer.x,1.88f,0,&u,&y)) continue;
                 bool overlaps=false;
                 for(int m=0;m<marks;++m) if(std::abs(panel.markers[m].u-u)*tile.w<tile.h*.09f&&

@@ -7,7 +7,7 @@
 
 namespace median {
 
-enum class Screen { Home, Driving, Pause, Results, Settings, Display, ConfirmDisplay, Garage, Records, Controls, Lobby, Seat, TeamResults };
+enum class Screen { Home, Driving, Pause, Results, Settings, Display, ConfirmDisplay, Garage, Records, Controls, Lobby, Seat, TeamResults, Network, Vehicle };
 
 struct Row {
     std::string title, value, description;
@@ -29,7 +29,7 @@ struct RunView {
 struct SeatLine {
     std::string name,model,paint,device,keys;
     unsigned tint{};
-    int score{},passes{},combo{};
+    int score{},passes{},combo{},number{};
     double distance{};
     bool online{};
 };
@@ -42,6 +42,7 @@ struct SplitHud {
     bool out{},spectating{};
     std::string watching;
     std::array<Marker,3> markers{};
+    std::string rank{},connection{};
 };
 struct MenuView {
     Screen screen{Screen::Home};
@@ -55,7 +56,8 @@ struct MenuView {
     std::array<SeatLine,4> seats{};
     std::array<bool,9> held{};
     int count{},slot{},best{},total{};
-    bool team{},capture{};
+    bool team{},capture{},drivers{},results{};
+    std::string heading;
 };
 
 class Interface {

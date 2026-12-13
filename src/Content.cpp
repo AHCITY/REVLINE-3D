@@ -245,6 +245,17 @@ struct Loader {
             key=="grip"||key=="steering"||key=="drag"||key=="wet_loss"||key=="rain"||key=="route"||
             key=="spacing"||key=="stage_length") next.gameplay=true;
         next.gameplay|=resetStages;
+        // Hash parsed package order and referenced assets, normalizing CRLF.
+        auto hashFile=[&](const std::string& name,size_t limit){
+            auto stream=openFile(folder,name,limit);
+            std::string row;
+            while(std::getline(stream,row)){
+                for(unsigned char c:row)next.fingerprint=(next.fingerprint^c)*1099511628211ULL;
+                next.fingerprint=(next.fingerprint^10)*1099511628211ULL;
+            }
+        };
+        hashFile("mod.ini",65536);
+        for(const auto& entry:meshes)hashFile(entry.first,16777216);
         next.packages.push_back(id);
     }
 };

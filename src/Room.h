@@ -1,0 +1,66 @@
+#pragma once
+#include "Link.h"
+#include "Snapshot.h"
+#include "Simulation.h"
+#include <array>
+#include <vector>
+
+namespace median {
+struct Identity {std::string name="Driver"; int car{},paint{};};
+struct Pilot {
+    Identity id;
+    DriveInput input;
+    uint64_t endpoint{},key{};
+    uint32_t last{},seq{},echo{},ping{};
+    Indicator lamp;
+    int manual{},lights{-1};
+    bool horn{},flash{},automatic{true},ready{},gone{},finalAck{},retired{};
+};
+struct Listing {
+    uint64_t endpoint{},room{};
+    uint32_t last{};
+    std::string name;
+    int count{};
+};
+class Room {
+public:
+    enum Stage {Idle,Search,Joining,Lobby,Drive,Results};
+    Stage stage{Idle};
+    bool host{},online{},privateRoom{},competitive{},collisions{},classic{},weather{true};
+    Mode mode{Mode::Rush};
+    int me{},count{},models{};
+    uint32_t tick{},seed{},round{};
+    float countdown{};
+    std::array<Pilot,4> players{};
+    std::vector<Listing> found;
+    std::string code,error,notice;
+    uint32_t now{},lastHost{};
+    void open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address=0);
+    void discover();
+    void close();
+    void rulesChanged();
+    void start();
+    void rematch();
+    void finish();
+    void poll(Team& world);
+    void publish(Team& world);
+    void predict(Team& world,double dt);
+    void signals();
+    std::string status() const;
+    static std::string generate();
+    bool inGame() const {return stage==Drive||stage==Results;}
+    bool connected() const {return stage>=Lobby;}
+private:
+    std::unique_ptr<Link> link;
+    Snapshot codec;
+    uint64_t serverAddr{},room{},key{};
+    uint32_t lastSend{},lastState{},serial{},lastSerial{},echo{},noteTime{},sequence{},startAt{};
+    uint32_t lastValid{},resultTime{},pendingSerial{},pendingStamp{};
+    std::array<Pilot,4> pendingLights{};
+    std::string pending;
+    Identity identity;
+    void parse(uint64_t from,const std::string& packet,Team& world);
+    void send(uint64_t to,const std::string& data);
+    void drop(int i,Team& world);
+};
+}

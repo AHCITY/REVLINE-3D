@@ -43,6 +43,7 @@ public:
 
 private:
     friend class Team;
+    friend class Snapshot;
     struct Pass {
         float clearance = 100;
         bool approached = false;
@@ -110,6 +111,7 @@ public:
     std::array<float,4> repair{};
     std::array<int,4> lives{};
 
+    void retire(int seat);
     void start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::array<CarModel,4>& models);
     void step(const std::array<DriveInput,4>& inputs);
     void handling(bool classic,bool weather);

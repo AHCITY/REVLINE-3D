@@ -1,0 +1,16 @@
+#pragma once
+#include <string>
+#include <cstdint>
+#include <memory>
+
+namespace median {
+struct Link {
+    virtual ~Link()=default;
+    virtual bool send(uint64_t address,const std::string& binary)=0;
+    virtual bool receive(uint64_t& address,std::string& binary)=0;
+    virtual std::string status() const=0;
+};
+std::unique_ptr<Link> internet(bool host,const std::string& code);
+std::unique_ptr<Link> lan(bool host);
+uint64_t lanAddress(const std::string& ipv4);
+}
