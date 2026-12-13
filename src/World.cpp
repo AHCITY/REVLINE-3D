@@ -1,0 +1,1096 @@
+#include "World.h"
+
+#include "GameTypes.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <GL/gl.h>
+#include <GL/glu.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace median {
+namespace {
+
+constexpr float pi = 3.14159265359f;
+constexpr double sectorLength = 80.0;
+const double& districtLength=content.stageLength;
+constexpr int districtCount = 6;
+constexpr float highwayEdge = kShoulderEdge;
+
+struct Rgb { float r, g, b; };
+
+float saturate(float v) { return std::clamp(v, 0.0f, 1.0f); }
+float blend(float a, float b, float t) { return a + (b - a) * t; }
+float smooth(float a, float b, float x) {
+    const float t = saturate((x - a) / (b - a));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+Rgb rgb(int r, int g, int b) {
+    return {r / 255.0f, g / 255.0f, b / 255.0f};
+}
+
+Rgb hexRgb(unsigned c) { return rgb(c>>16,(c>>8)&255,c&255); }
+Rgb blend(Rgb a, Rgb b, float t) {
+    return {blend(a.r,b.r,t), blend(a.g,b.g,t), blend(a.b,b.b,t)};
+}
+
+Rgb shade(Rgb a, float value) { return {a.r * value, a.g * value, a.b * value}; }
+
+void color(Rgb c, float alpha = 1.0f) { glColor4f(c.r, c.g, c.b, alpha); }
+void point(float x, float y, float z) { glVertex3f(x, y, z); }
+
+std::uint32_t hash(std::uint32_t n) {
+    n ^= n >> 16U;
+    n *= 0x7feb352dU;
+    n ^= n >> 15U;
+    n *= 0x846ca68bU;
+    return n ^ (n >> 16U);
+}
+
+float random(std::uint32_t n) { return float(hash(n) & 0xffffffU) / 16777215.0f; }
+
+int district(double s) {
+    if(!content.stages.empty()) return content.stages[content.stage(s)].biome;
+    const auto index = static_cast<std::int64_t>(std::floor(std::max(0.0, s) / districtLength));
+    return static_cast<int>(index % districtCount);
+}
+
+bool isCoast(int d) { return d==0 || d==5; }
+bool isHarbor(int d) { return d==1 || d==4; }
+
+float districtWeight(double s,bool (*match)(int)) {
+    constexpr double edge=92.0;
+    const double nextBoundary=std::floor((s+edge)/districtLength)*districtLength;
+    const float t=smooth(-edge,edge,static_cast<float>(s-nextBoundary));
+    const float before=match(district(nextBoundary-.5)) ? 1.0f : 0.0f;
+    const float after=match(district(nextBoundary+.5)) ? 1.0f : 0.0f;
+    return blend(before,after,t);
+}
+
+float nightAt(double s) { return content.condition(s,false); }
+float rainAt(double s) { return content.condition(s,true); }
+
+Rgb horizon(float dark, float rain) {
+    return blend(blend(hexRgb(content.sky),rgb(63,90,120),dark),rgb(66,88,103),rain * .65f);
+}
+
+// Dimensions for procedural props are in metres. Geometry is emitted into one sector list.
+void quad(float x0,float y0,float z0,float x1,float y1,float z1,
+          float x2,float y2,float z2,float x3,float y3,float z3) {
+    point(x0,y0,z0); point(x1,y1,z1); point(x2,y2,z2); point(x3,y3,z3);
+}
+
+void box(float x, float y, float z, float width, float height, float depth, Rgb c) {
+    const float l=x-width*.5f, r=x+width*.5f, b=z-depth*.5f, f=z+depth*.5f, t=y+height;
+    color(c);
+    quad(l,y,f,r,y,f,r,t,f,l,t,f);
+    color(shade(c,.72f));
+    quad(r,y,b,l,y,b,l,t,b,r,t,b);
+    quad(l,y,b,l,y,f,l,t,f,l,t,b);
+    color(shade(c,.58f));
+    quad(r,y,f,r,y,b,r,t,b,r,t,f);
+    color(shade(c,1.19f));
+    quad(l,t,f,r,t,f,r,t,b,l,t,b);
+    color(shade(c,.46f));
+    quad(l,y,b,r,y,b,r,y,f,l,y,f);
+}
+
+struct Strip {
+    double s0, s1, origin;
+    float left, right, nearY, farY;
+};
+
+void strip(const Strip& s) {
+    const float x0 = trackX(s.s0,0,s.origin), x1 = trackX(s.s1,0,s.origin);
+    const float z0 = trackZ(s.s0,s.origin), z1 = trackZ(s.s1,s.origin);
+    quad(x0+s.left,s.nearY,z0,x0+s.right,s.nearY,z0,
+         x1+s.right,s.farY,z1,x1+s.left,s.farY,z1);
+}
+
+void wall(double s0,double s1,double origin,float lateral,float bottom,float top) {
+    const float x0=trackX(s0,lateral,origin), x1=trackX(s1,lateral,origin);
+    const float z0=trackZ(s0,origin), z1=trackZ(s1,origin);
+    quad(x0,bottom,z0,x1,bottom,z1,x1,top,z1,x0,top,z0);
+}
+
+void texPoint(float x,float y,float z,float u,float v) {
+    glTexCoord2f(u,v);
+    point(x,y,z);
+}
+
+void softQuad(float x,float y,float z,float rx,float ry) {
+    texPoint(x-rx,y-ry,z,0,0); texPoint(x+rx,y-ry,z,1,0);
+    texPoint(x+rx,y+ry,z,1,1); texPoint(x-rx,y+ry,z,0,1);
+}
+
+std::array<unsigned char, 7> glyph(char ch) {
+    switch (ch) {
+    case 'A': return {14,17,17,31,17,17,17};
+    case 'C': return {15,16,16,16,16,16,15};
+    case 'D': return {30,17,17,17,17,17,30};
+    case 'E': return {31,16,16,30,16,16,31};
+    case 'G': return {14,17,16,23,17,17,14};
+    case 'H': return {17,17,17,31,17,17,17};
+    case 'I': return {31,4,4,4,4,4,31};
+    case 'L': return {16,16,16,16,16,16,31};
+    case 'M': return {17,27,21,17,17,17,17};
+    case 'N': return {17,25,21,19,17,17,17};
+    case 'O': return {14,17,17,17,17,17,14};
+    case 'P': return {30,17,17,30,16,16,16};
+    case 'R': return {30,17,17,30,20,18,17};
+    case 'S': return {15,16,16,14,1,1,30};
+    case 'T': return {31,4,4,4,4,4,4};
+    case 'U': return {17,17,17,17,17,17,14};
+    case 'W': return {17,17,17,21,21,21,10};
+    case 'Y': return {17,17,10,4,4,4,4};
+    case '0': return {14,17,19,21,25,17,14};
+    case '1': return {4,12,4,4,4,4,14};
+    case '2': return {14,17,1,2,4,8,31};
+    case 'B': return {30,17,17,30,17,17,30};
+    case 'F': return {31,16,16,30,16,16,16};
+    case 'J': return {7,2,2,2,2,18,12};
+    case 'K': return {17,18,20,24,20,18,17};
+    case 'Q': return {14,17,17,17,21,18,13};
+    case 'V': return {17,17,17,17,17,10,4};
+    case 'X': return {17,17,10,4,10,17,17};
+    case 'Z': return {31,1,2,4,8,16,31};
+    case '3': return {30,1,1,14,1,1,30};
+    case '4': return {2,6,10,18,31,2,2};
+    case '5': return {31,16,16,30,1,1,30};
+    case '6': return {14,16,16,30,17,17,14};
+    case '7': return {31,1,2,4,8,8,8};
+    case '8': return {14,17,17,14,17,17,14};
+    case '9': return {14,17,17,15,1,1,14};
+    default: return {};
+    }
+}
+
+void lettering(const char* label,float x,float y,float z,float size) {
+    for (; *label; ++label, x += size * 6) {
+        const auto rows = glyph(*label);
+        for (int row=0; row<7; ++row) for (int col=0; col<5; ++col) {
+            if (!(rows[row] & (16 >> col))) continue;
+            const float l = x + col * size, t = y - row * size;
+            quad(l,t-size,z,l+size,t-size,z,l+size,t,z,l,t,z);
+        }
+    }
+}
+
+void sign(float x,float z,int districtIndex,double s) {
+    constexpr std::array<const char*, districtCount> names = {"COASTAL", "SERRIN PORT", "CROWN RIDGE",
+                                                              "WEST CHANNEL", "INNER HARBOR", "STILLWATER"};
+    const auto steel = rgb(99,112,118);
+    box(x-9.45f,0,z,.28f,7.2f,.3f,steel);
+    box(x+9.45f,0,z,.28f,7.2f,.3f,steel);
+    box(x,6.9f,z,19.5f,.32f,.46f,steel);
+    box(x-2.85f,5.27f,z+.24f,8.2f,1.64f,.14f,rgb(35,114,111));
+    box(x+4.5f,5.27f,z+.24f,5.3f,1.64f,.14f,rgb(38,87,111));
+    color(rgb(197,230,218));
+    const float front = z + .319f;
+    lettering(content.stages.empty()?names[districtIndex]:content.stages[content.stage(s)].sign.c_str(),x-6.4f,6.47f,front,.077f);
+    lettering("M12 NORTH",x+2.28f,6.47f,front,.071f);
+    quad(x-6.4f,5.66f,front,x+.33f,5.66f,front,x+.33f,5.76f,front,x-6.4f,5.76f,front);
+    quad(x+2.28f,5.66f,front,x+6.59f,5.66f,front,x+6.59f,5.76f,front,x+2.28f,5.76f,front);
+}
+
+float treeHeight(std::uint32_t seed) { return content.treeScale*(4.2f+random(seed)*8.5f); }
+
+void conifer(float x,float y,float z,float height,std::uint32_t seed) {
+    const float w = height * (.19f + random(seed+8)*.1f);
+    box(x,y,z,.22f,height*.47f,.22f,rgb(72,65,64));
+    for (int level=0; level<3; ++level) {
+        const float width = w * (1.0f - level*.19f);
+        const float low = y + height*(.22f + level*.17f), high = y + height*(.68f + level*.17f);
+        const auto pine = shade(hexRgb(content.foliage), .82f + random(seed + level)*.31f);
+        color(pine);
+        quad(x-width,low,z+width,x+width,low,z+width,x,high,z,x,high,z);
+        quad(x-width,low,z-width,x-width,low,z+width,x,high,z,x,high,z);
+        color(shade(pine,.67f));
+        quad(x+width,low,z+width,x+width,low,z-width,x,high,z,x,high,z);
+        quad(x+width,low,z-width,x-width,low,z-width,x,high,z,x,high,z);
+    }
+}
+
+void hillside(float x,float z,float radius,float height,std::uint32_t seed) {
+    const float xTop=x+radius*(random(seed+13)-.5f)*.6f;
+    const float zTop=z+radius*(random(seed+19)-.5f)*.5f;
+    constexpr int facets=11;
+    std::array<float,facets+1> ringX{},ringZ{},shelfX{},shelfZ{},shelfY{};
+    for (int i=0;i<facets;++i) {
+        const float angle=2*pi*i/facets;
+        const float reach=radius*blend(.72f,1.18f,random(seed+32+i));
+        ringX[i]=x+reach*std::cos(angle);
+        ringZ[i]=z+reach*std::sin(angle);
+        const float shelf=blend(.54f,.81f,random(seed+91+i));
+        shelfX[i]=blend(xTop,ringX[i],shelf);
+        shelfZ[i]=blend(zTop,ringZ[i],shelf);
+        shelfY[i]=height*blend(.24f,.53f,random(seed+115+i));
+    }
+    ringX[facets]=ringX[0]; ringZ[facets]=ringZ[0];
+    shelfX[facets]=shelfX[0]; shelfZ[facets]=shelfZ[0]; shelfY[facets]=shelfY[0];
+    const auto gravel=rgb(75,92,98);
+    const auto stone=rgb(78,91,99);
+    for (int i=0;i<facets;++i) {
+        const float value=.81f+random(seed+44+i)*.29f;
+        color(shade(gravel,value*.73f));
+        point(ringX[i],-.9f,ringZ[i]); point(ringX[i+1],-.9f,ringZ[i+1]);
+        color(shade(gravel,value));
+        point(shelfX[i+1],shelfY[i+1],shelfZ[i+1]); point(shelfX[i],shelfY[i],shelfZ[i]);
+        color(shade(stone,value*.94f));
+        point(shelfX[i],shelfY[i],shelfZ[i]); point(shelfX[i+1],shelfY[i+1],shelfZ[i+1]);
+        color(shade(stone,value*1.1f));
+        point(xTop,height,zTop); point(xTop,height,zTop);
+    }
+}
+
+void towerBand(float x,float z,float base,float top,float lowRadius,float highRadius,Rgb c) {
+    constexpr int faces=12;
+    for(int i=0;i<faces;++i) {
+        const float a=i*2*pi/faces,b=(i+1)*2*pi/faces;
+        color(shade(c,.65f + .35f*(.5f+.5f*std::sin(a))));
+        quad(x+std::sin(a)*lowRadius,base,z+std::cos(a)*lowRadius,
+             x+std::sin(b)*lowRadius,base,z+std::cos(b)*lowRadius,
+             x+std::sin(b)*highRadius,top,z+std::cos(b)*highRadius,
+             x+std::sin(a)*highRadius,top,z+std::cos(a)*highRadius);
+    }
+}
+
+void lighthouse(float x,float z) {
+    box(x,-3.4f,z,18,.85f,14,rgb(99,108,113));
+    towerBand(x,z,-2.55f,2.4f,2.3f,2.0f,rgb(201,186,169));
+    towerBand(x,z,2.4f,7.0f,2.0f,1.65f,rgb(143,84,82));
+    towerBand(x,z,7.0f,14.9f,1.65f,1.23f,rgb(202,187,171));
+    towerBand(x,z,14.9f,15.35f,1.23f,1.61f,rgb(68,76,90));
+    towerBand(x,z,15.35f,17.15f,1.25f,1.25f,rgb(236,182,106));
+    for(int side:{-1,1}) {
+        box(x+side*.68f,15.35f,z+.96f,.09f,1.84f,.09f,rgb(67,74,90));
+        box(x+side*.96f,15.35f,z+.68f,.09f,1.84f,.09f,rgb(67,74,90));
+    }
+    box(x,10.5f,z+1.33f,.43f,1.2f,.15f,rgb(64,78,85));
+    towerBand(x,z,17.15f,17.49f,1.5f,1.52f,rgb(64,72,86));
+    towerBand(x,z,17.49f,19.0f,1.52f,.08f,rgb(93,88,95));
+    box(x,19,z,.094f,1.3f,.094f,rgb(82,79,90));
+}
+
+void dockCrane(float x,float z,float scale) {
+    const auto steel=rgb(117,103,93);
+    box(x,-.72f,z,11*scale,1.28f,5.6f*scale,rgb(70,83,89));
+    box(x,0,z,3.3f*scale,28*scale,3.3f*scale,steel);
+    box(x,26.5f*scale,z,5.5f*scale,3.1f*scale,4.6f*scale,rgb(160,126,100));
+    box(x+6*scale,29*scale,z,42*scale,.95f*scale,1.35f*scale,rgb(149,127,98));
+    box(x-12*scale,28*scale,z,5*scale,2.65f*scale,3.37f*scale,shade(steel,.78f));
+    box(x+.16f,27*scale,z,.24f,8.4f*scale,.24f,steel);
+    box(x+23*scale,19*scale,z,.065f,10.2f*scale,.065f,rgb(68,76,85));
+    box(x+23*scale,18.4f*scale,z,1.1f,.7f,.42f,rgb(215,163,108));
+    color(rgb(145,121,100));
+    quad(x-13*scale,29.2f*scale,z,x,35.1f*scale,z,x,35.4f*scale,z,x-13*scale,29.4f*scale,z);
+    quad(x,35.1f*scale,z,x+27*scale,29.2f*scale,z,x+27*scale,29.4f*scale,z,x,35.4f*scale,z);
+}
+
+void tower(float x,float y,float z,float width,float height,float depth,std::uint32_t seed,int quality) {
+    const auto base = shade(rgb(65,81,91),.63f+random(seed+9)*.78f);
+    box(x,y,z,width,height,depth,base);
+    box(x+.2f,y+height,z,width*.58f,1.35f,depth*.61f,shade(base,.76f));
+    const float front=z+depth*.5f+.03f;
+    const int stride=quality ? 1 : 2;
+    for(int floor=0; ;floor+=stride) {
+        const float row=y+2.8f+floor*2.8f;
+        if(row>=y+height-1) break;
+        for(int pane=0; ;pane+=stride) {
+            const float col=x-width*.39f+pane*2.46f;
+            if(col>=x+width*.4f) break;
+            const bool lit = random(seed+static_cast<unsigned>((row-y)*5+(col-x+width)*117)) > .55f;
+            color(lit ? rgb(244,189,123) : rgb(49,67,77));
+            quad(col,row,front,col+1.02f,row,front,col+1.02f,row+.91f,front,col,row+.91f,front);
+            if(quality==2) {
+                color(lit ? rgb(131,184,194) : rgb(42,54,67));
+                const float sideX=x-width*.5f-.03f;
+                const float sideZ=z+(col-x)/width*depth;
+                quad(sideX,row,sideZ,sideX,row,sideZ+.89f,sideX,row+.91f,sideZ+.89f,sideX,row+.91f,sideZ);
+            }
+        }
+    }
+}
+
+bool hasLamp(std::int64_t index) { return index % 4 == 0 || (district(index*10.0)==4 && index%4==2); }
+
+void lamp(float x,float z,int side,bool warm) {
+    const float head=x-side*1.8f;
+    const auto steel=rgb(99,116,120);
+    box(x,0,z,.17f,7.4f,.17f,steel);
+    box(x,0,z,.31f,.88f,.31f,shade(steel,.92f));
+    box(x-side*.95f,7.28f,z,2.12f,.12f,.12f,steel);
+    box(head,7.18f,z,.54f,.24f,.31f,shade(steel,.78f));
+    box(head,7.15f,z,.44f,.061f,.24f,warm ? rgb(255,207,144) : rgb(205,248,253));
+}
+
+void bridge(float x,float z,bool port) {
+    const auto concrete=port ? rgb(104,116,113) : rgb(122,118,112);
+    box(x-12.3f,-.7f,z,1.32f,8.0f,2.45f,concrete);
+    box(x+12.3f,-.7f,z,1.32f,8.0f,2.45f,concrete);
+    box(x,6.5f,z,36.0f,1.0f,6.25f,concrete);
+    box(x,7.5f,z+3.06f,36.0f,.89f,.18f,shade(concrete,1.15f));
+    box(x,7.5f,z-3.06f,36.0f,.89f,.18f,shade(concrete,1.15f));
+    box(x,6.48f,z+2.95f,35.9f,.12f,.2f,rgb(182,158,119));
+}
+
+void gallery(double s,double origin) {
+    const float x=trackX(s,0,origin), z=trackZ(s,origin);
+    const auto rock=rgb(106,115,113);
+    box(x-10.9f,-.8f,z,1.65f,6.6f,7.6f,rock);
+    box(x+10.9f,-.8f,z,.92f,6.6f,2.2f,rock);
+    box(x,5.8f,z,24.45f,.62f,8.06f,shade(rock,.8f));
+    box(x-6.5f,5.68f,z,.79f,.1f,.3f,rgb(239,205,150));
+    box(x+6.5f,5.68f,z,.79f,.1f,.3f,rgb(239,205,150));
+}
+
+} // namespace
+
+const char* districtName(double s) {
+    if(!content.stages.empty()) return content.stages[content.stage(s)].name.c_str();
+    static constexpr std::array<const char*,districtCount> names = {
+        "Breakwater Coast", "Serrin Port", "Crown Ridge", "West Channel", "Inner Harbor", "Stillwater Span"
+    };
+    return names[district(s)];
+}
+
+void WorldRenderer::updateCamera(const RoadView& view) {
+    const int requested=std::clamp(view.camera,0,3);
+    const float step=std::clamp(view.dt,0.0f,.1f);
+    time_=std::fmod(time_+step,1000.0f);
+    const float carYaw=roadHeading(view.s)+view.yaw;
+    constexpr float transition=.18f;
+    bool cut=!cameraReady_ || view.menu!=cameraInMenu_ || std::abs(view.s-cameraOrigin_)>65;
+    if(cut) {
+        cameraIndex_=requested;
+        cameraFade_=0;
+    } else {
+        if(cameraFade_==0 && !view.menu && requested!=cameraIndex_) cameraFade_=transition;
+        if(cameraFade_>0) {
+            const float before=cameraFade_;
+            cameraFade_=std::max(0.0f,cameraFade_-step);
+            if(before>=transition*.5f && cameraFade_<transition*.5f) {
+                cameraIndex_=requested;
+                cut=true;
+            }
+        }
+    }
+    cameraInMenu_=view.menu;
+    const int index=cameraIndex_;
+    constexpr std::array<float,4> fore={-7.4f,-.14f,.64f,2.37f};
+    constexpr std::array<float,4> heights={2.68f,1.14f,1.22f,.54f};
+    constexpr std::array<float,4> across={0,-.34f,0,0};
+    constexpr std::array<float,4> pitch={-.085f,-.035f,-.031f,-.005f};
+    const float pace=smooth(24,75,view.speed);
+    const float rough=smooth(6.84f,8.9f,std::abs(view.lateral));
+    const float impact=std::clamp(view.impact,0.0f,1.0f);
+    const float shake=std::sin(time_*45)*(impact*.013f + rough*pace*.005f);
+    const float tracking=1.0f-std::exp(-step*15.0f);
+    const bool chase=index==0&&!view.menu;
+    const float lens=view.menu ? 55.0f : (chase ? std::clamp(view.chaseFov,45.0f,80.0f)
+                                               : std::clamp(view.firstPersonFov,50.0f,95.0f));
+    float heading=carYaw;
+    float ahead=view.menu ? -8.9f : fore[index];
+    float side=view.menu ? -1.1f : across[index];
+    float height=view.menu ? 3.85f : heights[index];
+    float tilt=(view.menu ? pitch[0] : pitch[index])+shake*.19f;
+    const CarModel& model=view.car?*view.car:content.player;
+    if((model.body||view.car)&&!view.menu) {
+        if(index==2) {ahead=model.front-.12f; height=std::max(1.22f,model.beamHeight+.62f);}
+        if(index==3) ahead=model.halfLength+.15f;
+        if(index==0) ahead-=model.halfLength-2.22f;
+    }
+    if(view.garage) {
+        // Stationary three-quarter preview keeps the selected paint in daylight.
+        ahead=-5.35f; side=-3.58f; height=2.03f; tilt=-.196f;
+    }
+    if(chase) {
+        // Track bends separately from the car's lateral path. This keeps a quick
+        // change of steering from whipping the horizon through the full body yaw.
+        const float target=roadHeading(view.s+view.speed*.16f)+view.yaw*.23f;
+        if(cut) {
+            chaseAngle_=target;
+            chaseAngularSpeed_=0;
+            chaseLateral_=view.lateral;
+            chaseSpeed_=view.speed;
+            chaseLoad_=0;
+        }
+        // Closed-form critically damped spring on heading, stable through stalls.
+        constexpr float frequency=12.5f;
+        const float error=std::remainder(chaseAngle_-target,2*pi);
+        const float slope=chaseAngularSpeed_+frequency*error;
+        const float decay=std::exp(-frequency*step);
+        chaseAngle_=target+(error+slope*step)*decay;
+        chaseAngularSpeed_=(chaseAngularSpeed_-frequency*slope*step)*decay;
+        heading=chaseAngle_;
+
+        // Only the lateral component trails. A lag on absolute world position
+        // would pull the car to one side on long bends and at high speeds.
+        chaseLateral_=blend(chaseLateral_,view.lateral,1-std::exp(-step*9.f));
+        side=std::clamp((chaseLateral_-view.lateral)*.76f,-.44f,.44f);
+
+        // Braking brings the camera in and up slightly. Filter the response to
+        // changes in speed so a shift or collision cannot produce a camera jump.
+        const float accel=step>.0001f ? (view.speed-chaseSpeed_)/step : 0;
+        chaseSpeed_=view.speed;
+        const float load=std::clamp(accel/(accel<0 ? 13.f : 7.f),-1.f,1.f);
+        chaseLoad_=blend(chaseLoad_,load,1-std::exp(-step*7.f));
+        const float narrow=1-smooth(45,58,lens);
+        ahead-=.58f*narrow-.35f*smooth(60,80,lens)+pace*.34f+chaseLoad_*.17f;
+        height-=pace*.09f+chaseLoad_*.085f;
+        tilt+=chaseLoad_*.011f-narrow*.018f;
+    }
+    cameraOrigin_=view.s;
+    cameraOriginX_=roadCenter(view.s);
+    eyeX_=cameraOriginX_+view.lateral+ahead*std::sin(heading)+side*std::cos(heading);
+    eyeS_=view.s+ahead*std::cos(heading)-side*std::sin(heading);
+    eyeY_=height+shake*.15f;
+    yaw_=view.showroom?heading+.59f:view.garage?heading+.32f:view.menu?heading-.095f:heading;
+    if(chase) yaw_+=std::atan2(-side,-ahead);
+    const float roll=(index==0 || view.menu) ? 0 : -.008f*view.steer*pace;
+    pitch_=cut ? tilt : blend(pitch_,tilt,tracking);
+    roll_=cut ? roll : blend(roll_,roll,tracking);
+    // Keep menu and first-person FOV fixed, including at their configured limits.
+    const float framing=chase ? std::min(80.f,lens+pace*1.3f) : lens;
+    fov_=cut ? framing : blend(fov_,framing,tracking);
+    cameraDistance_=static_cast<float>(view.s-eyeS_);
+    cameraReady_=true;
+}
+
+bool WorldRenderer::visible(double s,float x,float y,float radius,float* u,float* v) const {
+    const float dx=static_cast<float>(roadCenter(s)-eyeX_)+x;
+    const float dz=static_cast<float>(eyeS_-s);
+    const float dy=y-eyeY_;
+    const float ax=cosYaw_*dx+sinYaw_*dz;
+    const float az=-sinYaw_*dx+cosYaw_*dz;
+    const float ay=cosPitch_*dy+sinPitch_*az;
+    const float depth=sinPitch_*dy-cosPitch_*az;
+    if(depth+radius<.085f || depth-radius>visibleDepth_) return false;
+    const float bx=cosRoll_*ax+sinRoll_*ay;
+    const float by=-sinRoll_*ax+cosRoll_*ay;
+    if(u&&v&&depth>.085f) {
+        *u=.5f+.5f*bx/(depth*tangentX_);
+        *v=.5f-.5f*by/(depth*tangentY_);
+    }
+    // Expand the frustum conservatively by the object's bounding sphere.
+    return std::abs(bx)<=std::max(0.0f,depth)*tangentX_+radius*sideExpansion_ &&
+           std::abs(by)<=std::max(0.0f,depth)*tangentY_+radius*verticalExpansion_;
+}
+
+void WorldRenderer::loadTextures(int quality) {
+    const auto upload = [](unsigned& id,int size,GLenum format,GLint internal,
+                           const std::vector<unsigned char>& data,bool repeat) {
+        glGenTextures(1,&id);
+        glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat ? GL_REPEAT : GL_CLAMP);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat ? GL_REPEAT : GL_CLAMP);
+        gluBuild2DMipmaps(GL_TEXTURE_2D,internal,size,size,format,GL_UNSIGNED_BYTE,data.data());
+    };
+
+    constexpr GLenum textureAnisotropy=0x84FE,maxTextureAnisotropy=0x84FF;
+    if (!asphalt_) {
+        constexpr int size=512;
+        std::vector<unsigned char> data(size*size);
+        for (int y=0;y<size;++y) for (int x=0;x<size;++x) {
+            const auto id = static_cast<std::uint32_t>(y*size+x);
+            // Three scales of aggregate keep detail both under the bumper and down the lane.
+            float grain=206 + 98*(random(id+211)-.5f)
+                + 62*(random((y/3)*size+x/3+353)-.5f) + 24*(random((y/11)*size+x/11+677)-.5f);
+            data[id]=static_cast<unsigned char>(std::clamp(grain,0.f,255.f));
+        }
+        upload(asphalt_,size,GL_LUMINANCE,GL_LUMINANCE8,data,true);
+        const auto* extensions=reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        if(extensions&&std::strstr(extensions,"GL_EXT_texture_filter_anisotropic"))
+            glGetFloatv(maxTextureAnisotropy,&anisotropy_);
+    }
+
+    if (!glow_) {
+        constexpr int size=64;
+        std::vector<unsigned char> data(size*size);
+        for(int y=0;y<size;++y) for(int x=0;x<size;++x) {
+            const float u = (x+.5f)/size*2-1, v = (y+.5f)/size*2-1;
+            const float falloff=saturate(1-u*u-v*v);
+            data[y*size+x]=static_cast<unsigned char>(falloff*falloff*falloff*255);
+        }
+        upload(glow_,size,GL_ALPHA,GL_ALPHA8,data,false);
+    }
+
+    if (!clouds_) {
+        constexpr int size=128;
+        std::vector<unsigned char> data(size*size);
+        for(int y=0;y<size;++y) for(int x=0;x<size;++x) {
+            const float u = (x+.5f)/size*2-1, v = (y+.5f)/size*2-1;
+            const float strand = std::sin(u*8+v*.4f)*.12f + std::sin(u*13-v*1.2f)*.065f;
+            const float density=std::pow(saturate(1-u*u-std::pow(v+strand,2.0f)),2.1f);
+            const float detail=.77f + .14f*std::sin(v*21+u*3) + .09f*std::sin(v*38-u*13);
+            data[y*size+x]=static_cast<unsigned char>(density*detail*255);
+        }
+        upload(clouds_,size,GL_ALPHA,GL_ALPHA8,data,false);
+    }
+    if(textureQuality_!=quality) {
+        textureQuality_=quality;
+        if(anisotropy_>1) {
+            glBindTexture(GL_TEXTURE_2D,asphalt_);
+            glTexParameterf(GL_TEXTURE_2D,textureAnisotropy,std::min(anisotropy_,static_cast<float>(2<<quality)));
+        }
+    }
+}
+
+void WorldRenderer::drawSky(const RoadView& view) const {
+    constexpr float distance=1200;
+    constexpr std::array<float,8> elev={-2200,-725,-130,0,100,260,1050,2200};
+    const auto mist=horizon(night_,rain_);
+    const auto zenith=blend(blend(rgb(65,82,127),rgb(11,21,42),night_),rgb(34,48,70),rain_);
+    const std::array<Rgb,8> palette = {shade(mist,.71f),shade(mist,.71f),shade(mist,.88f),mist,
+        blend(blend(rgb(238,167,135),rgb(61,83,122),night_),rgb(65,82,105),rain_),
+        blend(blend(rgb(163,147,166),rgb(30,50,81),night_),rgb(52,69,91),rain_),zenith,zenith};
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_FOG);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    static const auto ring=[] {
+        std::array<std::array<float,2>,28> vertices{};
+        for(int i=0;i<28;++i) {
+            const float angle=(i-14)*2*pi/28;
+            vertices[i]={std::sin(angle)*distance,-std::cos(angle)*distance};
+        }
+        return vertices;
+    }();
+    glBegin(GL_QUADS);
+    for(int band=0;band+1<static_cast<int>(elev.size());++band) for(int i=0;i<28;++i) {
+        const auto& a=ring[i];
+        const auto& b=ring[(i+1)%28];
+        color(palette[band]);
+        point(a[0],elev[band],a[1]); point(b[0],elev[band],b[1]);
+        color(palette[band+1]);
+        point(b[0],elev[band+1],b[1]); point(a[0],elev[band+1],a[1]);
+    }
+    glEnd();
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,glow_);
+    const float sunX=-245.0f;
+    const float sunY=blend(126.0f,64.0f,night_);
+    const float sunFade=(1.0f-smooth(.36f,.8f,night_))*(1-rain_);
+    glBegin(GL_QUADS);
+    color(rgb(255,175,110),sunFade*.48f);
+    softQuad(sunX,sunY,-1020,284,207);
+    color(rgb(255,213,156),sunFade*.42f);
+    softQuad(sunX,sunY,-1019,114,104);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+
+    if(sunFade>.01f) {
+        glBegin(GL_TRIANGLE_FAN);
+        color(rgb(255,233,188),sunFade);
+        point(sunX,sunY,-1018);
+        for(int i=0;i<=32;++i) {
+            const float a=2*pi*i/32;
+            point(sunX+24*std::cos(a),sunY+24*std::sin(a),-1018);
+        }
+        glEnd();
+    }
+
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,clouds_);
+    const auto cloud = blend(rgb(222,160,161),rgb(64,78,108),night_);
+    glBegin(GL_QUADS);
+    for(unsigned i=0;i<16;++i) {
+        const float x=blend(-1180,1180,random(i*17+292));
+        const float y=blend(80,550,random(i*19+15));
+        const float stretch=blend(95,460,random(i*5+91));
+        const float thickness=blend(6.5f,42.0f,random(i*11+67));
+        color(shade(cloud,.78f),.31f + rain_*.17f);
+        softQuad(x+time_*.36f,y+thickness*.13f,-1001,stretch,thickness);
+        color(blend(cloud,rgb(236,177,150),.27f*(1-night_)),.47f);
+        softQuad(x+time_*.36f,y,-1000,stretch*.91f,thickness*.81f);
+    }
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+
+    const float starlight=smooth(.54f,.94f,night_)*(1-rain_);
+    if(starlight>.01f) {
+        glBegin(GL_POINTS);
+        for(unsigned i=0;i<115;++i) {
+            color(rgb(208,222,243),starlight*(.17f+.72f*random(i*13+51)));
+            point(blend(-1210,1210,random(i*17+29)),blend(147,760,random(i*9+15)),-996);
+        }
+        glEnd();
+    }
+    glDisable(GL_BLEND);
+
+    // A closed angular horizon belongs to the sky, with radii and profile
+    // independent of the road's fog and draw distances.
+    struct Peak { float x,y,z; };
+    constexpr int samples=128;
+    static const auto headlands=[] {
+        std::array<std::array<Peak,samples>,3> rings{};
+        for(int layer=0;layer<3;++layer) {
+            const float radius=1260.0f-layer*110.0f;
+            for(int i=0;i<samples;++i) {
+                const float a=i*2*pi/samples;
+                const float angle=std::remainder(a+.05f*layer,2*pi);
+                const float valley=smooth(.05f,.34f,std::abs(angle));
+                const float seaGap=smooth(.09f,.43f,std::abs(std::remainder(a-1.0f+.20f*layer,2*pi)));
+                const float ridge=.5f+.5f*std::sin(a*9+layer*1.12f);
+                const float detail=.5f+.5f*std::sin(a*23+layer*.94f);
+                const float relief=22+130*ridge*ridge+36*detail+12*random(i+layer*173);
+                const float elevation=relief*valley*seaGap*(.52f+layer*.14f)-12;
+                rings[layer][i]={radius*std::sin(a),elevation,-radius*std::cos(a)};
+            }
+        }
+        return rings;
+    }();
+    const float drift=static_cast<float>(std::sin(view.s*.00022));
+    for(int layer=0;layer<3;++layer) {
+        const auto tint=blend(mist,blend(rgb(79,95,117),rgb(37,58,83),night_),.25f+layer*.19f);
+        const auto base=blend(tint,mist,.60f);
+        glBegin(GL_TRIANGLE_STRIP);
+        for(int i=0;i<=samples;++i) {
+            const auto& p=headlands[layer][i%samples];
+            const float x=p.x+drift*layer*27;
+            color(base);
+            point(x,-58,p.z);
+            color(tint);
+            point(x,p.y,p.z);
+        }
+        glEnd();
+    }
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality) {
+    if(!sector.list) sector.list=glGenLists(1);
+    if(!sector.list) return;
+    sector.index=index;
+    sector.detail=quality;
+    const double start=index*sectorLength, end=start+sectorLength;
+    const float dark=nightAt(start+sectorLength*.5);
+    const int region=district(start+sectorLength*.5);
+    const bool coast=region==0 || region==5;
+    const bool harbor=region==1 || region==4;
+    const bool ridge=region==2 || region==3;
+    const auto rail=blend(rgb(167,168,164),rgb(94,113,125),dark*.82f);
+    const int step=quality>0 ? 8 : 10;
+    const double roadX=roadCenter(start);
+    const auto pavementAt=[](double s) { return blend(hexRgb(content.asphalt),rgb(41,51,68),nightAt(s)); };
+
+    glNewList(sector.list,GL_COMPILE);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,asphalt_);
+    constexpr std::array<float,15> edges={0,.59f,.91f,1.75f,2.58f,2.94f,3.5f,4.09f,
+        4.42f,5.25f,6.09f,6.44f,7.0f,7.52f,8.75f};
+    constexpr std::array<float,11> liteEdges={0,.87f,1.75f,2.63f,3.5f,4.37f,5.25f,6.13f,7.0f,7.52f,8.75f};
+    const float* widths=quality ? edges.data() : liteEdges.data();
+    const int midpoint=static_cast<int>(quality ? edges.size() : liteEdges.size())-1;
+    const auto asphaltShade=[](float x) {
+        const float local=std::fmod(std::abs(x),3.5f);
+        const float groove=1.0f-smooth(.02f,.49f,std::abs(std::abs(local-1.75f)-.84f));
+        return std::abs(x)>7.0f ? 1.02f : 1.005f-groove*.12f;
+    };
+    std::array<float,edges.size()> wear{};
+    for(int i=0;i<=midpoint;++i) wear[i]=asphaltShade(widths[i]);
+    for(double s=start;s<end;s+=step) {
+        const double next=s+step;
+        const float x0=static_cast<float>(roadCenter(s)-roadX),x1=static_cast<float>(roadCenter(next)-roadX);
+        const float z0=trackZ(s,start), z1=trackZ(next,start);
+        const float t0=static_cast<float>(s-start)*.4f, t1=static_cast<float>(next-start)*.4f;
+        const auto nearColor=pavementAt(s),farColor=pavementAt(next);
+        glBegin(GL_TRIANGLE_STRIP);
+        for(int i=-midpoint;i<=midpoint;++i) {
+            const int k=std::abs(i);
+            const float offset=widths[k]*(i<0 ? -1 : 1);
+            color(shade(nearColor,wear[k]));
+            texPoint(x0+offset,0,z0,offset*.36f,t0);
+            color(shade(farColor,wear[k]));
+            texPoint(x1+offset,0,z1,offset*.36f,t1);
+        }
+        glEnd();
+    }
+    glDisable(GL_TEXTURE_2D);
+
+    glBegin(GL_QUADS);
+    for(double s=start;s<end;s+=step) {
+        const double next=s+step;
+        const float x0=static_cast<float>(roadCenter(s)-roadX),x1=static_cast<float>(roadCenter(next)-roadX);
+        const float z0=trackZ(s,start),z1=trackZ(next,start);
+        for(int side : {-1,1}) {
+            struct Bank { float y; Rgb stone,terrain; float coastal; };
+            const auto at=[side](double p) {
+                const float light=nightAt(p),water=side>0 ? districtWeight(p,isCoast) : 0;
+                const auto land=blend(blend(rgb(87,98,96),rgb(37,61,67),light),
+                    blend(rgb(96,106,111),rgb(45,59,73),light),districtWeight(p,isHarbor));
+                const auto sea=blend(rgb(100,126,145),rgb(39,69,96),light);
+                return Bank{blend(-.79f,-2.8f,water),blend(rgb(110,105,96),rgb(52,67,74),light),
+                            blend(land,sea,water),water};
+            };
+            const Bank a=at(s),b=at(next);
+            constexpr std::array<float,5> offsets{highwayEdge,15.9f,49,173,650};
+            constexpr std::array<float,5> shoreline{1,.78f,.99f,1.10f,1.11f};
+            const auto bankPoint=[&](const Bank& bank,int edge,float x,float z) {
+                color(edge==0 ? bank.stone : shade(bank.terrain,blend(1.03f,shoreline[edge],bank.coastal)));
+                point(x+offsets[edge]*side,edge==0?-.025f:bank.y,z);
+            };
+            for(int i=1;i<static_cast<int>(offsets.size());++i) {
+                bankPoint(a,i-1,x0,z0); bankPoint(b,i-1,x1,z1);
+                bankPoint(b,i,x1,z1); bankPoint(a,i,x0,z0);
+            }
+        }
+
+        // The raised edges stay readable from the bumper and in the rain.
+        color(shade(rail,.55f));
+        wall(s,next,start,-highwayEdge,.02f,.67f);
+        color(shade(rail,.78f));
+        wall(s,next,start,-highwayEdge-.21f,.05f,.68f);
+        color(shade(rail,1.07f));
+        strip({s,next,start,-highwayEdge-.22f,-highwayEdge,.67f,.67f});
+
+        color(shade(rail,.71f));
+        wall(s,next,start,highwayEdge,.39f,.58f);
+        color(shade(rail,1.12f));
+        strip({s,next,start,highwayEdge,highwayEdge+.12f,.56f,.56f});
+        color(shade(rail,.57f));
+        wall(s,next,start,highwayEdge+.12f,.38f,.56f);
+    }
+
+    glColor3f(.79f-dark*.18f,.79f-dark*.14f,.76f-dark*.08f);
+    for(double s=start;s<end;s+=step) {
+        const double next=s+step;
+        strip({s,next,start,6.91f,7.045f,.017f,.017f});
+    }
+    color(blend(rgb(237,191,113),rgb(161,143,102),dark));
+    for(double s=start;s<end;s+=step) {
+        const double next=s+step;
+        strip({s,next,start,-7.055f,-6.92f,.017f,.017f});
+        strip({s,next,start,-7.52f,-7.462f,.016f,.016f});
+    }
+
+    const auto dash=blend(rgb(223,218,210),rgb(187,192,195),dark*.8f);
+    for(double s=start;s<end;s+=10) {
+        for(int boundary=-1;boundary<=1;++boundary) {
+            const float x=boundary*kLaneWidth;
+            color(dash);
+            strip({s+.16,s+4.06,start,x-.072f,x+.072f,.017f,.017f});
+            if(quality) {
+                color(rgb(237,219,171));
+                strip({s+4.22,s+4.39,start,x-.064f,x+.064f,.017f,.017f});
+            }
+        }
+    }
+
+    for(double s=start+15;s<end;s+=23) {
+        const float x=trackX(s,0,start), z=trackZ(s,start);
+        color(blend(rgb(176,165,148),rgb(96,110,117),dark));
+        quad(x+7.45f,.018f,z,x+7.59f,.018f,z,x+8.60f,.018f,z-1.3f,x+8.45f,.018f,z-1.3f);
+    }
+
+    for(double s=start+2;s<end;s+=quality>0 ? 5 : 8) {
+        const float x=trackX(s,0,start), z=trackZ(s,start);
+        box(x+highwayEdge+.08f,-.08f,z,.145f,.66f,.13f,rail);
+        color(rgb(241,206,154));
+        quad(x+highwayEdge-.018f,.437f,z+.22f,x+highwayEdge+.135f,.437f,z+.22f,
+             x+highwayEdge+.135f,.551f,z+.22f,x+highwayEdge-.018f,.551f,z+.22f);
+        color(rgb(224,168,88));
+        quad(x-highwayEdge-.133f,.439f,z+.28f,x-highwayEdge+.008f,.439f,z+.28f,
+             x-highwayEdge+.008f,.586f,z+.28f,x-highwayEdge-.133f,.586f,z+.28f);
+    }
+
+    for(double s=start;s<end;s+=10.0) {
+        const auto tick=static_cast<std::int64_t>(s/10.0);
+        const float x=trackX(s,0,start), z=trackZ(s,start);
+        if(hasLamp(tick)) {
+            const int side=tick%8==0 ? 1 : -1;
+            lamp(x+side*9.62f,z,side,region!=4);
+        }
+        if(tick%27==14) sign(x,z,region,s);
+        if(tick%53==30) bridge(x,z,harbor);
+        if(coast && tick%67==26) lighthouse(x+44.5f,z);
+        if(region==1 && tick%36==15) dockCrane(x+52,z,1.0f);
+        if(region==1 && tick%36==23 && quality) dockCrane(x+82,z,.9f);
+        const float districtS=static_cast<float>(std::fmod(std::max(0.0,s),districtLength));
+        if(region==2 && districtS>340 && districtS<536) gallery(s,start);
+    }
+
+    for(int i=0;i<4;++i) {
+        const auto seed=static_cast<std::uint32_t>(index)*149U+static_cast<unsigned>(i)*67U+641U;
+        const double s=start+10+i*19+random(seed)*7;
+        const float x=trackX(s,0,start), z=trackZ(s,start);
+        if(harbor) {
+            const int side=i%3==0 ? -1 : 1;
+            const auto steel=rgb(99,116,122);
+            const float shift=side*blend(31,84,random(seed+12));
+            if(region==1 && i%2==0) {
+                box(x+shift,-.85f,z,24,6.5f,17,shade(steel,.66f));
+                box(x+shift,5.65f,z,24.65f,1.5f,18.2f,steel);
+                color(rgb(222,171,119));
+                quad(x+shift-9,2.9f,z+8.53f,x+shift+9,2.9f,z+8.53f,x+shift+9,3.13f,z+8.53f,x+shift-9,3.13f,z+8.53f);
+                for(int c=0;c<(quality==2 ? 3 : 1);++c) {
+                    const auto container=c%2==0 ? rgb(130,86,78) : rgb(83,116,123);
+                    box(x+side*(18.0f+c*4),-.8f,z+12,3.15f,2.84f,9.4f,container);
+                }
+            } else {
+                const float h=blend(17,region==4 ? 66.0f : 38.0f,random(seed+3));
+                tower(x+shift,-.86f,z,blend(7.0f,16.0f,random(seed+2)),h,12.0f,seed,quality);
+                if(quality && h>31) {
+                    box(x+shift+.2f,h-.07f,z,.17f,3.1f,.17f,steel);
+                    box(x+shift+.2f,h+3.03f,z,.26f,.22f,.28f,rgb(219,69,69));
+                }
+            }
+        } else {
+            const float bankX=blend(34,93,random(seed+11));
+            if(i%2==0 || ridge) {
+                hillside(x-bankX,z+9,bankX*.66f,blend(8,ridge ? 57.0f : 25.0f,random(seed+5)),seed);
+            }
+            if(ridge || i%2==1) {
+                const float height=treeHeight(seed+8);
+                const float treeX=x-blend(12.8f,25,random(seed+7));
+                conifer(treeX,-.45f,z,height,seed);
+                if(quality) conifer(treeX-3.7f,-.62f,z-4.1f,height*.76f,seed+16);
+                if(ridge) conifer(x+blend(12.5f,37,random(seed+16)),-.65f,z+13,height*.8f,seed+41);
+            }
+            if(coast && quality && districtWeight(s,isCoast)>.995f) {
+                for(unsigned j=0;j<(quality==2 ? 10u : 4u);++j) {
+                    const float waterX=x+blend(18,164,random(seed+413+j*19));
+                    const float length=blend(2.4f,12,random(seed+17+j*99));
+                    const float waterZ=z+blend(-8,8,random(seed+28+j*13));
+                    const auto foam=blend(rgb(148,164,171),rgb(61,89,112),dark);
+                    color(shade(foam,.85f + random(seed+23+j*39)*.12f));
+                    quad(waterX,-2.79f,waterZ,waterX+length,-2.79f,waterZ,
+                         waterX+length,-2.79f,waterZ-.19f,waterX,-2.79f,waterZ-.19f);
+                }
+            }
+        }
+    }
+    glEnd();
+    const double period=content.stages.empty()?9240.:content.stageLength*content.stages.size();
+    for(const auto& prop:content.props) {
+        const double at=prop.at+std::ceil((start-prop.at)/period)*period;
+        if(at<start||at>=end) continue;
+        glPushMatrix();
+        glTranslatef(trackX(at,prop.lateral,start),prop.y,trackZ(at,start));
+        glRotatef(prop.angle,0,1,0);
+        glScalef(prop.scale,prop.scale,prop.scale);
+        glBegin(GL_TRIANGLES);
+        for(const auto& tri:*prop.mesh) {
+            if(tri.rgb&0x2000000) color(hexRgb(tri.rgb&0xffffff));
+            else color(shade(tri.rgb>0xffffff?hexRgb(content.foliage):hexRgb(tri.rgb),tri.shade*(1-.52f*dark)));
+            for(auto p:tri.v) point(p.x,p.y,p.z);
+        }
+        glEnd();
+        glPopMatrix();
+    }
+    glEndList();
+}
+
+void WorldRenderer::drawLandmarks(double s,double originS,float distance,int quality) {
+    const auto first=static_cast<std::int64_t>(std::floor((s-75)/sectorLength));
+    const auto last=static_cast<std::int64_t>(std::floor((s+distance)/sectorLength));
+    for(auto index=first;index<=last;++index) {
+        const int detail=index*sectorLength-s>430.0 ? 0 : quality;
+        // Adjacent views can see the same stretch at different detail levels.
+        // Retain both versions and evict only the least recently drawn sector.
+        auto* chosen=&sectors_[0];
+        for(auto& candidate:sectors_) {
+            if(candidate.list && candidate.index==index && candidate.detail==detail) {
+                chosen=&candidate;
+                break;
+            }
+            if(candidate.stamp<chosen->stamp) chosen=&candidate;
+        }
+        auto& sector=*chosen;
+        if(!sector.list || sector.index!=index || sector.detail!=detail) compileSector(sector,index,detail);
+        sector.stamp=++access_;
+        if(sector.list) {
+            glPushMatrix();
+            glTranslatef(static_cast<float>(roadCenter(index*sectorLength)-cameraOriginX_),
+                         0,trackZ(index*sectorLength,originS));
+            glCallList(sector.list);
+            glPopMatrix();
+        }
+    }
+}
+
+void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
+    if(night_<.08f && quality==0) return;
+    const auto firstLamp=static_cast<std::int64_t>(std::floor((s-26)/10));
+    constexpr std::array<float,3> glowRadius{105.0f,224.0f,310.0f};
+    const auto lastLamp=static_cast<std::int64_t>(std::ceil((s+std::min(distance,glowRadius[quality]))/10));
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D,glow_);
+    glBegin(GL_QUADS);
+    for(auto i=firstLamp;i<=lastLamp;++i) {
+        if(!hasLamp(i)) continue;
+        const double here=i*10.0;
+        const int side=i%8==0 ? 1 : -1;
+        const auto light=district(here)==4 ? rgb(137,206,228) : rgb(243,184,115);
+        const float x=trackX(here,side*7.82f,originS), z=trackZ(here,originS);
+        const float intensity=.07f + night_*.18f + rain_*.1f;
+        color(light,intensity);
+        const float left=side==1 ? x-10.0f : x-2.7f;
+        const float right=side==1 ? x+2.7f : x+10.0f;
+        texPoint(left,.0085f,z+15.7f,0,0); texPoint(right,.0085f,z+15.7f,1,0);
+        texPoint(right,.0085f,z-15.7f,1,1); texPoint(left,.0085f,z-15.7f,0,1);
+        color(light,.25f+night_*.29f);
+        softQuad(x,7.21f,z+.17f,1.25f,1.13f);
+    }
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+}
+
+void WorldRenderer::draw(const RoadView& view,int width,int height) {
+    if (width<=0 || height<=0) return;
+    updateCamera(view);
+    const int quality=std::clamp(view.quality,0,2);
+    loadTextures(quality);
+    night_=nightAt(view.s);
+    rain_=view.weather ? rainAt(view.s) : 0.0f;
+    constexpr std::array<float,3> draws={515,745,995};
+    const float distance=draws[quality]*content.drawScale-rain_*118;
+    const float fogDistance=distance-34;
+    const auto sky=horizon(night_,rain_);
+    glViewport(view.viewportX,view.viewportY,width,height);
+    glClearColor(sky.r,sky.g,sky.b,1);
+    glDepthMask(GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glShadeModel(GL_SMOOTH);
+    glDepthFunc(GL_LEQUAL);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    constexpr double nearClip=.085;
+    tangentY_=std::tan(fov_*pi/360.0f);
+    if(view.seats>1) {
+        // Preserve lane visibility in portrait tiles and avoid fisheye edges on wide strips.
+        float aspect=static_cast<float>(width)/height;
+        const float correction=std::clamp(std::sqrt(1.778f/aspect),.77f,1.36f);
+        const bool chase=cameraIndex_==0;
+        tangentY_=std::clamp(tangentY_*correction,chase?.514f:.35f,chase?1.1f:1.46f);
+    }
+    tangentX_=tangentY_*width/height;
+    sideExpansion_=std::sqrt(1+tangentX_*tangentX_);
+    verticalExpansion_=std::sqrt(1+tangentY_*tangentY_);
+    visibleDepth_=fogDistance;
+    sinYaw_=std::sin(yaw_); cosYaw_=std::cos(yaw_);
+    sinPitch_=std::sin(pitch_); cosPitch_=std::cos(pitch_);
+    sinRoll_=std::sin(roll_); cosRoll_=std::cos(roll_);
+    const double top=nearClip*tangentY_;
+    const double right=nearClip*tangentX_;
+    glFrustum(-right,right,-top,top,nearClip,2100);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glRotatef(-roll_*180/pi,0,0,1);
+    glRotatef(-pitch_*180/pi,1,0,0);
+    glRotatef(yaw_*180/pi,0,1,0);
+    drawSky(view);
+    glTranslatef(-static_cast<float>(eyeX_-cameraOriginX_),-eyeY_,-trackZ(eyeS_,view.s));
+
+    glEnable(GL_FOG);
+    glFogi(GL_FOG_MODE,GL_LINEAR);
+    glFogf(GL_FOG_START,blend(79.0f,40.0f,rain_));
+    glFogf(GL_FOG_END,fogDistance);
+    const GLfloat fog[]={sky.r,sky.g,sky.b,1};
+    glFogfv(GL_FOG_COLOR,fog);
+    glHint(GL_FOG_HINT,quality==2 ? GL_NICEST : GL_FASTEST);
+    drawLandmarks(view.s,view.s,distance,quality);
+    drawLightPools(view.s,view.s,distance,quality);
+}
+
+void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const {
+    if(width<=0 || height<=0 || view.menu || (rain_<.02f && view.impact<.02f && cameraFade_==0)) return;
+    glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0,width,height,0,-1,1);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_FOG);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+
+    if(rain_>.02f) {
+        constexpr std::array<int,3> rainCount{49,79,114};
+        const int count=rainCount[std::clamp(view.quality,0,2)];
+        glBegin(GL_LINES);
+        for(int i=0;i<count;++i) {
+            const auto seed=static_cast<unsigned>(i)*43+191;
+            const float x=std::fmod(random(seed)*width+time_*(16+view.speed*.37f),static_cast<float>(width));
+            const float y=std::fmod(random(seed+9)*height+time_*(227+view.speed*2.5f+random(seed+7)*135),static_cast<float>(height));
+            const float length=blend(7,27,random(seed+45))*height/720.0f;
+            const float fade=smooth(.29f,.81f,std::abs(2*x/width-1))*rain_;
+            glColor4f(.73f,.85f,.9f,fade*.31f);
+            glVertex2f(x,y);
+            glColor4f(.54f,.67f,.77f,0);
+            glVertex2f(x-length*.30f,y-length);
+        }
+        glEnd();
+    }
+
+    if(view.impact>.02f) {
+        const float alpha=std::clamp(view.impact,0.0f,1.0f)*.35f;
+        const float band=height*.19f;
+        glBegin(GL_QUADS);
+        glColor4f(.8f,.17f,.09f,alpha);
+        glVertex2f(0,0); glVertex2f(static_cast<float>(width),0);
+        glColor4f(.8f,.17f,.09f,0);
+        glVertex2f(static_cast<float>(width),band); glVertex2f(0,band);
+        glVertex2f(0,height-band); glVertex2f(static_cast<float>(width),height-band);
+        glColor4f(.8f,.17f,.09f,alpha);
+        glVertex2f(static_cast<float>(width),static_cast<float>(height)); glVertex2f(0,static_cast<float>(height));
+        glEnd();
+    }
+
+    if(cameraFade_>0) {
+        const float alpha=1-smooth(.025f,.09f,std::abs(cameraFade_-.09f));
+        glColor4f(.035f,.049f,.064f,alpha);
+        glBegin(GL_QUADS);
+        glVertex2i(0,0); glVertex2i(width,0); glVertex2i(width,height); glVertex2i(0,height);
+        glEnd();
+    }
+
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopAttrib();
+}
+
+void WorldRenderer::release() {
+    for(auto& sector:sectors_) {
+        if(sector.list) glDeleteLists(sector.list,1);
+        sector={};
+    }
+    const GLuint textures[]={asphalt_,glow_,clouds_};
+    glDeleteTextures(3,textures);
+    asphalt_=glow_=clouds_=0;
+    textureQuality_=-1;
+    anisotropy_=1;
+    resetCamera();
+}
+
+} // namespace median

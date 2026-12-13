@@ -1,0 +1,1206 @@
+#include "Desktop.h"
+#include "Crew.h"
+#include "Interface.h"
+#include "Perf.h"
+#include "Profile.h"
+#include "Simulation.h"
+#include "Sound.h"
+#include "Vehicles.h"
+#include "World.h"
+
+#include <GL/gl.h>
+#include <shellapi.h>
+#include <mmsystem.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#include <iomanip>
+#include <limits>
+
+namespace median {
+namespace {
+using Clock=std::chrono::steady_clock;
+constexpr std::uint32_t rushSeed=0xB46A0C63u;
+constexpr std::uint32_t verificationSeed=2174336076u;
+const char* yesNo(bool value) { return value ? "On" : "Off"; }
+const char* displayTitle(DisplayMode mode) {
+    if(mode==DisplayMode::Borderless) return "Borderless Fullscreen";
+    if(mode==DisplayMode::Exclusive) return "Exclusive Fullscreen";
+    return "Windowed";
+}
+std::string resolutionTitle(Resolution size) {
+    return std::to_string(size.width)+" x "+std::to_string(size.height);
+}
+float mix(float a,float b,float t) {return a+(b-a)*t;}
+int cycle(int value,int step,int n) {return (value+step+n)%n;}
+std::uint32_t newSeed() {
+    auto ticks=static_cast<std::uint64_t>(Clock::now().time_since_epoch().count());
+    ticks=(ticks^(ticks>>30))*0xbf58476d1ce4e5b9ULL;
+    ticks=(ticks^(ticks>>27))*0x94d049bb133111ebULL;
+    return static_cast<std::uint32_t>(ticks^(ticks>>31));
+}
+
+class Game {
+public:
+    explicit Game(std::filesystem::path path) :
+        crewPath_(path.parent_path()/(path.filename()==L"modded-profile.txt"?L"modded-crew.txt":L"crew.txt")),
+        profile_(std::move(path)) {}
+    bool open(HINSTANCE instance,bool hidden);
+    void loop();
+    bool preview(const std::filesystem::path& path,bool thumbnail);
+    bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly);
+
+private:
+    void go(Screen screen);
+    void start(Mode mode,std::uint32_t seed);
+    void finish();
+    void update(const Buttons& buttons,double dt);
+    void render(float dt);
+    void frame(const RoadView& view,bool benchmark=false);
+    void settings(int row,int change);
+    void displayChoice(int row,int direction);
+    void previewDisplay(DisplayConfig config);
+    void confirmDisplay(bool keep);
+    void tickDisplayConfirmation();
+    void persist() { saveError_=!profile_.save(); }
+    void audio();
+    void back();
+    void activate(int direction=1);
+    MenuView menu() const;
+    RunView run() const;
+    void recordFrame(double elapsed);
+    void shutdown();
+
+    struct SeatState {
+        BodyMotion motion{};
+        Indicator indicator{};
+        Player previous{};
+        float flash{},horn{},eventAge{99},cameraAge{99};
+        int lights{-1},watch{-1},camera{};
+        bool braking{},armed{};
+    };
+    std::filesystem::path crewPath_;
+    Crew crew_;
+    PassGrade teamGrade_{};
+    Team team_;
+    std::array<SeatState,4> state_{};
+    std::array<CarModel,4> models_{};
+    std::vector<Car> visibleTraffic_;
+    std::array<Car,4> peers_{};
+    bool showroom_{};
+    bool coop_{},editingName_{},capture_{},testing_{};
+    int seat_{-1},controlAction_{};
+    float startTime_{};
+    std::string typed_,warning_;
+    void saveCrew() {saveError_=!crew_.save(crewPath_);}
+    Controls& mapping() {return seat_<0?crew_.solo:crew_.seats[seat_].input;}
+    void prepVehicles();
+    void beginTeam(bool retry=false);
+    void updateTeam(const Buttons& b,double dt);
+    void renderTeam(float dt);
+    void finishTeam();
+    void toLobby();
+    void crewMenu(MenuView& view) const;
+    void chooseCrew(int direction);
+    void captureInput(const Buttons& b);
+    void tune(DriveInput& d) const;
+    int teamScore() const;
+    bool verifyTeam(const std::filesystem::path&,std::ostream&);
+    Desktop desktop_;
+    Interface ui_;
+    Profile profile_;
+    Vehicles vehicles_;
+    WorldRenderer world_;
+    Sim sim_;
+    Sound sound_;
+    Player previous_;
+    Screen screen_{Screen::Home}, settingsFrom_{Screen::Home};
+    Screen confirmFrom_{Screen::Display};
+    int confirmFromFocus_{};
+    DisplayConfig proposedDisplay_;
+    WINDOWPLACEMENT previousPlacement_{};
+    Clock::time_point displayDeadline_{};
+    std::string displayNotice_;
+    bool exclusiveAvailable_{};
+    bool vsync_{};
+    Mode recordMode_{Mode::Flow};
+    int focus_{};
+    BodyMotion motion_{};
+    Indicator soloIndicator_{};
+    int lightOverride_{-1}; // Automatic at dusk until the first manual toggle.
+    float flashTime_{}, hornTime_{};
+    bool beams(float night) const { return flashTime_>0 || (lightOverride_<0 ? night>.32f : lightOverride_!=0); }
+    int garageIndex_{};
+    bool hornArmed_{};
+    bool personalBest_{}, saveError_{}, haveRun_{}, committed_{}, controller_{}, braking_{};
+    bool crashTransition_{};
+    unsigned lastEvent_{}, uiEvent_{}, audioEvent_{};
+    float eventAge_{1000},cameraAge_{1000},fps_{},p95_{};
+    double accumulator_{},demoS_{176.0},sumFrame_{};
+    std::array<double,180> timings_{};
+    std::size_t timingCount_{},timingNext_{};
+};
+
+bool Game::open(HINSTANCE instance,bool hidden) {
+    profile_.load();
+    auto& config=profile_.settings.display;
+    if(!desktop_.open(instance,hidden,1280,720)) return false;
+    if(!ui_.init()) { ui_.release(); return false; }
+    for(size_t i=0;i<content.garage.size();++i) {
+        if(content.garage[i].id==profile_.settings.model) {
+            garageIndex_=static_cast<int>(i);
+            content.player=content.garage[i].car;
+        }
+    }
+    vehicles_.init();
+    crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
+    if(hidden) {crew_.solo=defaults(0);}
+    visibleTraffic_.reserve(185);
+    exclusiveAvailable_=desktop_.exclusiveSupported();
+    if(!hidden) {
+        if(!desktop_.applyDisplay(config)) {
+            config.mode=DisplayMode::Windowed;
+            desktop_.applyDisplay(config);
+        }
+        vsync_=desktop_.swapInterval(1);
+        sound_.init();
+    } else desktop_.swapInterval(0);
+    return true;
+}
+void Game::shutdown() {
+    sound_.shutdown();
+    vehicles_.release();
+    world_.release();
+    ui_.release();
+}
+void Game::go(Screen screen) {
+    screen_=screen;
+    capture_=editingName_=testing_=false;
+    warning_.clear();
+    focus_=0;
+}
+void Game::displayChoice(int row,int direction) {
+    auto& c=proposedDisplay_;
+    if(row==0)
+        c.mode=static_cast<DisplayMode>(cycle(static_cast<int>(c.mode),direction,exclusiveAvailable_?3:2));
+    if(row>1||c.mode==DisplayMode::Borderless) return;
+    const auto sizes=desktop_.resolutions(c.mode);
+    if(sizes.empty()) return;
+    auto nearest=sizes.begin();
+    int closest=std::numeric_limits<int>::max();
+    for(auto i=sizes.begin();i!=sizes.end();++i) {
+        const int distance=std::abs(i->width-c.width)+std::abs(i->height-c.height);
+        if(distance<closest) { nearest=i; closest=distance; }
+    }
+    const auto target=sizes[cycle(static_cast<int>(nearest-sizes.begin()),row==0?0:direction,
+                                  static_cast<int>(sizes.size()))];
+    c.width=target.width; c.height=target.height;
+}
+void Game::previewDisplay(DisplayConfig config) {
+    const auto prior=profile_.settings.display;
+    if(config.mode==prior.mode&&(config.mode==DisplayMode::Borderless||
+       (config.width==prior.width&&config.height==prior.height))) return;
+    previousPlacement_={};
+    if(!desktop_.hidden&&prior.mode==DisplayMode::Windowed) {
+        previousPlacement_.length=sizeof(previousPlacement_);
+        if(!GetWindowPlacement(desktop_.window,&previousPlacement_)) previousPlacement_.length=0;
+    }
+    if(!desktop_.applyDisplay(config)) {
+        desktop_.applyDisplay(prior);
+        if(previousPlacement_.length) SetWindowPlacement(desktop_.window,&previousPlacement_);
+        displayNotice_="That mode could not be applied.";
+        return;
+    }
+    if(!desktop_.hidden) vsync_=desktop_.swapInterval(1);
+    proposedDisplay_=config;
+    displayNotice_.clear();
+    confirmFrom_=screen_;
+    confirmFromFocus_=focus_;
+    displayDeadline_=Clock::now()+std::chrono::seconds(10);
+    go(Screen::ConfirmDisplay);
+    focus_=1;
+    accumulator_=0;
+}
+void Game::confirmDisplay(bool keep) {
+    if(keep) {
+        profile_.settings.display=proposedDisplay_;
+        persist();
+    } else {
+        auto& prior=profile_.settings.display;
+        if(!desktop_.applyDisplay(prior)) {
+            prior.mode=DisplayMode::Windowed;
+            desktop_.applyDisplay(prior);
+            persist();
+        }
+        if(previousPlacement_.length) SetWindowPlacement(desktop_.window,&previousPlacement_);
+        if(!desktop_.hidden) vsync_=desktop_.swapInterval(1);
+        proposedDisplay_=prior;
+    }
+    go(confirmFrom_);
+    focus_=confirmFromFocus_;
+}
+void Game::tickDisplayConfirmation() {
+    if(screen_==Screen::ConfirmDisplay&&Clock::now()>=displayDeadline_)
+        confirmDisplay(false);
+}
+void Game::start(Mode mode,std::uint32_t seed) {
+    if(!connected(crew_.solo.device,desktop_.keys)) {
+        warning_="Controller disconnected. Select another device in Controls.";return;
+    }
+    coop_=false;
+    sim_.handling(profile_.settings.classicHandling,profile_.settings.weather);
+    sim_.start(mode,seed);
+    previous_=sim_.player;
+    world_.resetCamera();
+    go(Screen::Driving);
+    haveRun_=true;
+    committed_=false;
+    personalBest_=false;
+    braking_=false;
+    motion_={};soloIndicator_={};
+    lightOverride_=-1;
+    flashTime_=hornTime_=0;
+    hornArmed_=false;
+    lastEvent_=0;
+    eventAge_=1000;
+    cameraAge_=1000;
+    accumulator_=0;
+}
+void Game::finish() {
+    if(!haveRun_||committed_) return;
+    committed_=true;
+    personalBest_=profile_.add(sim_.mode,{sim_.score,sim_.bestCombo,sim_.closePasses,
+                                           static_cast<int>(std::ceil(sim_.elapsed)),sim_.player.s,sim_.seed});
+    if(sim_.mode!=Mode::Practice&&sim_.score>0) persist();
+    go(Screen::Results);
+}
+
+RunView Game::run() const {
+    RunView r;
+    r.player=&sim_.player;
+    r.mode=sim_.mode;
+    r.event=sim_.event;
+    r.score=sim_.score; r.best=profile_.best(sim_.mode); r.combo=sim_.combo; r.bestCombo=sim_.bestCombo;
+    r.passes=sim_.passes; r.closePasses=sim_.closePasses; r.razorPasses=sim_.razorPasses;
+    r.multiplier=sim_.multiplier(); r.comboTime=sim_.comboTime; r.elapsed=sim_.elapsed;
+    r.remaining=sim_.remaining(); r.density=sim_.density;
+    r.eventAge=eventAge_; r.cameraAge=cameraAge_;
+    r.fps=fps_; r.p95=p95_;
+    r.camera=profile_.settings.camera;
+    r.classicHud=profile_.settings.classicHud;
+    r.lights=beams(world_.night());
+    r.high=flashTime_>0;
+    r.weather=profile_.settings.weather; r.showFps=profile_.settings.fps;
+    r.saveError=saveError_; r.controller=controller_;
+    r.district=districtName(haveRun_?sim_.player.s:demoS_);
+    return r;
+}
+MenuView Game::menu() const {
+    MenuView view;
+    view.screen=screen_;
+    view.focus=focus_;
+    view.profile=&profile_;
+    view.recordMode=recordMode_;
+    view.personalBest=personalBest_;
+    view.crashed=sim_.crashed;
+    crewMenu(view);
+    if(screen_==Screen::Home||screen_==Screen::Pause) view.notice=warning_;
+    const auto& s=profile_.settings;
+    const auto row=[](const char* title,const char* description="") {return Row{title,"",description,false};};
+    const auto choice=[](const char* title,std::string value,const char* description="") {
+        return Row{title,std::move(value),description,true};
+    };
+    switch(screen_) {
+    case Screen::Home:
+        view.rows={row("Endless","Chain close passes in heavier traffic."),
+            row("90-Second Rush","Same traffic every run. Beat your best."),
+            row("Practice","Lighter traffic and unlimited repairs."),
+            row("Split screen","2-4 drivers. One highway, one team score."),
+            row("Local records"),row("Settings"),row("Controls"),row("Garage"),row("Quit")};
+        break;
+    case Screen::Pause:
+        view.rows={row("Resume"),row("Retry this seed"),row("Settings"),row("End run")};
+        break;
+    case Screen::Results:
+        view.rows={row("Retry this seed"),row(sim_.mode==Mode::Rush?"Local records":"New run"),row("Main menu")};
+        break;
+    case Screen::Settings: {
+        const char* quality[]={"Low","Standard","High"};
+        view.rows={choice("Graphics",quality[s.quality]),row("Display"),
+            choice("Weather effects",yesNo(s.weather)),choice("Default camera",cameraTitle(s.camera)),
+            choice("First-person FOV",std::to_string(s.firstPersonFov)+" deg"),
+            choice("Chase FOV",std::to_string(s.chaseFov)+" deg"),
+            choice("Master volume",std::to_string(s.volume)+"%"),
+            choice("Engine volume",std::to_string(s.engine)+"%"),
+            choice("Steering sensitivity",std::to_string(s.sensitivity)+"%"),
+            choice("Handling",s.classicHandling?"Classic 1.2":"Sport"),
+            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),row("Back")};
+        break;
+    }
+    case Screen::Display: {
+        const auto& c=proposedDisplay_;
+        const bool borderless=c.mode==DisplayMode::Borderless;
+        view.notice=displayNotice_;
+        view.rows={choice("Mode",displayTitle(c.mode),exclusiveAvailable_?
+               "Choose Windowed, Borderless Fullscreen, or Exclusive Fullscreen.":
+               "This Windows session offers Windowed and Borderless Fullscreen."),
+            borderless?Row{"Resolution",resolutionTitle(desktop_.desktopResolution()),"Borderless uses the desktop size.",false}:
+                choice("Resolution",resolutionTitle({c.width,c.height}),"Choose a supported resolution for the current monitor."),
+            row("Apply changes","Try these display settings with a 10-second confirmation."),
+            row("Back","Return to general settings.")};
+        break;
+    }
+    case Screen::ConfirmDisplay: {
+        const int seconds=std::max(0,static_cast<int>(std::ceil(
+            std::chrono::duration<double>(displayDeadline_-Clock::now()).count())));
+        view.notice="Reverting in "+std::to_string(seconds)+(seconds==1?" second.":" seconds.");
+        view.rows={row("Keep Changes"),row("Revert")};
+        break;
+    }
+    case Screen::Garage:
+        if(!content.garage.empty()) view.rows.push_back(choice("Car",content.player.name));
+        view.rows.push_back(choice("Paint",paintName(s.paint)));
+        view.rows.push_back(row("Back"));
+        break;
+    case Screen::Records:
+        view.rows={choice("Leaderboard",modeTitle(recordMode_)),
+                   row("Back")};
+        break;
+
+    default: break;
+    }
+    return view;
+}
+void Game::settings(int row,int change) {
+    auto& s=profile_.settings;
+    switch(row) {
+    case 0: s.quality=cycle(s.quality,change,3); break;
+    case 2: s.weather=!s.weather; break;
+    case 3: s.camera=cycle(s.camera,change,4); break;
+    case 4: s.firstPersonFov=std::clamp(s.firstPersonFov+change*2,50,95); break;
+    case 5: s.chaseFov=std::clamp(s.chaseFov+change*2,45,80); break;
+    case 6: s.volume=std::clamp(s.volume+change*10,0,100); break;
+    case 7: s.engine=std::clamp(s.engine+change*10,0,100); break;
+    case 8: s.sensitivity=std::clamp(s.sensitivity+change*10,0,100); break;
+    case 9: s.classicHandling=!s.classicHandling; break;
+    case 10: s.classicHud=!s.classicHud; break;
+    default: return;
+    }
+    sim_.handling(s.classicHandling,s.weather);
+    if(coop_) team_.handling(s.classicHandling,s.weather);
+    persist();
+}
+void Game::back() {
+    switch(screen_) {
+    case Screen::Driving:
+        hornTime_=flashTime_=0;
+        for(auto& d:state_) { d.horn=d.flash=0; d.armed=false; }
+        hornArmed_=false;
+        go(Screen::Pause); accumulator_=0; break;
+    case Screen::Pause:
+        if(coop_&&!(warning_=crew_.issue(desktop_.keys)).empty()) break;
+        if(!coop_&&!connected(crew_.solo.device,desktop_.keys)) {
+            warning_="Reconnect the controller or end this run.";break;
+        }
+        go(Screen::Driving); break;
+    case Screen::Settings: go(settingsFrom_); break;
+    case Screen::Display: go(Screen::Settings); focus_=1; break;
+    case Screen::ConfirmDisplay: confirmDisplay(false); break;
+    case Screen::Controls:
+        saveCrew();
+        if(seat_>=0) {go(Screen::Seat);focus_=5;break;}
+        go(Screen::Home);focus_=6;break;
+    case Screen::Seat: saveCrew();go(Screen::Lobby);focus_=5+seat_;break;
+    case Screen::TeamResults: toLobby(); break;
+    case Screen::Lobby:
+        saveCrew(); seat_=-1;haveRun_=coop_=false;
+        vehicles_.prepareTeam({},0);
+        world_.resetCamera();go(Screen::Home);focus_=3;break;
+    case Screen::Garage:
+    case Screen::Results:
+    case Screen::Records:
+        haveRun_=false;
+        go(Screen::Home);
+        world_.resetCamera();
+        break;
+    default: break;
+    }
+}
+void Game::activate(int direction) {
+    switch(screen_) {
+    case Screen::Home:
+        if(focus_<3) {
+            const Mode mode=static_cast<Mode>(focus_);
+            const auto seed=mode==Mode::Rush ? rushSeed : (desktop_.hidden ? verificationSeed : newSeed());
+            start(mode,seed);
+        } else if(focus_==3) toLobby();
+        else if(focus_==4) {recordMode_=Mode::Flow; go(Screen::Records);}
+        else if(focus_==5) {settingsFrom_=screen_; go(Screen::Settings);}
+        else if(focus_==6) {seat_=-1;go(Screen::Controls);}
+        else if(focus_==7) go(Screen::Garage);
+        else desktop_.alive=false;
+        break;
+    case Screen::Pause:
+        if(focus_==0) back();
+        if(focus_==1) {if(coop_) beginTeam(true); else start(sim_.mode,sim_.seed);}
+        if(screen_==Screen::Pause&&focus_==2) {settingsFrom_=screen_; go(Screen::Settings);}
+        if(screen_==Screen::Pause&&focus_==3) {if(coop_) finishTeam(); else finish();}
+        break;
+    case Screen::Results:
+        if(focus_==0) start(sim_.mode,sim_.seed);
+        else if(focus_==1) {
+            if(sim_.mode==Mode::Rush) {recordMode_=Mode::Rush; haveRun_=false; go(Screen::Records);}
+            else start(sim_.mode,newSeed());
+        } else back();
+        break;
+    case Screen::Settings:
+        if(focus_==11) back();
+        else if(focus_==1) {
+            proposedDisplay_=profile_.settings.display;
+            displayNotice_.clear();
+            go(Screen::Display);
+        }
+        else settings(focus_,direction);
+        break;
+    case Screen::Display:
+        if(focus_==3) back();
+        else if(focus_==2) previewDisplay(proposedDisplay_);
+        else displayChoice(focus_,direction);
+        break;
+    case Screen::ConfirmDisplay: confirmDisplay(focus_==0); break;
+    case Screen::Garage: {
+        const int paintRow=content.garage.empty()?0:1;
+        if(focus_>paintRow) {back(); break;}
+        auto& s=profile_.settings;
+        if(focus_==paintRow) s.paint=cycle(s.paint,direction,kPaintCount);
+        else {
+            garageIndex_=cycle(garageIndex_,direction,static_cast<int>(content.garage.size()));
+            const auto& entry=content.garage[garageIndex_];
+            s.model=entry.id;
+            content.player=entry.car;
+            vehicles_.selectPlayer();
+        }
+        persist();
+        break;
+    }
+    case Screen::Records:
+        if(focus_==0) recordMode_=recordMode_==Mode::Flow?Mode::Rush:Mode::Flow;
+        else back();
+        break;
+    case Screen::Controls:
+    case Screen::Seat:
+    case Screen::Lobby:
+    case Screen::TeamResults: chooseCrew(direction); break;
+    default: break;
+    }
+}
+void Game::update(const Buttons& b,double dt) {
+    controller_=b.controller;
+    if(testing_) {
+        if(b.hit(VK_ESCAPE)||b.pad(XINPUT_GAMEPAD_START)) testing_=false;
+        return;
+    }
+    if(capture_||editingName_) {captureInput(b);return;}
+    if(b.hit(VK_F11)&&screen_!=Screen::ConfirmDisplay) {
+        auto config=profile_.settings.display;
+        config.mode=config.mode==DisplayMode::Windowed?DisplayMode::Borderless:DisplayMode::Windowed;
+        previewDisplay(config);
+        return;
+    }
+    if(b.hit(VK_F2)) {profile_.settings.fps=!profile_.settings.fps; persist();}
+    if(b.hit(VK_ESCAPE)||b.pad(XINPUT_GAMEPAD_START)||
+        (screen_!=Screen::Driving&&b.pad(XINPUT_GAMEPAD_B))) {
+        ++uiEvent_;
+        back();
+        return;
+    }
+    if(screen_==Screen::Driving) {
+        if(coop_) {updateTeam(b,dt);return;}
+        if(!connected(crew_.solo.device,b)) {
+            back();warning_="Controller disconnected. Reconnect or end this run.";return;
+        }
+        auto command=sample(crew_.solo,b,true);
+        if(command.lights)
+            lightOverride_=!(lightOverride_<0 ? world_.night()>.32f : lightOverride_!=0);
+        if(!command.horn||actionPressed(crew_.solo,6,b)||b.pad(XINPUT_GAMEPAD_A)) hornArmed_=true;
+        hornTime_=command.horn&&hornArmed_?.095f:std::max(0.f,hornTime_-static_cast<float>(dt));
+        flashTime_=command.flash?.185f:std::max(0.f,flashTime_-static_cast<float>(dt));
+        if(command.camera) {
+            profile_.settings.camera=cycle(profile_.settings.camera,1,4);
+            cameraAge_=0;
+            persist();
+        }
+        auto input=command.drive;
+        tune(input);
+        braking_=input.brake>.1f||input.handbrake;
+        accumulator_+=std::min(dt,.075);
+        while(accumulator_>=kStep) {
+            previous_=sim_.player;
+            sim_.step(input);
+            motion_.step(previous_,sim_.player);
+            soloIndicator_.tick(sim_.player.steer);
+            accumulator_-=kStep;
+            if(sim_.finished) {finish();break;}
+        }
+        eventAge_+=static_cast<float>(dt);
+        cameraAge_+=static_cast<float>(dt);
+        if(sim_.event.id!=lastEvent_) {lastEvent_=sim_.event.id; eventAge_=0; ++audioEvent_;}
+        return;
+    }
+    if(screen_==Screen::Home&&connected(crew_.solo.device,b)) warning_.clear();
+    if(!haveRun_&&screen_!=Screen::Garage&&screen_!=Screen::Seat) demoS_+=18.0*dt;
+    if(!b.mouseMoved&&!b.click&&!b.padPressed&&
+       !b.hit(VK_DOWN)&&!b.hit(VK_UP)&&!b.hit(VK_LEFT)&&!b.hit(VK_RIGHT)&&!b.hit(VK_RETURN)) return;
+    auto current=menu();
+    const int total=static_cast<int>(current.rows.size());
+    if(!total) return;
+    if(b.click||b.mouseMoved) {
+        const int index=ui_.hit(current,b.click?b.clickX:b.mouseX,b.click?b.clickY:b.mouseY);
+        if(index>=0) {
+            current.focus=focus_=index;
+            if(b.click) {++uiEvent_; activate(ui_.clickDirection(current,b.clickX)); return;}
+        }
+    }
+    const int direction=static_cast<int>(b.hit(VK_DOWN)||b.pad(XINPUT_GAMEPAD_DPAD_DOWN))-
+                        static_cast<int>(b.hit(VK_UP)||b.pad(XINPUT_GAMEPAD_DPAD_UP));
+    if(direction) {focus_=cycle(focus_,direction,total); ++uiEvent_;}
+    const int change=static_cast<int>(b.hit(VK_RIGHT)||b.pad(XINPUT_GAMEPAD_DPAD_RIGHT))-
+                     static_cast<int>(b.hit(VK_LEFT)||b.pad(XINPUT_GAMEPAD_DPAD_LEFT));
+    if(change&&(screen_==Screen::Seat||screen_==Screen::Lobby||screen_==Screen::Controls)&&
+       current.rows[focus_].adjustable) {activate(change);++uiEvent_;return;}
+    if(change&&screen_==Screen::Settings&&focus_<11) {settings(focus_,change);++uiEvent_;}
+    if(change&&screen_==Screen::Display&&focus_<2) {displayChoice(focus_,change);++uiEvent_;}
+    if(change&&screen_==Screen::Garage&&focus_<total-1) {activate(change); ++uiEvent_;}
+    if(change&&screen_==Screen::Records&&focus_==0) {activate();++uiEvent_;}
+    if(b.hit(VK_RETURN)||b.pad(XINPUT_GAMEPAD_A)) {++uiEvent_;activate();}
+}
+
+void Game::frame(const RoadView& view,bool benchmark) {
+    const bool previewing=screen_==Screen::Seat;
+    const int paint=previewing?crew_.seats[seat_].paint:profile_.settings.paint;
+    vehicles_.useCar(previewing?seat_:-1);
+    vehicles_.setFrame(view.menu?static_cast<float>(demoS_/18):sim_.elapsed,paint);
+    world_.draw(view,desktop_.width,desktop_.height);
+    const float night=world_.night();
+    const bool lights=view.menu?night>.32f:beams(night);
+    vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
+    if(lights) {
+        // Stop the road pool behind a car directly in the light path.
+        float limit=100;
+        const float angle=roadHeading(view.s)+view.yaw;
+        const float sine=std::sin(angle), cosine=std::cos(angle);
+        if(!view.menu&&!benchmark) for(const auto& c:sim_.cars) {
+            const float dz=static_cast<float>(c.s-view.s);
+            if(dz<=0||dz>95) continue;
+            const float dx=trackX(c.s,c.x,view.s)-view.lateral;
+            if(std::abs(dx*cosine-dz*sine)<c.halfWidth)
+                limit=std::min(limit,dz*cosine+dx*sine-c.halfLength);
+        }
+        vehicles_.headlights(view.s,view.lateral,view.yaw,night,limit);
+    }
+    vehicles_.beginCars(night);
+    const auto drawTraffic=[&](const Car& car) {
+        if(world_.visible(car.s,car.x,1.10f,car.halfLength+1))
+            vehicles_.draw(car,view.s,night,view.quality,false,0,world_.cameraIndex()==0&&car.s<view.s&&car.s>view.s-11&&std::abs(car.x-view.lateral)<1.9f);
+    };
+    if(view.menu||benchmark) {
+        const int count=benchmark?43:15;
+        for(int i=count;i>0;--i) {
+            const double offset=i*15.9+16+14*std::sin(i*5.17);
+            const int lane=(i*5+i/4)%4;
+            Car car{view.s+offset,laneX(lane),26.f,0,.91f,2.19f,
+                    static_cast<Body>(i%6),(i*5)%kPaintCount,0,i%4==0};
+            if(i%6==5) {car.halfLength=4.1f;car.halfWidth=1.12f;}
+            drawTraffic(car);
+        }
+    } else {
+        const auto blend=screen_==Screen::Driving
+            ? static_cast<float>(std::clamp(accumulator_/kStep,0.0,1.0)) : 1.f;
+        for(auto car : sim_.cars) {
+            car.s=car.previousS+(car.s-car.previousS)*blend;
+            car.x=mix(car.previousX,car.x,blend);
+            car.yaw=mix(car.previousYaw,car.yaw,blend);
+            drawTraffic(car);
+        }
+    }
+    const int camera=world_.cameraIndex();
+    const bool cockpit=!view.menu&&camera==1;
+    Car own{view.s,view.lateral,view.speed,view.yaw,content.player.halfWidth,content.player.halfLength,Body::Coupe,
+            profile_.settings.paint,0,!view.menu&&braking_};
+    if(!view.menu) {own.signal=soloIndicator_.side;own.signalTime=soloIndicator_.age;}
+    if(previewing) {
+        own.body=crew_.vehicle(seat_).body; own.paint=paint;
+        own.halfWidth=models_[seat_].halfWidth; own.halfLength=models_[seat_].halfLength;
+    }
+    if(view.menu||camera==0||camera==2) {
+        vehicles_.draw(own,view.s,night,view.quality,true,view.steer);
+    }
+    glDisable(GL_TEXTURE_2D);
+    if(cockpit) {
+        Player cabin=sim_.player;
+        cabin.s=view.s; cabin.x=view.lateral; cabin.yaw=view.yaw;
+        vehicles_.cockpit(cabin,night,sim_.cars);
+    }
+    world_.drawEffects(view,desktop_.width,desktop_.height);
+    if(!benchmark&&screen_==Screen::Driving)
+        vehicles_.rearView(sim_.cars,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false);
+    const RunView r=run();
+    if(showroom_) return;
+    if(screen_==Screen::Driving) ui_.hud(r);
+    else {
+        MenuView m=menu();
+        m.run=&r;
+        // Sample hover after submitting the 3D scene, as close to presentation
+        // as possible. Avoid stealing focus from keyboard or controller input.
+        if(!testing_&&!capture_&&!editingName_&&desktop_.active&&!desktop_.hidden&&desktop_.keys.mouseMoved&&!desktop_.keys.click&&
+           !desktop_.keys.padPressed&&!desktop_.keys.hit(VK_UP)&&!desktop_.keys.hit(VK_DOWN)) {
+            POINT cursor;
+            if(GetCursorPos(&cursor)&&ScreenToClient(desktop_.window,&cursor)) {
+                int hover=ui_.hit(m,cursor.x,cursor.y);
+                if(hover>=0) m.focus=focus_=hover;
+            }
+        }
+        ui_.menu(m);
+    }
+}
+void Game::render(float dt) {
+    if(desktop_.width<1||desktop_.height<1) return;
+    ui_.resize(desktop_.width,desktop_.height);
+    if(coop_&&haveRun_) {renderTeam(dt);return;}
+    world_.useView(0);
+    RoadView view;
+    view.dt=dt;
+    const auto& s=profile_.settings;
+    view.quality=s.quality; view.weather=s.weather;
+    view.camera=s.camera;
+    view.firstPersonFov=static_cast<float>(s.firstPersonFov);
+    view.chaseFov=static_cast<float>(s.chaseFov);
+    if(!haveRun_) {
+        view.menu=true; view.garage=screen_==Screen::Garage||screen_==Screen::Seat; view.s=view.garage?410.:demoS_; view.lateral=laneX(2); view.speed=42;
+        view.camera=0;view.showroom=showroom_;
+    } else {
+        const auto& p=sim_.player;
+        const double t=screen_==Screen::Driving ? std::clamp(accumulator_/kStep,0.0,1.0) : 1.0;
+        view.s=previous_.s+(p.s-previous_.s)*t;
+        view.lateral=mix(previous_.x,p.x,static_cast<float>(t));
+        view.yaw=mix(previous_.yaw,p.yaw,static_cast<float>(t));
+        view.speed=p.speed; view.steer=p.steer; view.impact=p.impact;
+    }
+    frame(view);
+}
+void Game::audio() {
+    SoundState a;
+    a.rpm=sim_.player.rpm; a.load=sim_.player.load; a.speed=sim_.player.speed; a.slip=sim_.player.slip;
+    a.impact=sim_.player.impact; a.gear=sim_.player.gear;
+    a.offRoad=sim_.player.offRoad;
+    a.horn=screen_==Screen::Driving&&hornTime_>0;
+    a.driving=screen_==Screen::Driving||
+        (screen_==Screen::Results&&sim_.crashed&&crashTransition_);
+    a.paused=haveRun_&&(screen_==Screen::Pause||screen_==Screen::Settings||
+        screen_==Screen::Display||screen_==Screen::ConfirmDisplay);
+    a.master=profile_.settings.volume*.01f; a.engine=profile_.settings.engine*.01f;
+    a.mute=!desktop_.active;
+    a.camera=static_cast<Camera>(profile_.settings.camera);
+    a.scoreEvent=audioEvent_; a.grade=sim_.event.grade; a.uiEvent=uiEvent_;
+    float closest=36;
+    if(!coop_) for(const auto& c : sim_.cars) {
+        const float gap=static_cast<float>(c.s-sim_.player.s);
+        if(std::abs(gap)<closest) {
+            closest=std::abs(gap);
+            a.trafficDistance=gap;
+            a.trafficPan=std::clamp((c.x-sim_.player.x)/5.f,-1.f,1.f);
+            a.trafficClosing=std::abs(sim_.player.speed-c.speed);
+        }
+    }
+    if(coop_&&haveRun_) {
+        int lead=0;
+        for(int i=0;i<team_.count;++i) {
+            const auto& car=team_.racers[i];
+            if(team_.racers[lead].crashed&&!car.crashed) lead=i;
+            if(state_[i].horn>0&&a.driving) a.horn=true;
+            a.peerRpm[i]=car.crashed?0.f:car.player.rpm;
+            a.peerLoad[i]=car.player.load;
+        }
+        const auto& r=team_.racers[lead];
+        a.peerRpm[lead]=0;
+        a.rpm=r.player.rpm;a.load=r.player.load;a.gear=r.player.gear;
+        a.speed=r.player.speed;a.offRoad=r.player.offRoad;a.slip=r.player.slip;
+        a.impact=r.player.impact;a.grade=teamGrade_;a.camera=static_cast<Camera>(state_[lead].camera);
+        a.trafficDistance=100;
+        for(int i=0;i<team_.count;++i) {
+            const auto& driver=team_.racers[i];
+            if(driver.crashed) continue;
+            a.impact=std::max(a.impact,driver.player.impact);
+            for(const auto& c:team_.racers[0].cars) {
+                const float gap=static_cast<float>(c.s-driver.player.s);
+                if(std::abs(gap)>=closest) continue;
+                closest=std::abs(gap);
+                a.trafficDistance=gap;
+                a.trafficPan=std::clamp((c.x-driver.player.x)/6.f,-1.f,1.f);
+                a.trafficClosing=std::abs(driver.player.speed-c.speed);
+            }
+        }
+        a.driving=screen_==Screen::Driving;
+    }
+    sound_.update(a);
+    crashTransition_=false;
+}
+void Game::recordFrame(double elapsed) {
+    sumFrame_+=elapsed-timings_[timingNext_];
+    timings_[timingNext_]=elapsed;
+    timingNext_=(timingNext_+1)%timings_.size();
+    timingCount_=std::min(timingCount_+1,timings_.size());
+    fps_=static_cast<float>(timingCount_/std::max(.0001,sumFrame_));
+    if(profile_.settings.fps && (timingNext_%15)==0) {
+        auto sorted=timings_;
+        std::sort(sorted.begin(),sorted.begin()+timingCount_);
+        p95_=static_cast<float>(sorted[(timingCount_-1)*95/100]*1000);
+    }
+}
+void Game::loop() {
+    timeBeginPeriod(1);
+    auto last=Clock::now();
+    auto nextFrame=last;
+    bool previouslyActive=false;
+    while(desktop_.alive) {
+        const auto begin=Clock::now();
+        const double real=std::chrono::duration<double>(begin-last).count();
+        const double dt=std::clamp(real,0.0,.075);
+        last=begin;
+        desktop_.poll();
+        if(!desktop_.alive) break;
+        tickDisplayConfirmation();
+        if(!desktop_.active||!desktop_.visible) {
+            previouslyActive=false;
+            if(screen_==Screen::Driving) back();
+            audio();
+            MsgWaitForMultipleObjectsEx(0,nullptr,30,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            if(!desktop_.visible) continue;
+        } else {
+            if(previouslyActive) recordFrame(real);
+            previouslyActive=true;
+            const bool wasDriving=screen_==Screen::Driving;
+            if(desktop_.width>0&&desktop_.height>0) ui_.resize(desktop_.width,desktop_.height);
+            update(desktop_.keys,dt);
+            crashTransition_=wasDriving&&screen_==Screen::Results;
+            audio();
+        }
+        render(static_cast<float>(dt));
+        desktop_.present();
+        const bool interactive=desktop_.active&&screen_!=Screen::Driving;
+        if(interactive) glFinish(); // bound queued menu frames, never stall the driving pass
+        const int cap=content.frameLimit?content.frameLimit:(vsync_?144:60);
+        const auto minimumInterval=std::chrono::nanoseconds(1000000000/cap);
+        nextFrame+=minimumInterval;
+        if(nextFrame<begin) nextFrame=begin+minimumInterval;
+        const auto wait=std::chrono::duration<double,std::milli>(nextFrame-Clock::now()).count();
+        if(wait>0) {
+            const DWORD ms=static_cast<DWORD>(std::ceil(wait));
+            if(interactive&&!content.frameLimit) {
+                if(MsgWaitForMultipleObjectsEx(0,nullptr,ms,QS_INPUT,MWMO_INPUTAVAILABLE)==WAIT_OBJECT_0)
+                    nextFrame=Clock::now();
+            } else Sleep(ms);
+        }
+    }
+    timeEndPeriod(1);
+    shutdown();
+}
+
+#include "LocalPlay.inl"
+
+bool Game::preview(const std::filesystem::path& path,bool thumbnail) {
+    showroom_=thumbnail;
+    go(Screen::Garage);
+    if(!content.garage.empty()&&garageIndex_==0) {
+        // Preview cycles the player mesh in memory, without touching user saves.
+        garageIndex_=static_cast<int>(content.garage.size())-1;
+        content.player=content.garage[garageIndex_].car;
+        vehicles_.selectPlayer();
+    }
+    render(1.f/60);
+    bool ok=desktop_.capture(path/L"garage.bmp");
+    showroom_=false;
+    start(Mode::Practice,verificationSeed);
+    Buttons drive; drive.held['W']=true;
+    for(int i=0;i<(thumbnail?21:220);++i) {
+        drive.held['A']=i>=100&&i<139;
+        update(drive,1./60);
+        render(1.f/60);
+        if(i==20) ok&=desktop_.capture(path/L"route.bmp");
+        if(i==135) ok&=desktop_.capture(path/L"turn.bmp");
+    }
+    if(!thumbnail&&!content.stages.empty()) {
+        for(size_t i=0;i<content.stages.size();++i) {
+            sim_.player.s=(i+.15)*content.stageLength;
+            previous_=sim_.player;
+            world_.resetCamera();
+            render(1.f/60);
+            if(i<8) ok&=desktop_.capture(path/("stage-"+std::to_string(i)+".bmp"));
+        }
+    }
+    ok&=glGetError()==GL_NO_ERROR;
+    shutdown();
+    return ok;
+}
+
+bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly) {
+    bool pass=true;
+    const auto check=[&](bool success,const char* message) {
+        report<<(success?"PASS ":"FAIL ")<<message<<'\n';
+        pass=pass&&success;
+    };
+    report<<"GPU "<<reinterpret_cast<const char*>(glGetString(GL_RENDERER))
+          <<" / OpenGL "<<reinterpret_cast<const char*>(glGetString(GL_VERSION))<<'\n';
+    const auto legacyPath=directory/L"legacy-profile.txt";
+    {
+        std::ofstream legacy(legacyPath);
+        legacy<<"MEDIAN_SHIFT 1\n2 2 1 5 80 90 50 1 1 0\n11373 5 9 76 3234.5 21\n";
+        for(int i=0;i<9;++i) legacy<<"0 0 0 0 0 0\n";
+    }
+    Profile legacy(legacyPath);
+    check(legacy.load()&&legacy.best(Mode::Flow)==11373&&legacy.settings.paint==5&&
+          legacy.settings.display.mode==DisplayMode::Borderless&&legacy.settings.display.width==1600,
+          "version 1 profile preserves records, paint, and display selection");
+    legacy.settings.vehiclePack=1;
+    check(legacy.save()&&legacy.load()&&legacy.settings.vehiclePack==0&&legacy.settings.paint==5&&
+          legacy.best(Mode::Flow)==11373,"v1.1 pack selection migrates without losing paint or scores");
+    BodyMotion test;
+    Player prev{},cur{};
+    prev.speed=40; cur.speed=40+6*kStep; cur.yaw=.24f*kStep;
+    for(int i=0;i<48;++i) test.step(prev,cur);
+    check(test.pitch>.45f&&test.roll>1.f,"accelerating right turn compresses rear and outside");
+    cur.speed=40-12*kStep; cur.yaw=0;
+    for(int i=0;i<60;++i) test.step(prev,cur);
+    check(test.pitch<-1.f&&std::abs(test.roll)<.12f,"brake dive and roll recovery");
+    const auto press=[&](int key) {
+        Buttons b;b.pressed[static_cast<std::size_t>(key)]=true;update(b,1.0/60);
+    };
+    const auto snapshot=[&](const wchar_t* name) {
+        for(int i=0;i<24;++i) render(1.f/60);
+        return desktop_.capture(directory/name);
+    };
+    check(snapshot(L"01-menu.bmp"),"hidden desktop draws the title screen");
+    if(!profileOnly) {
+        // Exercise the actual window queue with multiple crossings per frame.
+        bool accurate=true;
+        std::array<double,160> times{};
+        glFinish();
+        for(int n=0;n<160;++n) {
+            const auto t=Clock::now();
+            for(int j=0;j<25;++j) {
+                const int index=(n*5+j)%9;
+                PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,175+48*index+(index>=4?18:0)));
+            }
+            desktop_.poll();
+            update(desktop_.keys,1./120);
+            accurate&=focus_==(n*5+24)%9;
+            render(1.f/120);
+            glFinish();
+            times[n]=std::chrono::duration<double,std::milli>(Clock::now()-t).count();
+        }
+        std::sort(times.begin(),times.end());
+        check(accurate,"4000 queued mouse moves select the latest row in all 160 frames");
+        report<<"Menu queue through GPU completion median "<<times[80]<<" ms, p95 "<<times[152]<<" ms, excluding presentation.\n";
+        PostMessageW(desktop_.window,WM_LBUTTONDOWN,0,MAKELPARAM(160,175+48*6+18));
+        PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,195));
+        desktop_.poll();
+        update(desktop_.keys,1./60);
+        check(screen_==Screen::Controls,"movement after button down cannot redirect the click");
+        go(Screen::Home);
+    }
+    press(VK_RETURN);
+    check(screen_==Screen::Driving&&sim_.mode==Mode::Flow,"Enter starts a rolling Endless run");
+    Buttons throttle; throttle.held['W']=true;
+    for(int i=0;i<360&&screen_==Screen::Driving&&sim_.score==0;++i) update(throttle,1.0/60);
+    check(sim_.score>0&&sim_.passes>0,"normal throttle input reaches an overtake and increases the score");
+    check(snapshot(L"02-chase.bmp"),"chase rendering and instruments");
+    if(!profileOnly) {
+        settings(10,1);
+        check(profile_.settings.classicHud&&snapshot(L"02-classic.bmp"),"Classic HUD is selectable");
+        settings(9,1);
+        Profile options(directory/L"test-profile.txt");
+        check(options.load()&&options.settings.classicHandling&&options.settings.classicHud&&sim_.classic(),
+              "classic options persist and handling switches live");
+        settings(9,1);settings(10,1);
+    }
+    press('C');
+    check(profile_.settings.camera==0,"retired C binding leaves chase camera selected");
+    press('L');
+    check(beams(0),"low beams toggle on in daylight");
+    press('F'); press('E');
+    check(hornTime_>0&&flashTime_>0&&snapshot(L"02-flash.bmp"),"brief horn and high-beam taps register");
+    for(int i=0;i<16;++i) update(Buttons{},1./60);
+    check(hornTime_==0&&flashTime_==0&&beams(0),"flash returns to low beams and horn releases");
+    press('L');
+    check(!beams(1),"manual lights off overrides automatic mode");
+    lightOverride_=-1;
+    press('V');
+    check(profile_.settings.camera==1&&snapshot(L"03-cockpit.bmp"),"V switches to cockpit");
+    profile_.settings.firstPersonFov=95;
+    check(snapshot(L"03-wide.bmp"),"maximum cockpit FOV");
+    const auto savedCars=sim_.cars;
+    for(float side:{-1.f,1.f}) {
+        Car car{sim_.player.s-10,sim_.player.x+side*kLaneWidth,29};
+        car.previousS=car.s; car.previousX=car.x;
+        car.paint=side<0?1:4;
+        sim_.cars.push_back(car);
+    }
+    check(snapshot(L"03-mirrors.bmp"),"passing traffic visible in both side mirrors");
+    sim_.cars=savedCars;
+    profile_.settings.firstPersonFov=50;
+    check(snapshot(L"03-tight.bmp"),"minimum cockpit FOV");
+    profile_.settings.firstPersonFov=72;
+    press('V');
+    check(profile_.settings.camera==2&&snapshot(L"04-hood.bmp"),"hood rendering");
+    press('V');
+    check(profile_.settings.camera==3&&snapshot(L"05-bumper.bmp"),"bumper rendering");
+    press(VK_ESCAPE);
+    const float pausedAt=sim_.elapsed;
+    update(throttle,.05);
+    check(screen_==Screen::Pause&&sim_.elapsed==pausedAt,"pause freezes simulation");
+    press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
+    check(screen_==Screen::Results&&profile_.best(Mode::Flow)>0,"End run saves a scored result");
+    check(snapshot(L"06-results.bmp"),"results rendering");
+    Profile roundTrip(directory/L"test-profile.txt");
+    check(roundTrip.load()&&roundTrip.best(Mode::Flow)==sim_.score&&roundTrip.settings.camera==3,
+          "saved high score and camera reload from disk");
+    const unsigned seed=sim_.seed;
+    press(VK_RETURN);
+    check(screen_==Screen::Driving&&sim_.seed==seed&&sim_.score==0&&sim_.elapsed==0,
+          "retry keeps the seed and resets run state");
+    press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
+    check(screen_==Screen::Settings,"settings opens from pause");
+    const int oldQuality=profile_.settings.quality;
+    press(VK_LEFT);
+    check(profile_.settings.quality==cycle(oldQuality,-1,3),"graphics setting changes through real menu input");
+    check(snapshot(L"08-settings.bmp"),"settings and graphics value render");
+    press(VK_ESCAPE);press(VK_ESCAPE);
+    check(screen_==Screen::Driving,"settings returns to paused run, then resumes");
+    press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);press(VK_ESCAPE);
+    press(VK_DOWN);press(VK_RETURN);
+    check(screen_==Screen::Driving&&sim_.mode==Mode::Rush&&sim_.seed==rushSeed,"menu starts the fixed Rush challenge");
+    Buttons brake; brake.held['S']=true;
+    for(int i=0;i<5410&&screen_==Screen::Driving;++i) update(brake,1.0/60);
+    check(screen_==Screen::Results&&sim_.elapsed==Sim::rushLength&&!sim_.crashed,
+          "Rush timer flows into results after exactly 90 seconds");
+    press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
+    check(screen_==Screen::Driving&&sim_.mode==Mode::Practice,"menu starts the separate Practice mode");
+    if(!profileOnly) {
+    press(VK_F11);
+    check(screen_==Screen::ConfirmDisplay&&profile_.settings.display.mode==DisplayMode::Windowed,
+          "preview keeps unconfirmed display changes out of the profile");
+    check(snapshot(L"09-display-confirm.bmp"),"display confirmation renders");
+    press(VK_RETURN);
+    check(screen_==Screen::Driving&&profile_.settings.display.mode==DisplayMode::Windowed,
+          "default Revert action restores the previous display");
+    press(VK_F11); press(VK_UP); press(VK_RETURN);
+    check(screen_==Screen::Driving&&profile_.settings.display.mode==DisplayMode::Borderless,
+          "Keep Changes commits the new display mode");
+    press(VK_F11);
+    displayDeadline_=Clock::now();
+    tickDisplayConfirmation();
+    check(screen_==Screen::Driving&&profile_.settings.display.mode==DisplayMode::Borderless,
+          "elapsed confirmation deadline reverts to the last kept mode");
+    press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);press(VK_ESCAPE);
+    for(int i=0;i<7;++i) press(VK_DOWN);
+    press(VK_RETURN);
+    check(screen_==Screen::Garage,"garage has its own menu");
+    press(VK_ESCAPE);
+    for(int i=0;i<6;++i) press(VK_DOWN);
+    press(VK_RETURN);
+    check(screen_==Screen::Controls&&snapshot(L"10-controls.bmp"),"controls show camera, horn and lights");
+    press(VK_ESCAPE);
+    press(VK_DOWN); // Back from Controls retains its selection on the title menu.
+    press(VK_RETURN);
+    const int paint=profile_.settings.paint;
+    check(screen_==Screen::Garage&&snapshot(L"10-garage.bmp"),"original coupe paint preview");
+    press(VK_RETURN);
+    check(profile_.settings.paint!=paint&&snapshot(L"11-original-pack.bmp"),"garage changes paint");
+    Buttons leftClick;
+    leftClick.click=true;
+    const float scale=std::min(desktop_.width/1280.f,desktop_.height/720.f);
+    leftClick.clickX=static_cast<int>(desktop_.width*.058f+scale*308);
+    leftClick.clickY=static_cast<int>(desktop_.height*.5f-scale*145);
+    leftClick.mouseMoved=true;
+    leftClick.mouseX=leftClick.clickX; leftClick.mouseY=leftClick.clickY+int(50*scale);
+    update(leftClick,1./60);
+    check(profile_.settings.paint==paint,"left paint arrow cycles backward");
+    press(VK_RETURN);press(VK_ESCAPE);press(VK_RETURN);
+    const auto course=[&](int q,const wchar_t* image) {
+        desktop_.display(false,1920,1080);
+        ui_.resize(desktop_.width,desktop_.height);
+        RoadView view;
+        view.s=410; view.lateral=laneX(2); view.quality=q; view.speed=38;
+        world_.resetCamera();
+        frame(view,true);
+        return desktop_.capture(directory/image);
+    };
+    check(course(0,L"12-sky-low.bmp")&&course(1,L"13-sky-standard.bmp")&&course(2,L"14-sky-high.bmp"),
+          "matched daytime shots across all presets");
+    const auto layout=[&](int w,int h,const wchar_t* file) {
+        desktop_.display(false,w,h);
+        return desktop_.width==w&&desktop_.height==h&&snapshot(file);
+    };
+    profile_.settings.camera=0;
+    check(layout(1600,900,L"15-dial-900.bmp"),"chase instruments at 1600 by 900");
+    check(layout(1920,1080,L"15-dial-1080.bmp"),"chase instruments at Full HD");
+    check(layout(1024,768,L"15-layout-4x3.bmp"),"UI at 4:3");
+    check(layout(2560,1080,L"16-layout-ultrawide.bmp"),"UI at ultrawide aspect");
+    check(layout(2560,1440,L"17-layout-1440p.bmp"),"UI at 1440p");
+    check(layout(3840,2160,L"18-layout-4k.bmp"),"UI at 4K");
+    start(Mode::Practice,verificationSeed);
+    profile_.settings.camera=1;
+    profile_.settings.firstPersonFov=95;
+    check(layout(2560,1080,L"19-cabin-ultra.bmp"),"wide cockpit on ultrawide display");
+    profile_.settings.camera=0;
+    desktop_.display(false,1280,720);
+    ui_.resize(desktop_.width,desktop_.height);
+    RoadView nightView;
+    nightView.s=5740; nightView.lateral=-1.75f; nightView.speed=63;
+    world_.resetCamera();
+    for(int i=0;i<3;++i) {
+        lightOverride_=i>0;
+        flashTime_=i==2?.2f:0;
+        frame(nightView,true);
+        check(desktop_.capture(directory/(i==0?L"20-off.bmp":i==1?L"21-low.bmp":L"22-high.bmp")),"night lighting comparison");
+    }
+    lightOverride_=-1; flashTime_=0;
+    }
+    const auto bench=[&](int w,int h,int q) {
+        desktop_.display(false,w,h);
+        ui_.resize(desktop_.width,desktop_.height);
+        RoadView view;
+        view.quality=q; view.camera=0; view.s=5740; view.speed=63; view.lateral=-1.75f;
+        world_.resetCamera();
+        for(int n=0;n<30;++n) frame(view,true);
+        check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
+        profileRender(report,desktop_.width,desktop_.height,q,[&] {
+            view.s+=view.speed/60.0;
+            frame(view,true);
+        });
+        if(q==1&&w==1280) check(desktop_.capture(directory/L"07-rain-night.bmp"),"wet night render capture");
+    };
+    for(int q=0;q<3;++q) bench(1280,720,q);
+    bench(1920,1080,1);
+    bench(1920,1080,2);
+    if(!profileOnly) check(verifyTeam(directory,report),"local multiplayer integration");
+    check(glGetError()==GL_NO_ERROR,"OpenGL reported no errors throughout rendering");
+    shutdown();
+    return pass;
+}
+} // namespace
+} // namespace median
+
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,wchar_t*,int) {
+    int count=0;
+    wchar_t** args=CommandLineToArgvW(GetCommandLineW(),&count);
+    const bool profileOnly=args&&count>=2&&std::wstring(args[1])==L"--profile";
+    const bool verify=profileOnly||(args&&count>=2&&std::wstring(args[1])==L"--verify");
+    const std::filesystem::path output=verify&&count>=3 ? args[2] : L".qa";
+    const bool check=args&&count>=2&&std::wstring(args[1])==L"--check-mod";
+    const bool preview=args&&count>=2&&std::wstring(args[1])==L"--preview-mods";
+    const bool order=args&&count>=2&&std::wstring(args[1])==L"--mod-list";
+    const std::wstring action=args&&count>=2?args[1]:L"";
+    const bool inspect=action==L"--inspect";
+    const bool validate=action==L"--validate-set", showcase=action==L"--preview-set";
+    const bool managed=action==L"--managed"||validate||showcase;
+    const auto path=count>=3?std::filesystem::path(args[2]):std::filesystem::path{};
+    const auto diagnostics=count>=4?std::filesystem::path(args[3]):std::filesystem::path{};
+    if(args) LocalFree(args);
+    if(verify) {
+        std::error_code error;
+        std::filesystem::create_directories(output,error);
+        if(error) return 2;
+        std::ofstream report(output/L"Verification.txt");
+        if(!report) return 2;
+        const bool simulation=median::Sim::verify(report);
+        const bool sound=median::verifySound(report);
+        const bool local=median::Team::verify(report)&&median::verifyControls(report);
+        auto testPath=output/L"test-profile.txt";
+        median::Profile reset(testPath);
+        reset.settings.volume=0;
+        if(!reset.save()) return 2;
+        median::Game game(testPath);
+        if(!game.open(instance,true)) {
+            report<<"FAIL Windows desktop / OpenGL initialization\n";
+            return 2;
+        }
+        const bool integrated=game.verify(output,report,profileOnly);
+        report<<(simulation&&sound&&local&&integrated?"ALL CHECKS PASSED\n":"VERIFICATION FAILED\n");
+        return simulation&&sound&&local&&integrated?0:3;
+    }
+    wchar_t module[32768]{};
+    if(!GetModuleFileNameW(nullptr,module,32768)) return 1;
+    const auto root=std::filesystem::path(module).parent_path()/L"mods";
+    std::ostringstream log;
+    auto profile=median::localProfile();
+    bool valid=true;
+    // There is deliberately no implicit load order on a normal game launch.
+    if(check||inspect) valid=!path.empty()&&median::checkPackage(path,log,inspect);
+    else if(managed) {
+        std::error_code err;
+        if(!path.is_absolute()||!std::filesystem::is_regular_file(path,err)) return 2;
+        valid=median::mountContent(path.parent_path(),path.filename().string(),log);
+        if(!valid&&!validate) return 3;
+    }
+    else if(preview||order) {
+        std::string list="loadorder.txt";
+        if(order) {
+            auto name=path.wstring();
+            if(name.empty()||name.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789._-")!=name.npos) return 2;
+            list.assign(name.begin(),name.end());
+        }
+        valid=median::mountContent(root,list,log);
+    }
+    if(check||inspect||validate) {
+        if(!diagnostics.empty()) std::ofstream(diagnostics)<<log.str();
+        return valid?0:3;
+    }
+    if(preview||showcase) {
+        const auto& outputPath=showcase?diagnostics:path;
+        if(outputPath.empty()) return 2;
+        std::error_code error;
+        std::filesystem::create_directories(outputPath,error);
+        if(error) return 2;
+        std::ofstream(outputPath/L"mods.log")<<log.str();
+        median::Game demo(outputPath/L"preview-profile.txt");
+        if(!demo.open(instance,true)) return 2;
+        return demo.preview(outputPath,showcase)&&valid?0:3;
+    }
+    if(!log.str().empty()) {
+        std::error_code error;
+        std::filesystem::create_directories(profile.parent_path(),error);
+        std::ofstream(profile.parent_path()/L"mods.log")<<log.str();
+    }
+    // Import existing scores once, leaving the old game's saves untouched.
+    if(profile.has_parent_path()) {
+        std::error_code ec;
+        auto legacy=profile.parent_path().parent_path()/L"MedianShift";
+        for(auto name:{L"profile.txt",L"modded-profile.txt"}) {
+            const auto target=profile.parent_path()/name;
+            if(!std::filesystem::exists(target,ec)&&std::filesystem::is_regular_file(legacy/name,ec)) {
+                std::filesystem::create_directories(profile.parent_path(),ec);
+                std::filesystem::copy_file(legacy/name,target,std::filesystem::copy_options::skip_existing,ec);
+            }
+        }
+    }
+    if(median::content.gameplay||(managed&&!median::content.packages.empty())) {
+        auto modded=profile.parent_path()/L"modded-profile.txt";
+        std::error_code ec;
+        if(!std::filesystem::exists(modded,ec)) {
+            median::Profile original(profile), fresh(modded);
+            if(original.load()) {fresh.settings=original.settings; fresh.save();}
+        }
+        profile=modded;
+    }
+    median::Game game(profile);
+    if(!game.open(instance,false)) {
+        MessageBoxW(nullptr,L"Revline could not initialize its OpenGL window. Check the installed display driver.",
+                    L"Revline",MB_OK|MB_ICONERROR);
+        return 1;
+    }
+    game.loop();
+    return 0;
+}

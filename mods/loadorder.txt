@@ -1,0 +1,6 @@
+# Remove # on the desired lines, save, then restart Median Shift.
+#sprint.gt
+#northline
+#amber.dials
+#lightweight
+#prism.bay

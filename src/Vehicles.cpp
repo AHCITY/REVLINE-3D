@@ -1,0 +1,873 @@
+#include "Vehicles.h"
+
+#include <windows.h>
+#include <GL/gl.h>
+#include <algorithm>
+
+namespace median {
+namespace {
+struct V { float x, y, z; };
+struct Color { float r, g, b; };
+constexpr Color paintColors[] {
+    {.07f,.62f,.56f}, {.70f,.23f,.12f}, {.55f,.62f,.69f}, {.20f,.24f,.35f},
+    {.86f,.76f,.54f}, {.39f,.19f,.41f}, {.70f,.75f,.73f}, {.22f,.37f,.51f}
+};
+constexpr const char* names[] {"Lagoon", "Vermilion", "Titanium", "Graphite",
+                               "Sandstone", "Plum", "Ceramic", "Glacier"};
+constexpr Color rubber{.025f,.031f,.040f};
+constexpr Color aero{.047f,.061f,.072f};
+constexpr Color glass{.15f,.26f,.32f};
+constexpr Color trim{.61f,.68f,.73f};
+
+struct Shape {
+    float hood, rear, roof, windshieldBase, windshieldTop, backTop, backBase;
+    float cabinWidth, tire, axle;
+};
+constexpr Shape shapes[] {
+    {.72f,.80f,1.32f,-.92f,-.41f,.40f,1.20f,.71f,.335f,1.31f},
+    {.79f,.83f,1.43f,-.93f,-.56f,.55f,1.26f,.73f,.335f,1.26f},
+    {.74f,.93f,1.43f,-.92f,-.54f,.98f,1.87f,.76f,.322f,1.22f},
+    {.99f,1.00f,1.72f,-.95f,-.60f,1.31f,1.92f,.80f,.383f,1.30f},
+    {1.06f,1.13f,1.99f,-1.46f,-1.11f,1.74f,2.03f,.84f,.365f,1.26f},
+    {1.05f,1.06f,1.89f,-1.69f,-1.46f,-.86f,-.71f,.85f,.39f,1.30f}
+};
+
+int bodyIndex(Body body) { return std::clamp(static_cast<int>(body), 0, 5); }
+int paintIndex(int paint) { return std::clamp(paint, 0, kPaintCount-1); }
+void color(Color c, float light = 1, float alpha = 1) {
+    glColor4f(std::min(1.f,c.r*light),std::min(1.f,c.g*light),std::min(1.f,c.b*light),alpha);
+}
+void vert(V v) { glVertex3f(v.x,v.y,v.z); }
+void quad(V a, V b, V c, V d) { vert(a); vert(b); vert(c); vert(d); }
+V blend(V a,V b,float t) {
+    return {a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t};
+}
+void window(V a,V b,V c,V d,V offset,float u0,float u1,float v0,float v1,bool reflection) {
+    const auto at=[&](float u,float v) {
+        const V p=blend(blend(a,b,u),blend(d,c,u),v);
+        return V{p.x+offset.x,p.y+offset.y,p.z+offset.z};
+    };
+    const float mid=v0+(v1-v0)*.64f;
+    color(glass,.50f);
+    vert(at(u0,v0)); vert(at(u1,v0));
+    color(glass,.96f);
+    vert(at(u1,mid)); vert(at(u0,mid));
+    vert(at(u0,mid)); vert(at(u1,mid));
+    color(glass,reflection ? 1.68f : 1.25f);
+    vert(at(u1,v1)); vert(at(u0,v1));
+    if(reflection) {
+        color({.25f,.42f,.46f},1.2f);
+        quad(at(u0+.02f,v1),at(u1-.02f,v1),at(u1-.02f,v1-.022f),at(u0+.02f,v1-.022f));
+    }
+}
+
+void box(float x0,float y0,float z0,float x1,float y1,float z1,Color c) {
+    glBegin(GL_QUADS);
+    color(c,1.15f); quad({x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1});
+    color(c,.77f); quad({x0,y0,z0},{x0,y1,z0},{x0,y1,z1},{x0,y0,z1});
+    color(c,.86f); quad({x1,y0,z0},{x1,y1,z0},{x1,y1,z1},{x1,y0,z1});
+    color(c,.54f); quad({x0,y0,z0},{x1,y0,z0},{x1,y0,z1},{x0,y0,z1});
+    color(c,.91f); quad({x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0});
+    color(c,.98f); quad({x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1});
+    glEnd();
+}
+
+using Ring = std::array<V,8>;
+Ring waist(float z,float w,float top,float bottom) {
+    return {{{-w*.85f,top,z},{w*.85f,top,z},{w,top-.10f,z},{w,bottom+.09f,z},
+             {w*.87f,bottom,z},{-w*.87f,bottom,z},{-w,bottom+.09f,z},{-w,top-.10f,z}}};
+}
+void skin(const Ring& a,const Ring& b,Color paint) {
+    constexpr float lights[] {1.28f,1.05f,.70f,.56f,.36f,.49f,.77f,1.11f};
+    for (int f=0; f<8; ++f) {
+        const int n=(f+1)%8;
+        color(paint,lights[f]); quad(a[f],a[n],b[n],b[f]);
+    }
+}
+void cap(const Ring& ring,Color c) {
+    glEnd();
+    glBegin(GL_POLYGON);
+    color(c,.83f);
+    for (V v : ring) vert(v);
+    glEnd();
+    glBegin(GL_QUADS);
+}
+
+void shell(int body, Color paint, bool distant=false) {
+    const Shape sh=shapes[body];
+    const bool rig=body==5;
+    const float tail=rig ? -.62f : 2.18f;
+    Ring rings[] {waist(-2.22f,.78f,sh.hood-.08f,.32f),
+                  waist(-1.95f,.91f,sh.hood,.25f),
+                  waist(-1.37f,.95f,sh.hood+.025f,.22f),
+                  waist(-.80f,.89f,sh.hood+.06f,.23f),
+                  waist(rig ? -.71f : .96f,.89f,sh.rear,.23f),
+                  waist(rig ? -.65f : 1.50f,.95f,sh.rear+.015f,.23f),
+                  waist(rig ? -.63f : 1.96f,.92f,sh.rear-.02f,.25f),
+                  waist(tail,.82f,sh.rear-.08f,.31f)};
+    glBegin(GL_QUADS);
+    for (int i=0;i<7;++i) skin(rings[i],rings[i+1],paint);
+    cap(rings[0],paint); cap(rings[7],paint);
+    const float w=sh.cabinWidth;
+    const V fl{-w,sh.hood+.04f,sh.windshieldBase}, fr{w,sh.hood+.04f,sh.windshieldBase};
+    const V tl{-w*.82f,sh.roof-.03f,sh.windshieldTop}, tr{w*.82f,sh.roof-.03f,sh.windshieldTop};
+    const V rl{-w*.86f,sh.roof,sh.backTop}, rr{w*.86f,sh.roof,sh.backTop};
+    const V bl{-w,sh.rear-.018f,sh.backBase}, br{w,sh.rear-.018f,sh.backBase};
+    color(paint,1.21f); quad(tl,tr,rr,rl);
+    color(aero); quad(fl,fr,tr,tl); quad(rl,rr,br,bl); quad(fl,tl,rl,bl); quad(fr,tr,rr,br);
+    window(fl,fr,tr,tl,{0,.005f,-.010f},.047f,.953f,.07f,.91f,true);
+    window(bl,br,rr,rl,{0,.006f,.010f},.061f,.939f,.12f,.94f,true);
+    for (const float sign : {-1.f,1.f}) {
+        const V a=sign<0?fl:fr, b=sign<0?bl:br, c=sign<0?rl:rr, d=sign<0?tl:tr;
+        window(a,b,c,d,{sign*.012f,0,0},.08f,.56f,.12f,.91f,false);
+        window(a,b,c,d,{sign*.012f,0,0},.59f,.94f,.12f,.91f,false);
+        color(paint,.42f);
+        quad({sign*.925f,.35f,-.91f},{sign*.914f,.43f,-.72f},
+             {sign*.914f,.46f,.81f},{sign*.936f,.34f,1.03f});
+        color(trim,.65f);
+        quad({sign*.893f,sh.hood-.035f,.035f},{sign*.894f,sh.hood-.035f,.225f},
+             {sign*.894f,sh.hood-.065f,.225f},{sign*.893f,sh.hood-.065f,.035f});
+    }
+    glEnd();
+
+    if(distant) {
+        // Subpixel trim and cabin fittings are omitted beyond the near range.
+        // The silhouette, window shape, color and light positions stay identical.
+        if(rig) box(-.92f,.57f,-.63f,.92f,2.37f,2.13f,
+            {paint.r*.32f+.25f,paint.g*.32f+.26f,paint.b*.32f+.25f});
+        box(-.89f,.015f,sh.axle-.13f,.89f,.34f,sh.axle+.14f,rubber);
+        box(-.21f,.49f,2.183f,.21f,.605f,2.199f,trim);
+        return;
+    }
+    if(body==0) {
+        glBegin(GL_QUADS);
+        for (float sign : {-1.f,1.f}) {
+            color(paint,1.41f);
+            quad({sign*.178f,sh.hood+.073f,-.82f},{sign*.223f,sh.hood+.075f,-.82f},
+                 {sign*.365f,sh.hood+.011f,-1.95f},{sign*.348f,sh.hood+.015f,-1.95f});
+            color(paint,.92f);
+            quad({sign*.223f,sh.hood+.075f,-.82f},{sign*.252f,sh.hood+.069f,-.82f},
+                 {sign*.391f,sh.hood+.007f,-1.95f},{sign*.365f,sh.hood+.011f,-1.95f});
+            color(paint,.78f);
+            quad({sign*.72f,sh.rear+.022f,1.23f},{sign*.728f,sh.rear+.022f,1.23f},
+                 {sign*.754f,sh.rear-.024f,1.99f},{sign*.744f,sh.rear-.023f,1.99f});
+        }
+        glEnd();
+        box(-.773f,sh.rear-.018f,1.978f,.773f,sh.rear+.014f,2.111f,paint);
+        box(-.076f,sh.rear+.023f,1.73f,.076f,sh.rear+.025f,1.766f,trim);
+        box(-.635f,.324f,2.203f,.635f,.368f,2.242f,aero);
+        for (int i=0;i<3;++i)
+            box(-.32f+i*.32f,.304f,2.208f,-.296f+i*.32f,.366f,2.235f,trim);
+    }
+    box(-.64f,.37f,-2.237f,.64f,.49f,-2.213f,aero);
+    for (int i=0;i<3;++i)
+        box(-.58f,.389f+i*.029f,-2.246f,.58f,.398f+i*.029f,-2.23f,trim);
+    for (float sign : {-1.f,1.f}) {
+        const float x0=sign*.77f, x1=sign*.99f;
+        box(sign*.836f-.046f,sh.hood-.034f,sh.windshieldBase+.12f,
+            sign*.836f+.046f,sh.hood+.11f,sh.windshieldBase+.20f,aero);
+        box(std::min(x0,x1),sh.hood+.09f,sh.windshieldBase+.094f,
+            std::max(x0,x1),sh.hood+.18f,sh.windshieldBase+.29f,paint);
+        box(std::min(x0,x1)+.020f,sh.hood+.103f,sh.windshieldBase+.282f,
+            std::max(x0,x1)-.020f,sh.hood+.161f,sh.windshieldBase+.294f,glass);
+    }
+    box(-.69f,.32f,2.17f,.69f,.44f,2.22f,aero);
+    box(-.21f,.49f,2.183f,.21f,.605f,2.199f,trim);
+    for (int i=0;i<5;++i)
+        box(-.146f+i*.063f,.518f,2.197f,-.120f+i*.063f,.57f,2.205f,aero);
+    if (body<=1)
+        for (float side : {-1.f,1.f}) box(side*.55f-.085f,.27f,2.129f,side*.55f+.085f,.36f,2.239f,trim);
+    if (rig) {
+        const Color panel{paint.r*.32f+.25f,paint.g*.32f+.26f,paint.b*.32f+.25f};
+        box(-.92f,.57f,-.63f,.92f,2.37f,2.13f,panel);
+        box(-.84f,.64f,2.125f,.84f,2.30f,2.152f,{.37f,.41f,.43f});
+        for (int line=0;line<13;++line)
+            box(-.83f,.68f+line*.12f,2.15f,.83f,.694f+line*.12f,2.158f,{.48f,.53f,.55f});
+        box(-.013f,.7f,2.15f,.014f,2.28f,2.168f,trim);
+        box(-.91f,.62f,2.139f,.91f,.654f,2.166f,{.72f,.34f,.12f});
+    }
+}
+
+void groundShadow() {
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    // Flatten the core under the chassis, soften the penumbra beyond each axle.
+    glBegin(GL_TRIANGLE_FAN);
+    color({.012f,.016f,.021f},1,.73f);
+    vert({0,.026f,0});
+    for(int i=0;i<=24;++i) {
+        const float a=static_cast<float>(i*kPi/12);
+        vert({1.05f*std::cos(a),.026f,1.86f*std::sin(a)});
+    }
+    glEnd();
+    glBegin(GL_QUAD_STRIP);
+    for(int i=0;i<=24;++i) {
+        const float a=static_cast<float>(i*kPi/12);
+        color({.012f,.016f,.021f},1,.73f);
+        vert({1.05f*std::cos(a),.026f,1.86f*std::sin(a)});
+        color({.012f,.016f,.021f},1,0);
+        vert({1.35f*std::cos(a),.026f,2.42f*std::sin(a)});
+    }
+    glEnd();
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+}
+
+void buildWheel(int segments) {
+    for (int i=0;i<segments;++i) {
+        const float a=static_cast<float>(i*2*kPi/segments);
+        const float b=static_cast<float>((i+1)*2*kPi/segments);
+        const auto p=[](float x,float r,float t){ return V{x,std::cos(t)*r,std::sin(t)*r}; };
+        glBegin(GL_QUADS);
+        color(rubber,.82f+.29f*std::max(0.f,std::cos(a))); quad(p(-.095f,1,a),p(.095f,1,a),p(.095f,1,b),p(-.095f,1,b));
+        color(rubber,1.56f); quad(p(.095f,1,a),p(.144f,.88f,a),p(.144f,.88f,b),p(.095f,1,b));
+        quad(p(-.095f,1,a),p(-.144f,.88f,a),p(-.144f,.88f,b),p(-.095f,1,b));
+        color(rubber); quad(p(.144f,.88f,a),p(.144f,.68f,a),p(.144f,.68f,b),p(.144f,.88f,b));
+        color(trim,.68f); quad(p(.144f,.72f,a),p(.151f,.65f,a),p(.151f,.65f,b),p(.144f,.72f,b));
+        glEnd();
+        glBegin(GL_TRIANGLES);
+        color(aero,1.67f); vert({.145f,0,0}); vert(p(.145f,.64f,a)); vert(p(.145f,.64f,b));
+        if (i%2==0) {
+            color(trim,1.05f); vert({.159f,0,0}); vert(p(.153f,.65f,a)); vert(p(.153f,.65f,b-.075f));
+        }
+        glEnd();
+    }
+}
+
+void lamps(const Shape& sh, bool brake, bool front, float night, int signal, float signalTime, bool glow, bool truck,const CarModel* model=nullptr) {
+    const float back=truck ? .465f : sh.rear-.24f;
+    const Color red=brake ? Color{1.f,.13f,.11f} : Color{.82f,.13f,.12f};
+    const Color white{.33f+night*.66f,.38f+night*.62f,.42f+night*.58f};
+    for (float side : {-1.f,1.f}) {
+        const float lo=std::min(side*.41f,side*.805f), hi=std::max(side*.41f,side*.805f);
+        glBegin(GL_QUADS);
+        const float z=model?(front?-model->frontZ:model->rearZ):(front?-2.229f:2.194f);
+        const float y=front ? sh.hood-.192f : back;
+        color(aero);
+        quad({lo-.037f,y-.023f,z},{hi+.027f,y-.023f,z},{hi+.027f,y+.096f,z},{lo-.037f,y+.096f,z});
+        const float top=y+(brake ? .069f : .053f);
+        color(front ? white : red);
+        quad({lo,y,z+(front ? -.004f : .005f)},{hi,y,z+(front ? -.004f : .005f)},
+             {hi,top,z+(front ? -.004f : .005f)},{lo,top,z+(front ? -.004f : .005f)});
+        const float level=signal==static_cast<int>(side)?blink(signalTime):0;
+        const float sx=side*.758f,sz=z+(front?-.011f:.012f);
+        if(level>0) {
+            const float power=.21f+.79f*level;
+            color({1.f,.54f,.055f},power);
+            quad({sx-.079f,y-.005f,sz},{sx+.079f,y-.005f,sz},
+                 {sx+.079f,y+.078f,sz},{sx-.079f,y+.078f,sz});
+            color({1.f,.85f,.37f},level);
+            quad({sx-.064f,y+.024f,sz},{sx+.064f,y+.024f,sz},
+                 {sx+.064f,y+.05f,sz},{sx-.064f,y+.05f,sz});
+        }
+        glEnd();
+        if(glow&&(level>0||(front&&night>.1f))) {
+            glDepthMask(GL_FALSE); glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+            const auto halo=[&](float x,Color c,float gain,float size) {
+                glBegin(GL_TRIANGLE_FAN);
+                const float depth=sz+(front?-.012f:.012f);
+                color(c,1,gain);vert({x,y+.036f,depth});color(c,1,0);
+                for(int i=0;i<=16;++i) {
+                    float t=i*.39269908f;
+                    vert({x+std::cos(t)*size,y+.036f+std::sin(t)*size*.56f,depth});
+                }
+                glEnd();
+            };
+            if(front&&night>.1f) halo(side*.58f,{.88f,.94f,1},night*.53f,.37f);
+            if(level>0) halo(sx,{1,.43f,.038f},level*.7f,.32f);
+            glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDisable(GL_BLEND);glDepthMask(GL_TRUE);
+        }
+        if (!glow || front || night < .12f) continue;
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+        glBegin(GL_TRIANGLE_FAN);
+        const float center=(lo+hi)*.5f;
+        color(red,1,.18f*night+(brake ? .17f : 0)); vert({center,y+.033f,z+.015f});
+        color(red,1,0);
+        for (int i=0;i<=12;++i) {
+            const float t=static_cast<float>(i*kPi/6);
+            vert({center+std::cos(t)*.34f,y+.033f+std::sin(t)*.16f,z+.015f});
+        }
+        glEnd();
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+    }
+}
+
+void wheelRim(float steering) {
+    glPushMatrix();
+    glTranslatef(-.34f,.851f,-.435f);
+    glRotatef(-14,1,0,0);
+    glRotatef(-steering*82,0,0,1);
+    const auto point=[](float t,float r,float z) { return V{r*std::cos(t),r*std::sin(t),z}; };
+    glBegin(GL_QUADS);
+    for (int i=0;i<40;++i) {
+        const float a=static_cast<float>(i*kPi/20), b=static_cast<float>((i+1)*kPi/20);
+        color({.075f,.085f,.102f},.86f+.47f*std::max(0.f,std::sin(a)));
+        quad(point(a,.195f,.033f),point(b,.195f,.033f),point(b,.161f,.035f),point(a,.161f,.035f));
+        color({.034f,.042f,.056f}); quad(point(a,.195f,-.006f),point(b,.195f,-.006f),point(b,.195f,.033f),point(a,.195f,.033f));
+        quad(point(a,.161f,-.006f),point(b,.161f,-.006f),point(b,.161f,.035f),point(a,.161f,.035f));
+    }
+    color({.18f,.22f,.24f});
+    quad({-.168f,.04f,.018f},{-.024f,.02f,.027f},{-.028f,-.037f,.028f},{-.166f,-.015f,.017f});
+    quad({.168f,.04f,.018f},{.024f,.02f,.027f},{.028f,-.037f,.028f},{.166f,-.015f,.017f});
+    quad({-.024f,-.024f,.026f},{.024f,-.024f,.026f},{.044f,-.173f,.024f},{-.040f,-.173f,.024f});
+    color({.83f,.44f,.21f});
+    quad({-.014f,.177f,.036f},{.014f,.177f,.036f},{.014f,.193f,.036f},{-.014f,.193f,.036f});
+    glEnd();
+    box(-.064f,-.050f,.010f,.064f,.056f,.043f,{.082f,.106f,.129f});
+    box(-.019f,-.008f,.043f,.019f,.015f,.046f,{.21f,.76f,.67f});
+    glPopMatrix();
+}
+
+void dial(float cx, float cy, float rpm) {
+    const auto p=[=](float t,float r,float depth){return V{cx+std::cos(t)*r,cy+std::sin(t)*r,depth};};
+    glBegin(GL_QUAD_STRIP);
+    for(int i=0;i<=40;++i) {
+        const float t=static_cast<float>(i*kPi/20);
+        color(trim,.53f+.26f*std::sin(t)); vert(p(t,.057f,-.742f));
+        color(aero); vert(p(t,.050f,-.740f));
+    }
+    glEnd();
+    glBegin(GL_TRIANGLE_FAN);
+    color({.022f,.031f,.042f}); vert({cx,cy,-.740f});
+    for (int i=0;i<=24;++i) vert(p(static_cast<float>(i*kPi/12),.051f,-.740f));
+    glEnd();
+    glBegin(GL_QUADS);
+    for (int i=0;i<17;++i) {
+        const float t=static_cast<float>((1.25-1.5*i/16)*kPi);
+        color(i>12 ? Color{1.f,.32f,.16f} : Color{.55f,.77f,.79f});
+        const float r=i%4==0?.033f:.040f;
+        quad(p(t-.032f,r,-.737f),p(t+.032f,r,-.737f),p(t+.025f,.047f,-.737f),p(t-.025f,.047f,-.737f));
+    }
+    const float t=static_cast<float>((1.25-1.5*std::clamp(rpm,0.f,1.f))*kPi);
+    color({1.f,.47f,.21f}); quad(p(t-1.57f,.002f,-.733f),p(t+1.57f,.002f,-.733f),
+        p(t+.026f,.042f,-.733f),p(t-.026f,.042f,-.733f));
+    glEnd();
+}
+
+void dashboardNumber(float x,float y,int value,int digitsToDraw=3) {
+    constexpr unsigned digits[]{0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    constexpr std::array<std::array<float,4>,7> bars{{
+        {{.002f,.033f,.016f,.036f}},{{.016f,.019f,.019f,.034f}},{{.016f,.003f,.019f,.018f}},
+        {{.002f,0,.016f,.003f}},{{0,.003f,.003f,.018f}},{{0,.019f,.003f,.034f}},
+        {{.002f,.017f,.016f,.020f}}}};
+    glBegin(GL_QUADS);
+    for(int column=digitsToDraw-1;column>=0;--column) {
+        const unsigned mask=digits[value%10];
+        for(std::size_t i=0;i<bars.size();++i) {
+            const auto& p=bars[i];
+            const float at=x+.025f*column;
+            color(mask&(1u<<i)?Color{.32f,.91f,.79f}:Color{.06f,.13f,.15f});
+            quad({at+p[0],y+p[1],-.73f},{at+p[2],y+p[1],-.73f},
+                 {at+p[2],y+p[3],-.73f},{at+p[0],y+p[3],-.73f});
+        }
+        value/=10;
+    }
+    glEnd();
+}
+} // namespace
+
+const char* paintName(int paint) { return names[paintIndex(paint)]; }
+
+void BodyMotion::step(const Player& before,const Player& now) {
+    constexpr float dt=static_cast<float>(kStep);
+    // Damped sprung mass, integrated at 120 Hz. Roll follows lateral acceleration
+    // including bends in the road, not the position of the steering wheel.
+    const auto spring=[](float& position,float& velocity,float target,float omega) {
+        velocity+=dt*(omega*omega*(target-position)-1.42f*omega*velocity);
+        position+=dt*velocity;
+    };
+    const float accel=std::clamp((now.speed-before.speed)/dt,-15.f,9.f);
+    const float yawRate=(now.yaw-before.yaw+roadHeading(now.s)-roadHeading(before.s))/dt;
+    const float side=std::clamp(now.dynamic?now.lateralG*9.81f:yawRate*now.speed,-12.f,12.f);
+    spring(roll,rollRate,.225f*side,15.f);
+    spring(pitch,pitchRate,.136f*accel,14.f);
+    const float terrain=static_cast<float>(.006*std::sin(.44*now.s)+.003*std::sin(.81*now.s));
+    const float rough=now.offRoad?static_cast<float>(.014*std::sin(1.46*now.s)):0;
+    spring(lift,liftRate,terrain+rough-.00048f*std::abs(accel)-.023f*now.impact,21.f);
+}
+
+void Vehicles::selectPlayer() {
+    if(custom_[6]) glDeleteLists(custom_[6],kPaintCount);
+    custom_[6]=0;
+    compileCar(6);
+}
+
+void Vehicles::compileCar(int i) {
+    custom_[i]=compileModel(i==6?content.player:content.traffic[i]);
+}
+
+void Vehicles::releaseTeam() {
+    seat_=-1;
+    for(int i=0;i<4;++i) {
+        if(owned_[i]&&teamLists_[i]) glDeleteLists(teamLists_[i],kPaintCount);
+        owned_[i]=false;
+        teamLists_[i]=0;
+    }
+}
+void Vehicles::prepareTeam(const std::array<CarModel,4>& models,int count) {
+    releaseTeam();
+    team_=models;
+    for(int i=0;i<count;++i) {
+        const auto& mesh=team_[i].body;
+        if(!mesh) continue;
+        if(mesh==content.player.body) teamLists_[i]=custom_[6];
+        for(int j=0;j<i;++j) if(mesh==team_[j].body) teamLists_[i]=teamLists_[j];
+        if(!teamLists_[i]) {
+            teamLists_[i]=compileModel(team_[i]);
+            owned_[i]=true;
+        }
+    }
+}
+unsigned Vehicles::compileModel(const CarModel& model) {
+    if(!model.body) return 0;
+    const unsigned base=glGenLists(kPaintCount);
+    if(!base) return 0;
+    for(int p=0;p<kPaintCount;++p) {
+        glNewList(base+p,GL_COMPILE);
+        glBegin(GL_TRIANGLES);
+        for(const auto& t:*model.body) {
+            const unsigned c=t.rgb;
+            color(c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
+            for(auto v:t.v) glVertex3f(v.x,v.y,v.z);
+        }
+        glEnd();
+        glEndList();
+    }
+    return base;
+}
+
+void Vehicles::init() {
+    for(int i=0;i<7;++i) compileCar(i);
+    bodies_ = glGenLists(12*kPaintCount);
+    wheels_ = glGenLists(2);
+    shadow_=glGenLists(1);
+    if(shadow_) {glNewList(shadow_,GL_COMPILE); groundShadow(); glEndList();}
+    // Height attenuation for headlight spill across the rear of traffic.
+    // The axes encode night intensity and incident light on the paint.
+    unsigned char ramp[64*64];
+    for(int y=0;y<64;++y) for(int x=0;x<64;++x)
+        ramp[y*64+x]=static_cast<unsigned char>(255-118*(x/63.f)*(1-y/63.f));
+    glGenTextures(1,&lightRamp_);
+    glBindTexture(GL_TEXTURE_2D,lightRamp_);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F); // CLAMP_TO_EDGE
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,64,64,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,ramp);
+    glBindTexture(GL_TEXTURE_2D,0);
+    if (bodies_)
+        for (int b=0;b<6;++b)
+            for (int p=0;p<kPaintCount;++p) {
+                glNewList(bodies_+b*kPaintCount+p,GL_COMPILE);
+                shell(b,paintColors[p]);
+                glEndList();
+                glNewList(bodies_+(6+b)*kPaintCount+p,GL_COMPILE);
+                shell(b,paintColors[p],true);
+                glTexCoord2f(0,0);
+                lamps(shapes[b],false,false,0,0,0,false,b==5);
+                glEndList();
+            }
+    if (wheels_)
+        for (int i=0;i<2;++i) {
+            glNewList(wheels_+i,GL_COMPILE);
+            buildWheel(i ? 20 : 10);
+            glEndList();
+        }
+}
+
+void Vehicles::release() {
+    releaseTeam();
+    for(auto& base:custom_) { if(base) glDeleteLists(base,kPaintCount); base=0; }
+    if (bodies_) glDeleteLists(bodies_,12*kPaintCount);
+    if (wheels_) glDeleteLists(wheels_,2);
+    if(shadow_) glDeleteLists(shadow_,1);
+    if(lightRamp_) glDeleteTextures(1,&lightRamp_);
+    bodies_=wheels_=shadow_=lightRamp_=0;
+}
+
+void Vehicles::headlights(double s,float lateral,float yaw,float night,float obstruction) {
+    if(!lights_) return;
+    const float power=(.092f+.221f*night)*(high_?1.33f:1.f);
+    const float angle=roadHeading(s)+yaw;
+    const float sn=std::sin(angle),cs=std::cos(angle);
+    beamX_=lateral;
+    beamSn_=sn; beamCs_=cs;
+    beamStop_=obstruction;
+    const float reach=(high_?78.f:41.f)*std::clamp(1+motion_.pitch*.067f,.85f,1.1f);
+    beamReach_=reach;
+    const auto& model=seat_<0?content.player:team_[seat_];
+    const float nose=model.halfLength+.01f;
+    if(obstruction<nose) return;
+    // Radiance, beam spread and range sampled in vehicle space. Transform both
+    // lamps, including their separation, before clipping to the road shoulders.
+    constexpr std::array<std::array<float,3>,9> beam{{
+        {{0,.20f,0}},{{.036f,.58f,.42f}},{{.094f,1.31f,.87f}},
+        {{.19f,1.95f,1}},{{.30f,2.53f,.81f}},{{.46f,3.19f,.59f}},
+        {{.66f,3.92f,.37f}},{{.88f,4.71f,.15f}},{{1,5.17f,0}}}};
+    const auto point=[&](const std::array<float,3>& sample,float side,float ratio) {
+        const float d=std::min(obstruction,nose+sample[0]*reach);
+        const float offset=side*(.6075f*model.halfWidth/.94f+.012f*(d-nose))+ratio*sample[1];
+        const double ahead=s+cs*d-sn*offset;
+        const float edge=trackX(ahead,0,s);
+        const float x=std::clamp(lateral+sn*d+cs*offset,edge-kShoulderEdge,edge+kShoulderEdge);
+        const float fade=std::clamp((obstruction-d)*.7f,0.f,1.f);
+        color(high_?Color{.82f,.91f,1.f}:Color{1.f,.92f,.75f},1,
+              power*sample[2]*std::pow(1-ratio*ratio,2.f)*fade);
+        vert({x,.012f,trackZ(ahead,s)});
+    };
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+    for(float side:{-1.f,1.f}) {
+        for(std::size_t i=1;i<beam.size();++i) {
+            glBegin(GL_QUAD_STRIP);
+            for(int column=-4;column<=4;++column) {
+                point(beam[i-1],side,column*.25f); point(beam[i],side,column*.25f);
+            }
+            glEnd();
+        }
+    }
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+void Vehicles::beginCars(float night) const {
+    if(night>.01f&&lightRamp_) {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D,lightRamp_);
+        glTexCoord2f(0,0);
+    }
+}
+
+void Vehicles::draw(const Car& car, double origin, float night, int detail, bool player,
+                    float steer,bool ghost) const {
+    const int b=bodyIndex(car.body), p=paintIndex(car.paint);
+    Shape shape=shapes[b];
+    const auto& model=player?(seat_<0?content.player:team_[seat_]):content.traffic[b];
+    const unsigned custom=player?(seat_<0?custom_[6]:teamLists_[seat_]):custom_[b];
+    const float lengthScale=car.halfLength/2.22f, widthScale=car.halfWidth/.94f;
+    if(custom) {
+        shape.tire=model.tire; shape.axle=model.rear/lengthScale;
+        shape.hood=model.beamHeight+.192f; shape.rear=model.tailHeight+.24f;
+    }
+    const float track=custom?model.track/widthScale:.823f;
+    const float distance=static_cast<float>(car.s-origin);
+    const auto axle=[&](float sign) { if(custom) return (sign<0?-model.front:model.rear)/lengthScale; return sign*shape.axle+(b==0&&sign>0?.14f:0.f); };
+    if (distance < -70 || distance > (detail<=0 ? 550 : 910)) return;
+    const float signalTime=car.signal?car.signalTime:frameTime_;
+    const float yaw=-static_cast<float>((roadHeading(car.s)+car.yaw)*180/kPi);
+    glPushMatrix();
+    if(ghost) {
+        // Screen-door transparency keeps the driver's silhouette readable without
+        // sorting the individual body panels. Bias coincident paint toward the peer.
+        static const auto mask=[]{
+            std::array<GLubyte,128> bits{};
+            for(int i=0;i<128;++i) bits[i]=(i/4)%2?0x55:0xaa;
+            return bits;
+        }();
+        glPushAttrib(GL_POLYGON_BIT|GL_POLYGON_STIPPLE_BIT|GL_ENABLE_BIT);
+        glEnable(GL_POLYGON_STIPPLE);glPolygonStipple(mask.data());
+        glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(-1,-1);
+    }
+    glTranslatef(trackX(car.s,car.x,origin),0,trackZ(car.s,origin));
+    glRotatef(yaw,0,1,0);
+    glScalef(car.halfWidth/.94f,1,car.halfLength/2.22f);
+    const bool distant=!ghost&&distance>(detail==2?155:detail==1?117:96);
+    if(distant&&bodies_&&!custom) {
+        glTexCoord2f(night,0);
+        glCallList(bodies_+(6+b)*kPaintCount+p);
+        if(car.signal||car.braking)
+            lamps(shape,car.braking,false,night,car.signal,signalTime,false,b==5);
+        glPopMatrix();
+        return;
+    }
+    if(distance<155) {
+        if(shadow_) glCallList(shadow_);
+        else groundShadow();
+    }
+    // Keep the tire contact shadows and unsprung wheels on the pavement.
+    if(distance<55) {
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glBegin(GL_QUADS);
+        color(rubber,1,.66f);
+        for(float side:{-1.f,1.f}) for(float ax:{-1.f,1.f}) {
+            const float x=side*track,z=axle(ax);
+            quad({x-.16f,.024f,z-.23f},{x+.16f,.024f,z-.23f},
+                 {x+.16f,.024f,z+.23f},{x-.16f,.024f,z+.23f});
+        }
+        glEnd();
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+    glPushMatrix();
+    if(player) {
+        glTranslatef(0,.41f+motion_.lift,0);
+        glRotatef(motion_.roll,0,0,1);
+        glRotatef(motion_.pitch,1,0,0);
+        glTranslatef(0,-.41f,0);
+    }
+    if(night>.01f&&lightRamp_) {
+        glTexCoord2f(night,0);
+        if(!player&&lights_&&distance<92) {
+            const float dx=trackX(car.s,car.x,origin)-beamX_;
+            const float along=distance*beamCs_+dx*beamSn_-car.halfLength;
+            const float offset=std::abs(dx*beamCs_-distance*beamSn_);
+            const float cone=std::clamp((1.75f+along*.083f-offset)*.9f,0.f,1.f);
+            const float gain=along>0&&along<beamStop_+1.f ?
+                cone*std::clamp(1.4f-along/beamReach_*1.4f,0.f,1.f):0.f;
+            const GLfloat falloff[]={0,-gain,0,(high_?2.05f:1.44f)*gain};
+            glTexGeni(GL_T,GL_TEXTURE_GEN_MODE,GL_OBJECT_LINEAR);
+            glTexGenfv(GL_T,GL_OBJECT_PLANE,falloff);
+            glEnable(GL_TEXTURE_GEN_T);
+        }
+    }
+    if(custom) {
+        glPushMatrix();
+        glScalef(1/widthScale,1,1/lengthScale);
+        glCallList(custom+p);
+        glPopMatrix();
+    } else if (bodies_) glCallList(bodies_+b*kPaintCount+p); else shell(b,paintColors[p]);
+    if(night>.01f&&lightRamp_) {
+        if(!player&&lights_&&distance<92) glDisable(GL_TEXTURE_GEN_T);
+        glTexCoord2f(0,0);
+    }
+    lamps(shape,car.braking,false,night,car.signal,signalTime,detail>0&&distance<165,!custom&&b==5,custom?&model:nullptr);
+    if(distance<3) lamps(shape,false,true,player?(high_?1.f:lights_?.70f:0.f):night,car.signal,signalTime,true,b==5,custom?&model:nullptr);
+    glPopMatrix();
+    if(distance>95&&!ghost) {
+        box(-.89f,.015f,shape.axle-.13f,.89f,.34f,shape.axle+.14f,rubber);
+        glPopMatrix();
+        return;
+    }
+    const int fine=detail>0&&distance<43;
+    const float turn=static_cast<float>(std::fmod(-car.s*180/(kPi*shape.tire),360.0));
+    for (float side : {-1.f,1.f}) {
+        for (float ax : {-1.f,1.f}) {
+            glPushMatrix();
+            glTranslatef(side*track,shape.tire,axle(ax));
+            if(custom) glScalef(1/widthScale,1,1/lengthScale);
+            if (ax<0 && player) glRotatef(-steer*15,0,1,0);
+            glRotatef(turn,1,0,0);
+            glScalef(side,shape.tire,shape.tire);
+            if (wheels_) glCallList(wheels_+fine); else buildWheel(fine ? 20 : 10);
+            glPopMatrix();
+        }
+    }
+    if(car.signal&&std::abs(distance)<55&&!ghost) {
+        const float glow=blink(signalTime);
+        if(glow>0) {
+            glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_TEXTURE_2D);glDepthMask(GL_FALSE);glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+            for(float end:{-1.f,1.f}) {
+                const float cx=car.signal*.84f;
+                const float z=end*(custom?(end<0?model.frontZ:model.rearZ):2.22f);
+                glBegin(GL_TRIANGLE_FAN);
+                color({1,.34f,.025f},1,glow*(.075f+.23f*night));vert({cx,.026f,z});
+                color({1,.34f,.025f},1,0);
+                for(int n=0;n<=14;++n) {
+                    const float a=n*.448799f;
+                    vert({cx+std::cos(a)*.86f,.026f,z+std::sin(a)*1.48f});
+                }
+                glEnd();
+            }
+            glPopAttrib();
+        }
+    }
+    if(ghost) glPopAttrib();
+    glPopMatrix();
+}
+
+namespace {
+// A small convex mirror approximation. Project the rear traffic already in
+// the simulation, with no second world draw or render target for either eye.
+void mirror(float side,const Player& player,const std::vector<Car>& cars,float night) {
+    const float light=1-.53f*night;
+    glBegin(GL_QUADS);
+    color({.18f,.24f,.29f},light); vert({.832f,.881f,-.69f}); vert({1.022f,.881f,-.69f});
+    color({.29f,.37f,.42f},light); vert({1.022f,.925f,-.69f}); vert({.832f,.925f,-.69f});
+    color({.78f,.61f,.53f},light); vert({.832f,.925f,-.69f}); vert({1.022f,.925f,-.69f});
+    color({.23f,.32f,.45f},light); vert({1.022f,.966f,-.69f}); vert({.832f,.966f,-.69f});
+    color(trim,light*.8f);
+    for(float x:{.867f,.994f})
+        quad({x,.881f,-.689f},{x+.006f,.881f,-.689f},{.913f,.925f,-.689f},{.912f,.925f,-.689f});
+    for(const auto& c:cars) {
+        const float gap=static_cast<float>(player.s-c.s);
+        if(gap<2||gap>70) continue;
+        const float lateral=side*(c.x-player.x+gap*player.yaw);
+        if(lateral<.1f) continue;
+        const float scale=.177f/(gap+1.4f);
+        const float cx=.871f+scale*lateral,cy=.924f-1.4f*scale;
+        const float r=c.halfWidth*scale;
+        const float depth=-.683f-gap*.00007f;
+        const auto panel=[&](float a,float b,float h,float top,Color tint,float intensity) {
+            const float x=std::max(.832f,cx+a*r),y=std::max(.881f,cy+h*scale);
+            const float end=std::min(1.022f,cx+b*r),up=std::min(.966f,cy+top*scale);
+            if(end<=x||up<=y) return;
+            color(tint,intensity);
+            quad({x,y,depth},{end,y,depth},{end,up,depth},{x,up,depth});
+        };
+        const auto paint=paintColors[paintIndex(c.paint)];
+        panel(-1,1,0,.84f,paint,light);
+        panel(-.79f,.79f,.84f,shapes[bodyIndex(c.body)].roof,glass,.6f*light);
+        panel(-.88f,-.43f,.42f,.63f,trim,1.42f);
+        panel(.43f,.88f,.42f,.63f,trim,1.42f);
+    }
+    glEnd();
+}
+} // namespace
+
+// Rear traffic uses the same display lists and lamp states, projected into a
+// compact lane-aligned mirror. Only its own depth rectangle is cleared.
+void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split) {
+    const auto behind=[&](const Car& c){return s-c.s>1.4&&s-c.s<58;};
+    if(std::none_of(cars.begin(),cars.end(),behind)) return;
+    const int mw=std::min(w/3,h*43/100),mh=std::max(1,mw/4);
+    if(mw<24) return;
+    const int left=vx+(w-mw)/2,base=vy+h-mh-(split?h/25:h/10);
+    int oldSeat=seat_;auto motion=motion_;bool lamps=lights_,bright=high_;
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glEnable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_TEXTURE_2D);glDisable(GL_FOG);
+    glScissor(left-2,base-2,mw+4,mh+4);glClearColor(.02f,.05f,.07f,1);glClear(GL_COLOR_BUFFER_BIT);
+    glScissor(left,base,mw,mh);glViewport(left,base,mw,mh);glDepthMask(GL_TRUE);
+    glClearColor(.53f-.44f*night,.53f-.4f*night,.62f-.41f*night,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+    glFrustum(-.12,.12,-.044,.016,.1,80);
+    glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+    glScalef(1,1,-1);glTranslatef(-x,-1.44f,1.8f);
+    glEnable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
+    glBegin(GL_QUADS);
+    color({.25f,.27f,.32f},1-.56f*night);
+    quad({-10,0,0},{10,0,0},{10,0,77},{-10,0,77});
+    for(int i=-2;i<=2;++i) {
+        float a=i*kLaneWidth;
+        color(trim,.85f-night*.38f);
+        quad({a,.01f,0},{a+.09f,.01f,0},{a+.09f,.01f,74},{a,.01f,74});
+    }
+    glEnd();
+    beginCars(night);
+    for(auto c:cars) if(behind(c)) {
+        c.x-=static_cast<float>(roadCenter(c.s)-roadCenter(s));
+        c.yaw-=roadHeading(c.s);
+        useCar(c.seat);setMotion({},c.lampsOn,c.bright);
+        draw(c,s,night,0,c.seat>=0);
+    }
+    glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(GL_MODELVIEW);
+    glPopAttrib();useCar(oldSeat);setMotion(motion,lamps,bright);
+}
+
+void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>& cars) const {
+    const float yaw=-static_cast<float>((roadHeading(player.s)+player.yaw)*180/kPi);
+    const float shade=1-.38f*night;
+    glPushMatrix();
+    glTranslatef(player.x,0,0);
+    glRotatef(yaw,0,1,0);
+    // Rotate around the seat, attenuating head movement relative to the cabin.
+    glTranslatef(-.34f,1.14f+motion_.lift*.42f,.14f);
+    glRotatef(motion_.roll*.48f,0,0,1);
+    glRotatef(motion_.pitch*.57f,1,0,0);
+    glTranslatef(.34f,-1.14f,-.14f);
+    const Color dash{.116f*shade,.146f*shade,.175f*shade};
+    const Color leather{.072f*shade,.092f*shade,.115f*shade};
+    const Color satin{.295f*shade,.344f*shade,.376f*shade};
+    const Color shadow{.026f,.036f,.046f};
+    const Color accent{.09f,.54f,.48f};
+    const Color paint=paintColors[paintIndex(playerPaint_)];
+    // Continuous firewall, footwell, lower dash, transmission tunnel and roof.
+    box(-.86f,.08f,-1.12f,.86f,.765f,-.69f,leather);
+    box(-.87f,.06f,-1.09f,.87f,.18f,.69f,shadow);
+    box(-.84f,.70f,-1.102f,.84f,.79f,-.634f,dash);
+    box(-.84f,.788f,-1.102f,-.526f,.835f,-.634f,dash);
+    box(-.154f,.788f,-1.102f,.84f,.835f,-.634f,dash);
+    box(-.83f,.718f,-.64f,.83f,.765f,-.625f,leather);
+    box(-.83f,.757f,-.63f,.83f,.766f,-.621f,satin);
+    box(-.83f,.750f,-.63f,.83f,.754f,-.620f,accent);
+    box(-.15f,.16f,-.84f,.19f,.71f,-.52f,aero);
+    box(-.14f,.16f,-.65f,.18f,.45f,.65f,leather);
+    box(-.77f,1.357f,-.202f,.77f,1.41f,.73f,leather);
+    box(-.74f,1.332f,-.205f,.74f,1.361f,-.16f,dash);
+    for(float side:{-1.f,1.f}) {
+        glPushMatrix();
+        glScalef(side,1,1);
+        // Door trim meets the cowl. Extend behind the eye even on ultrawide monitors.
+        box(.797f,.10f,-1.10f,.89f,.85f,.77f,leather);
+        box(.766f,.795f,-1.08f,.88f,.863f,.75f,dash);
+        box(.764f,.749f,-.81f,.80f,.758f,.66f,satin);
+        box(.763f,.739f,-.81f,.80f,.743f,.66f,accent);
+        box(.711f,.521f,-.56f,.80f,.60f,.45f,dash);
+        box(.754f,.652f,-.52f,.80f,.697f,-.32f,shadow);
+        box(.741f,.669f,-.50f,.76f,.690f,-.344f,satin);
+        box(.654f,1.297f,-.267f,.77f,1.37f,.69f,dash);
+        glBegin(GL_QUADS);
+        const V a{.692f,.824f,-1.047f}, b{.803f,.824f,-1.04f};
+        const V c{.71f,1.35f,-.19f}, d{.635f,1.35f,-.20f};
+        color(leather); quad(a,b,c,d);
+        color(dash); quad(a,d,{.635f,1.34f,-.195f},{.692f,.824f,-.95f});
+        color(satin,.73f); quad(a,blend(a,b,.052f),blend(d,c,.052f),d);
+        color(paint,shade*.91f);
+        quad({0,.78f,-1.f},{.848f,.78f,-1.f},{.8f,.671f,-2.18f},{0,.671f,-2.18f});
+        color(paint,1.23f*shade);
+        quad({.25f,.79f,-1.f},{.283f,.79f,-1.f},{.39f,.7f,-1.96f},{.361f,.7f,-1.96f});
+        glEnd();
+        // Painted mirror housing and inset glass with a horizon reflection.
+        box(.756f,.835f,-.773f,.928f,.885f,-.701f,rubber);
+        box(.81f,.864f,-.782f,1.041f,.981f,-.698f,paint);
+        box(.821f,.871f,-.702f,1.033f,.975f,-.692f,rubber);
+        mirror(side,player,cars,night);
+        glPopMatrix();
+    }
+    // Brow, two backlit instruments, digital speed, gear and tachometer band.
+    box(-.544f,.77f,-1.105f,-.136f,.918f,-.753f,leather);
+    box(-.531f,.80f,-.759f,-.149f,.923f,-.747f,shadow);
+    box(-.542f,.919f,-.96f,-.138f,.94f,-.706f,dash);
+    dial(-.456f,.859f,player.rpm/7750);
+    dial(-.224f,.859f,player.speed/87);
+    dashboardNumber(-.387f,.843f,static_cast<int>(player.speed*3.6f+.5f));
+    box(-.313f,.841f,-.741f,-.311f,.88f,-.729f,satin);
+    dashboardNumber(-.301f,.843f,player.gear,1);
+    for(int i=0;i<12;++i) {
+        const float x=-.388f+.0084f*i;
+        box(x,.89f,-.748f,x+.006f,.895f,-.739f,
+            i*645<player.rpm?(i>9?Color{1,.38f,.14f}:accent):aero);
+    }
+    // Recessed horizontal vents, console with a hazard switch and climate knobs.
+    for(float x:{-.72f,-.112f,.029f,.59f}) {
+        box(x,.769f,-.646f,x+.129f,.828f,-.618f,satin);
+        box(x+.004f,.773f,-.621f,x+.125f,.824f,-.614f,shadow);
+        for(int n=0;n<4;++n) {
+            const float y=.78f+.011f*n;
+            box(x+.008f,y,-.615f,x+.12f,y+.004f,-.607f,dash);
+        }
+        box(x+.047f,.798f,-.611f,x+.081f,.807f,-.603f,satin);
+    }
+    box(-.129f,.50f,-.638f,.17f,.742f,-.506f,leather);
+    box(-.108f,.598f,-.515f,.149f,.718f,-.50f,shadow);
+    for(int i=0;i<7;++i) {
+        float x=-.097f+i*.034f;
+        box(x,.644f,-.504f,x+.028f,.664f,-.496f,i==3?Color{.82f,.21f,.15f}:dash);
+        box(x,.693f,-.504f,x+.023f,.696f,-.496f,i<4?accent:satin);
+    }
+    for(float x:{-.064f,.02f,.104f}) {
+        glBegin(GL_QUAD_STRIP);
+        for(int n=0;n<=24;++n) {
+            const float t=static_cast<float>(n*kPi/12);
+            const float dx=std::sin(t),dy=std::cos(t);
+            color(satin,1+.4f*dy); vert({x+dx*.033f,.559f+dy*.033f,-.494f});
+            color(shadow); vert({x+dx*.026f,.559f+dy*.026f,-.482f});
+        }
+        glEnd();
+        box(x-.002f,.57f,-.508f,x+.002f,.585f,-.48f,accent);
+    }
+    box(-.391f,.626f,-.79f,-.289f,.805f,-.415f,leather);
+    wheelRim(player.steer);
+    glPopMatrix();
+}
+
+} // namespace median

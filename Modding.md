@@ -1,0 +1,84 @@
+# Revline modding guide · API 1
+
+Mods are local data packages for Revline 1.5.0. They can work alongside one another. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
+
+## Try a package
+
+Open **RevlineManager.exe**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the five examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
+
+For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager. Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
+
+A ZIP can contain up to 32 complete packages, optionally inside a wrapper folder. Use flat asset filenames inside each package. A standalone INI may reference OBJ files in the same directory. A single OBJ is imported as a custom car body using inferred dimensions. It must already follow the geometry, scale, origin and material rules below. Use an explicit manifest for exact wheel and lamp placement. Installed packages are data only.
+
+| Supplied package | What it changes |
+| --- | --- |
+| sprint.gt | Adds a winged Sprint GT under Garage → Car, replaces traffic coupes and tunes Sport globally |
+| northline | Four districts, a new looping centerline, custom beacon towers, weather, vegetation and traffic |
+| amber.dials | Amber instruments with a lateral acceleration readout |
+| prism.bay | 4.8 km coastal highway, illuminated landmarks and changing weather |
+| lightweight | Reduces the far draw distance and limits rendering to 60 FPS |
+
+Select Sprint GT in Garage after activating its package.
+
+## Make a package
+
+Create `mods/my.dials/mod.ini` and import the folder through Add folder. Use ASCII text. Example file below.
+
+```ini
+api=1
+id=my.dials
+version=1.0
+name=Ice
+author=Your name
+accent=85d9ff
+dial_side=left
+widget=rpm,1050,620,22,ffffff
+```
+
+The required fields are `api`, `id` matching the folder, and `version`. IDs, versions and asset filenames use up to 64 lowercase letters, digits, dots, underscores or hyphens. Start with a letter or digit. No subpaths, links or trailing dots. All assets live directly in the package. Optional `author`, `license`, `name` and extension metadata `x.*` support cataloguing. `requires=id1,id2` declares packages that must already be active.
+
+## Content keys
+
+**Cars.** Use `car` to add one Garage entry per package, `player` to replace the base car or `traffic.0` through `traffic.5` to replace coupe, sedan, hatch, SUV, van or truck bodies. The same field order applies to all.
+
+```ini
+car=Sprint GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62
+```
+
+Values are name, OBJ file, full width, full length, tire radius, front and rear axle distances from center, half track, front and rear lamp heights. Units are metres. Center the exterior at X/Z zero with +Y up, -Z forward, ground at Y zero. Use width 1.5–2.3, length 3.6–5.4, radius 0.24–0.45, axle distances from 0.7 to half length minus tire radius, half track from 0.54 to half width. Lamp heights start at 0.35 front and 0.4 rear, up to 1 and 1.1. Body Y spans 0.05–2.55 with roof above 1.0. Match the declared bounds within 0.16 m sideways and 0.13 m at each end. Omit wheels and lights. The game supplies them, a common cockpit and road-aligned collision bounds.
+
+**Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Geometry uses flat lighting. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face, 40,000 vertices and 16,000 triangles per file, 2,500 triangles per traffic model, 40,000 triangles per package. File limits are 2 MiB per OBJ and 64 KiB per manifest.
+
+**Routes.** Supply `route` as 4–512 comma-separated lateral offsets in metres with `spacing` of 80–1000 m between control points. The game interpolates a periodic cubic spline, including the last-to-first joint. If validation rejects a bend, use smaller offsets or larger spacing. Routes remain level, endless, four-lane highways. Align spacing × point count with stage_length × stage count to repeat the same combination of bends and scenery.
+
+```ini
+route=0,32,0,-32
+spacing=250
+stage_length=500
+stage=Red Strand,RED STRAND,0,0.14,0
+stage=Midnight Port,PORT,4,0.89,0.8
+prop=beacon.obj,115,28,-3,0,1
+```
+
+Each `stage` defines display name, overhead sign (uppercase A–Z, digits, spaces, max 12), biome 0–5, darkness and rain 0–1. Biomes follow the stock district order. The first stage replaces the prior stage list. Use up to 64 stages of 400–5000 m each. `prop` adds decorative OBJ scenery by file, distance from route start, signed lateral offset, height, yaw in degrees and scale. Positive offsets go right. Keep geometry at least 10 m off center. Up to 128 props and 50,000 placed triangles across all packages. See northline for a complete example.
+
+| Area | Keys and limits |
+| --- | --- |
+| Environment | `sky`, `foliage`, `asphalt` use six-digit RGB. `trees` scales height 0.45–1.55. `night` and `rain` override the entire route 0–1. Weather effects must be enabled for rain. |
+| Handling | Sport multipliers `power` 0.5–1.6, `brakes` 0.6–1.3, `grip` 0.65–1.4, `steering` 0.65–1.3, `drag` 0.6–1.6. `wet_loss` sets full-wet grip loss 0–0.4. Classic skips these tuning keys. |
+| Traffic | `traffic_density` 0.3–1.5 and `traffic_speed` 0.7–1.2 |
+| Rendering | `draw_scale` 0.7–1, `fps_limit` 30–240 subject to VSync |
+| Instruments HUD | `accent`, `redline` RGB, `dial_scale` 0.7–1.35, `dial_side` left/right. Set `hide_dial`, `hide_score`, `hide_status` to 1 to replace groups. Classic HUD remains unchanged. |
+
+Add up to 24 `widget=field,x,y,size,RRGGBB` entries. Position is the top left in a 1280×720 reference frame, scaled to the screen. Sizes range from 12 to 90. Fields include speed, gear, rpm, score, distance, time, district, load (lateral g in Sport), combo and integrity. Warnings and game menus stay available.
+
+## Integration for tools
+
+- Enumerate immediate subfolders of the manager’s Packages folder and read mod.ini. The list is the source of truth, with up to 32 IDs, one per line, applied top to bottom. A leading # disables a line. Write a temporary list then replace the live list when complete, or pass a separate filename with `--mod-list`. Changes apply on next start.
+- Later scalar or replacement keys win. Added cars, props and widgets accumulate. Unknown keys, invalid numbers, missing dependencies and invalid meshes reject that package as a unit. Valid earlier packages remain mounted. Inspect `%LOCALAPPDATA%\Revline\mods.log` after a modded launch.
+- `Revline.exe --check-mod mods\northline check.txt` validates a standalone folder. Packages with dependencies should be tested together. `Revline.exe --preview-mods output` loads the default order, selects the first added car and renders an isolated hidden preview with BMPs and mods.log. Use a fresh output directory. Exit codes are 0 success, 2 startup or argument error and 3 validation or preview failure. Windows GUI executables can be run with PowerShell Start-Process -Wait -PassThru to read ExitCode.
+- `--verify` and `--profile` always use stock content for reproducible tests.
+
+
+
+The manager calls --inspect FOLDER LOG for individual structural checks and --validate-set ABSOLUTE_LIST LOG to load the complete selection. --preview-set ABSOLUTE_LIST OUTPUT renders the garage and route. --managed ABSOLUTE_LIST launches that list and rejects invalid configurations. Packages live beside the list. Legacy --mod-list and --preview-mods are explicit developer commands. The default launch reads no list.

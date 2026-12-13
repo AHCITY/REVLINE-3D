@@ -1,0 +1,5 @@
+.tools/
+.qa/
+*.res.o
+
+dist/

@@ -1,0 +1,53 @@
+#pragma once
+
+#include "GameTypes.h"
+#include <array>
+#include <vector>
+
+namespace median {
+
+const char* paintName(int paint);
+
+// Visual state only. Sample the simulation at its fixed tick, never feed it back.
+struct BodyMotion {
+    float roll{}, pitch{}, lift{};
+    float rollRate{}, pitchRate{}, liftRate{};
+    void step(const Player& before, const Player& now);
+};
+
+class Vehicles {
+public:
+    void init();
+    void release();
+    void selectPlayer();
+    void prepareTeam(const std::array<CarModel,4>& models,int count);
+    void useCar(int seat) { seat_=seat; }
+    void setFrame(float seconds, int paint) { frameTime_=seconds; playerPaint_=paint; }
+    void setMotion(BodyMotion motion, bool lights, bool high) {
+        motion_=motion; lights_=lights; high_=high;
+    }
+    void beginCars(float night) const;
+    void draw(const Car& car, double origin, float night, int detail, bool player = false,
+              float steer = 0,bool ghost=false) const;
+    void headlights(double s, float lateral, float yaw, float night, float obstruction);
+    void rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split);
+    void cockpit(const Player& player, float night,const std::vector<Car>& cars) const;
+
+private:
+    unsigned compileModel(const CarModel& model);
+    void compileCar(int i);
+    void releaseTeam();
+    int seat_{-1};
+    std::array<CarModel,4> team_{};
+    std::array<unsigned,4> teamLists_{};
+    std::array<bool,4> owned_{};
+    BodyMotion motion_{};
+    bool lights_{}, high_{};
+    float beamX_{}, beamSn_{}, beamCs_{}, beamReach_{41}, beamStop_{};
+    std::array<unsigned,7> custom_{};
+    unsigned bodies_{}, wheels_{}, shadow_{}, lightRamp_{};
+    int playerPaint_{};
+    float frameTime_{};
+};
+
+} // namespace median
