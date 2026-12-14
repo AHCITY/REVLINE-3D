@@ -14,7 +14,7 @@ if (-not $Compiler) { throw 'A 64-bit MinGW-w64 C++ compiler is required. Pass -
 
 $release = Join-Path $project 'dist'
 if ($Stage) { $release = Join-Path $project '.qa\rev\staging' }
-$windows = Join-Path $release 'Windows-x64-1.7.1'
+$windows = Join-Path $release 'Windows-x64-1.8.0'
 New-Item -ItemType Directory -Path $windows -Force | Out-Null
 $binary = Join-Path $windows 'Revline.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $project 'src') -Filter '*.cpp' | ForEach-Object FullName)
@@ -47,7 +47,7 @@ $managerFiles=Get-ChildItem -LiteralPath (Join-Path $project 'manager') -Filter 
 if ($LASTEXITCODE -ne 0) {throw 'Content Manager compilation failed.'}
 & (Join-Path $project 'online\Build.ps1') -OutputDir $windows
 if ($Package) {
-    $archive = Join-Path $release 'Revline-1.7.1-Windows-x64.zip'
+    $archive = Join-Path $release 'Revline-1.8.0-Windows-x64.zip'
     $bundle=Join-Path $release ('bundle-'+[guid]::NewGuid().ToString('N')+'\mods')
     New-Item -ItemType Directory -Path $bundle | Out-Null
     foreach($id in 'amber.dials','lightweight','sprint.gt'){

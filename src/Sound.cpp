@@ -15,6 +15,18 @@
 #include <ostream>
 
 namespace median {
+
+void SoundState::observe(const Player& listener,const Car& car) {
+    float dz=float(car.s-listener.s),dx=car.x-listener.x;
+    if(!std::isfinite(dz)||!std::isfinite(dx)||std::abs(dz)>39||std::abs(dx)>18)return;
+    RoadSource item{car.id?car.id:0xffffffffu,car.body,dz,dx,listener.speed-car.speed,car.speed};
+    if(!std::isfinite(item.speed)||!std::isfinite(item.closing))return;
+    for(auto& entry:nearby){
+        if(!entry.id){entry=item;return;}
+        if(item.gap*item.gap+item.side*item.side < entry.gap*entry.gap+entry.side*entry.side)
+            std::swap(entry,item);
+    }
+}
 namespace {
 
 constexpr int kSampleRate = 48000;
@@ -86,12 +98,16 @@ struct Stereo {
     }
 };
 
+#include "DriveAudio.inl"
+
 class Mixer {
 public:
     void controls(const SoundState& state);
     void render(Block& block);
 
 private:
+    DriveAudio audio_;
+    void dynamic(Stereo& mix,float white);
     float noise();
     float engineTone(float rpm, float load, float cabin, float whiten);
     void roadTone(Stereo& mix, float speed, float slip, float cabin, float whiten,
@@ -138,6 +154,8 @@ void Mixer::controls(const SoundState& state) {
     targets_.trafficPan = range(state.trafficPan, -1, 1);
     targets_.trafficClosing = range(state.trafficClosing, 0, 90);
     targets_.trafficDistance = std::isfinite(state.trafficDistance) ? state.trafficDistance : 100.0f;
+    if(!audio_.bank)targets_.classic=true;
+    if(!targets_.classic)audio_.update(targets_,driving_,lastGear_);
     wantedRun_ = state.driving && !state.paused ? 1.0f : 0.0f;
     wantedMusic_ = wantedRun_ > 0 ? 0.0f : (state.paused ? .64f : 1.0f);
     wantedMaster_ = state.mute ? 0.0f : unit(state.master);
@@ -261,6 +279,16 @@ float Mixer::events(float whiten, float trafficRumble) {
     const float knock = (waves_.sine(shift) * .033f + whiten * .09f) * shiftThud_ * engine_;
     const float crush = (waves_.sine(crash) * .37f + whiten * .31f) * crashThud_
                       + (trafficRumble * .36f + whiten * .065f) * crashGrind_;
+    if(!targets_.classic) {
+        // Low structure hit followed by a shorter sheet-metal ring and scrape.
+        auto& d=audio_;
+        float ring=waves_.sine(nextPhase(d.metal,427+crashThud_*180))
+                  +.52f*waves_.sine(nextPhase(d.shard,1261+crashThud_*247));
+        float scrape=follow(d.grit,whiten,.34f)-follow(d.body,whiten,.057f);
+        float hit=crashThud_*(.39f*waves_.sine(crash)+.36f*scrape+.095f*ring*crashThud_)
+            +crashGrind_*(.21f*scrape+.29f*d.body);
+        return cue*.77f+knock+hit+waves_.sine(click)*click_*.061f;
+    }
     return cue + knock + crush + waves_.sine(click) * click_ * .073f;
 }
 
@@ -299,6 +327,51 @@ std::int16_t pcm(float sample) {
     return static_cast<std::int16_t>(std::clamp(rounded, -1.0f, 1.0f) * 32767);
 }
 
+void Mixer::dynamic(Stereo& mix,float white) {
+    auto& d=audio_;
+    const auto& s=targets_;
+    float speed=unit(speed_/81.f);
+    float wet=follow(d.wet,unit(s.rain),.00025f);
+    float side=follow(d.side,range(s.lateral,-1,1),.0008f);
+    follow(d.shelter,unit(s.shelter),.00054f);
+    follow(d.front,s.camera==Camera::Hood?.84f:s.camera==Camera::Bumper?1.f:0.f,.00083f);
+    float motor=d.motor(waves_,s.voice,rpm_,load_,cabin_,shiftCut_,white)*engine_;
+    float horn=d.local.honk(waves_,s.localHorn&&wantedRun_>0,s.voice)*(1-.31f*cabin_);
+    mix.centre(motor+horn);
+    // Early reflections from cabin and elevated concrete decks.
+    auto tap=[&](unsigned delay){return d.reflection[(d.cursor-delay)&4095];};
+    float source=motor+.65f*horn;
+    d.reflection[d.cursor]=source;
+    mix.left+=cabin_*(.118f*tap(73)+.063f*tap(233))+d.shelter*(.22f*tap(1153)+.105f*tap(2255));
+    mix.right+=cabin_*(.103f*tap(109)+.074f*tap(281))+d.shelter*(.20f*tap(1365)+.12f*tap(2485));
+    d.cursor=(d.cursor+1)&4095;
+    for(int i=0;i<4;++i){
+        auto& p=d.peers[i];
+        float target=s.peerRpm[i]>0?unit(s.peerGain[i]):0;
+        if(target==0&&p.gain<.00001f)continue;
+        follow(p.gain,target,.0011f);
+        follow(p.pan,range(s.peerPan[i],-1,1),.0015f);
+        follow(p.rpm,range(s.peerRpm[i]*s.peerPitch[i],850,9900),.0013f);
+        follow(p.load,unit(s.peerLoad[i]),.001f);
+        float tone=p.read(d.bank,s.peerVoice[i],p.rpm,p.load);
+        float filtered=follow(p.filter,tone,.13f+.18f*p.gain);
+        float signal=p.honk(waves_,s.peerHorn[i],s.peerVoice[i]);
+        mix.pan(p.gain*(1-.38f*cabin_)*(filtered*engine_*(.29f+.34f*p.load)+signal*.89f),p.pan);
+    }
+    for(auto& passing:d.traffic)if(passing.wanted||passing.level>.00001f)
+        passing.play(mix,waves_,noise(),cabin_,wet);
+    mix.left+=d.ears[0].road(noise(),speed,cabin_,wet,slip_,shoulder_);
+    mix.right+=d.ears[1].road(noise(),speed,cabin_,wet,slip_,shoulder_);
+    float skid=unit((slip_-.052f)/.63f)*unit(speed_/16)*(1-.24f*wet);
+    float grain=follow(d.rubber,noise(),.145f);
+    float phase=nextPhase(d.skid,530+397*skid+108*grain+52*waves_.sine(nextPhase(d.drift,8.3f)));
+    float scrub=.17f*grain+.077f*waves_.sine(phase+grain*.22f)+.029f*waves_.sine(phase*2);
+    mix.pan(skid*scrub*(1-.34f*cabin_),-side*.68f);
+    mix.centre(cabin_*d.tick*(.063f*waves_.sine(nextPhase(d.tickPhase,d.tickHz))+.074f*white));
+    decay(d.tick,.9963f);
+    mix.left*=amount_;mix.right*=amount_;
+}
+
 void Mixer::render(Block& block) {
     for (int frame = 0; frame < kBlockFrames; ++frame) {
         follow(rpm_, targets_.rpm, .00135f);
@@ -316,30 +389,42 @@ void Mixer::render(Block& block) {
 
         Stereo mix;
         const float whiten = noise();
-        mix.centre(engineTone(rpm_, load_, cabin_, whiten) * amount_ * engine_);
-        // Keep one mix and one main engine, with quieter stereo voices for teammates.
-        for(int i=0;i<4;++i) {
-            if(targets_.peerRpm[i]==0 && peerLevel_[i]<.0001f) continue;
-            follow(peerLevel_[i],targets_.peerRpm[i]>0?.021f+.030f*targets_.peerLoad[i]:0.f,.001f);
-            float ph=nextPhase(peerPhase_[i],std::max(1000.f,targets_.peerRpm[i])*(2.96f+.03f*i)/60);
-            mix.pan((waves_.sine(ph)+.36f*waves_.sine(2*ph))*amount_*engine_*peerLevel_[i],(i%2)?.64f:-.64f);
+        if(!targets_.classic){
+            if(amount_>.00001f)dynamic(mix,whiten);
+            mix.centre(events(whiten,0));
+        }else{
+            mix.centre(engineTone(rpm_, load_, cabin_, whiten) * amount_ * engine_);
+            // Keep one mix and one main engine, with quieter stereo voices for teammates.
+            for(int i=0;i<4;++i) {
+                if(targets_.peerRpm[i]==0 && peerLevel_[i]<.0001f) continue;
+                follow(peerLevel_[i],targets_.peerRpm[i]>0?.021f+.030f*targets_.peerLoad[i]:0.f,.001f);
+                float ph=nextPhase(peerPhase_[i],std::max(1000.f,targets_.peerRpm[i])*(2.96f+.03f*i)/60);
+                mix.pan((waves_.sine(ph)+.36f*waves_.sine(2*ph))*amount_*engine_*peerLevel_[i],(i%2)?.64f:-.64f);
+            }
+            // Paired electric horns. Continuous phases and a short release avoid clicks on taps.
+            const bool honk=targets_.horn && wantedRun_>0;
+            follow(hornLevel_,honk?1.f:0.f,honk?.0045f:.0013f);
+            if(hornLevel_>.0001f) {
+                const float a=nextPhase(hornLow_,399+7*hornLevel_);
+                const float b=nextPhase(hornHigh_,499+9*hornLevel_);
+                const float brass=waves_.sine(a)+.92f*waves_.sine(b)
+                    +.46f*(waves_.sine(2*a)+waves_.sine(2*b))+.24f*waves_.sine(3*a);
+                mix.centre(.19f*hornLevel_*brass*(1-.22f*cabin_));
+            }
+            roadTone(mix, speed_, slip_, cabin_, whiten, amount_);
+            const float passing = trafficTone(whiten);
+            mix.pan(passing * trafficGain_ * amount_ * (1 - .47f * cabin_), trafficPan_);
+            mix.centre(events(whiten, passing));
         }
-        // Paired electric horns. Continuous phases and a short release avoid clicks on taps.
-        const bool honk=targets_.horn && wantedRun_>0;
-        follow(hornLevel_,honk?1.f:0.f,honk?.0045f:.0013f);
-        if(hornLevel_>.0001f) {
-            const float a=nextPhase(hornLow_,399+7*hornLevel_);
-            const float b=nextPhase(hornHigh_,499+9*hornLevel_);
-            const float brass=waves_.sine(a)+.92f*waves_.sine(b)
-                +.46f*(waves_.sine(2*a)+waves_.sine(2*b))+.24f*waves_.sine(3*a);
-            mix.centre(.19f*hornLevel_*brass*(1-.22f*cabin_));
-        }
-        roadTone(mix, speed_, slip_, cabin_, whiten, amount_);
-        const float passing = trafficTone(whiten);
-        mix.pan(passing * trafficGain_ * amount_ * (1 - .47f * cabin_), trafficPan_);
-        mix.centre(events(whiten, passing));
         if (menu_ > .001f) music(mix, menu_);
 
+        if(!targets_.classic){
+            // Stereo-linked soft knee preserves direction on simultaneous peaks.
+            float peak=std::max(std::abs(mix.left),std::abs(mix.right));
+            float excess=std::max(0.f,peak-.72f);
+            float attenuation=1/(1+excess*.83f);
+            mix.left*=attenuation; mix.right*=attenuation;
+        }
         block[frame * 2] = pcm(mix.left * master_);
         block[frame * 2 + 1] = pcm(mix.right * master_);
     }
@@ -508,6 +593,7 @@ bool verifySound(std::ostream& report) {
     state.load = 1;
     state.speed = 64;
     state.slip = .3f;
+    state.nearby[0]={1,Body::Sedan,2,3,32,32};
     state.trafficDistance = 2;
     state.trafficPan = .8f;
     state.trafficClosing = 32;
@@ -556,13 +642,68 @@ bool verifySound(std::ostream& report) {
     state.impact = .86f;
     const double impact = eventRms(baseline, state);
     state = baseline;
-    state.horn = true;
+    state.localHorn=state.horn = true;
     const double horn = eventRms(baseline, state);
     report << (horn>.05?"PASS ":"FAIL ") << "dual horn RMS delta " << horn << '\n';
     const bool cues = horn>.05 && shift > .05 && chime > .02 && impact > .06;
     report << (cues ? "PASS" : "FAIL") << " gearshift, close-pass and contact cues"
            << " (shift=" << shift << ", pass=" << chime << ", contact=" << impact << ")\n";
-    return levels && cues;
+    const bool bank=engineBank()!=nullptr;
+    report<<(bank?"PASS ":"FAIL ")<<"embedded four-car recording bank\n";
+    bool variants=bank;
+    for(int v=0;v<4;++v){
+        SoundState test=baseline;
+        test.voice=Voice(v);
+        auto other=test;
+        other.voice=Voice((v+1)%4);
+        double diff=eventRms(test,other);
+        variants&=diff>.04;
+        Mixer motor;
+        int peak=0;
+        for(int step=0;step<190;++step){
+            test.rpm=1050+std::min(6800,step*60);
+            test.load=step<125?1:0;
+            test.gear=step<90?2:3;
+            test.camera=step<118?Camera::Chase:Camera::Cockpit;
+            motor.controls(test);motor.render(block);
+            variants&=rms(block)>.009;
+            for(auto sample:block)peak=std::max(peak,std::abs(int(sample)));
+        }
+        variants&=peak<32400;
+    }
+    report<<(variants?"PASS ":"FAIL ")<<"distinct voices, RPM sweeps, shifts, lift and cabin headroom\n";
+    auto weather=baseline;
+    weather.rain=1;weather.speed=52;baseline.speed=52;
+    const bool wet=eventRms(baseline,weather)>.001;
+    SoundState surround;
+    surround.driving=true;surround.engine=0;
+    auto balance=[&](float pan,bool peer){
+        Mixer scene;
+        auto test=surround;
+        if(peer){
+            test.peerGain[1]=1;test.peerRpm[1]=4000;test.peerPitch[1]=1;
+            test.peerPan[1]=pan;test.peerHorn[1]=true;
+        }else test.nearby[0]={3,Body::SUV,1,pan*3,33,30};
+        scene.controls(test);
+        for(int i=0;i<32;++i)scene.render(block);
+        double l=0,r=0;
+        for(size_t i=0;i<block.size();i+=2){
+            l+=double(block[i])*block[i];r+=double(block[i+1])*block[i+1];
+        }
+        return pan>0?r>2*l:l>2*r;
+    };
+    Flyby pass;
+    pass.locate({2,Body::Sedan,9,2,24,25});
+    float toward=pass.frequency;
+    pass.locate({2,Body::Sedan,-9,2,24,25});
+    const bool spatial=wet&&toward>pass.frequency&&balance(-1,false)&&balance(1,false)
+        &&balance(-1,true)&&balance(1,true);
+    report<<(spatial?"PASS ":"FAIL ")<<"wet road, signed Doppler and left/right traffic and horns\n";
+    baseline.classic=true;
+    state=baseline;state.voice=Voice::Rally;state.rain=1;
+    const bool fallback=eventRms(baseline,state)==0;
+    report<<(fallback?"PASS ":"FAIL ")<<"Classic mix independent of new layers\n";
+    return levels && cues && variants && spatial && fallback;
 }
 
 } // namespace median

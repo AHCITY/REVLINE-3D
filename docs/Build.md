@@ -9,7 +9,7 @@ Use a 64-bit MinGW-w64 GCC toolchain with C++17 support and `windres.exe` for th
 Pass `-Compiler C:\path\to\g++.exe` if the compiler is outside PATH. The executable and ZIP are written to `dist`.
 
 ```powershell
-$game = Start-Process .\dist\Windows-x64-1.7.1\Revline.exe -ArgumentList '--verify .qa\release' -WindowStyle Hidden -Wait -PassThru
+$game = Start-Process .\dist\Windows-x64-1.8.0\Revline.exe -ArgumentList '--verify .qa\release' -WindowStyle Hidden -Wait -PassThru
 $game.ExitCode
 .\Test-Mods.ps1
 ```

@@ -1,4 +1,4 @@
-param([string]$Executable = "$PSScriptRoot\dist\Windows-x64-1.7.1\Revline.exe")
+param([string]$Executable = "$PSScriptRoot\dist\Windows-x64-1.8.0\Revline.exe")
 $ErrorActionPreference = 'Stop'
 
 # Isolate both the content directory and the preview profile from player data.

@@ -1,6 +1,6 @@
 # Revline modding guide Â· API 1
 
-Mods are local data packages for Revline 1.7.1. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
+Mods are local data packages for Revline 1.8.0. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 
 ## Try a package
 
@@ -47,7 +47,7 @@ x.type=Instruments
 x.summary=Frost blue dials with a smaller speed readout.
 x.description=Designed for cockpit driving.\nThe lower dial leaves room for a wider dashboard.
 x.website=https://example.org/ice
-x.min_version=1.7.1
+x.min_version=1.8.0
 x.icon=badge.png
 x.cover=night.jpg
 x.previews=night.jpg,day.png,cockpit.jpg
@@ -107,4 +107,4 @@ The manager calls --inspect FOLDER LOG for individual structural checks and --va
 
 ### Library icons
 
-Optional **x.icon** selects a package-local PNG, JPEG or BMP file for the library row. A 192 × 192 transparent PNG works well. Images fit within an 84 × 47 logical pixel area, preserving proportions. The same 12 MiB, 8192 pixels per side and 16 megapixel limits apply as for previews. Missing icons fall back to the cover or game preview. Icons do not count against the 12 gallery slots.
+Optional **x.icon** selects a package-local PNG, JPEG or BMP file for the library row. A 192 Ã— 192 transparent PNG works well. Images fit within an 84 Ã— 47 logical pixel area, preserving proportions. The same 12 MiB, 8192 pixels per side and 16 megapixel limits apply as for previews. Missing icons fall back to the cover or game preview. Icons do not count against the 12 gallery slots.

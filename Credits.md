@@ -51,3 +51,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Dynamic driving audio
+
+The fictional cars use recordings and original synthesis. The recordings and derived Motors.pcm bank retain [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/) terms.
+
+The [recorded sound packs](https://github.com/justinagaudelli-eng/supercar-engine-sound/tree/3a3875f33f4025b05472bc1312eba1b3e0debac7/public/samples) provided pitch-corrected, looped and level-matched excerpts for the Coupe, Sable GT and Sprint GT. Revline resampled these and Subaru excerpts into phase-aligned loops, filtered the signals and adjusted harmonics and levels.
+
+### Coupe
+
+- [Porsche 911 GT3 RS - engine and exhaust sound (YouTube 1t2wz1iLHJ4)](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_-_engine_and_exhaust_sound_(YouTube_1t2wz1iLHJ4).opus) by Supercars67 · CC BY 3.0
+- [Porsche 911 GT3 RS - engine and exhaust sound (YouTube hpwTF8TXcaA)](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_-_engine_and_exhaust_sound_(YouTube_hpwTF8TXcaA).opus) by NEW CARS 2015   Official · CC BY 3.0
+- [Porsche 911 GT3 RS (991) - engine and exhaust sound (YouTube otznJ2rBoks)](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_(991)_-_engine_and_exhaust_sound_(YouTube_otznJ2rBoks).opus) by Automotion Media · CC BY 3.0
+
+### Sable GT
+
+- [Lamborghini Temerario with Novitec exhaust - engine and exhaust sound (YouTube iSInroGsLfU)](https://commons.wikimedia.org/wiki/File:Lamborghini_Temerario_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_iSInroGsLfU).opus) by NOVITEC · CC BY 3.0
+
+### Sprint GT
+
+- [McLaren 765LT - engine and exhaust sound (YouTube 5oSRv66QFW0)](https://commons.wikimedia.org/wiki/File:McLaren_765LT_-_engine_and_exhaust_sound_(YouTube_5oSRv66QFW0).opus) by Hungarian Supercar Spotters · CC BY 3.0
+- [McLaren 600LT with Fi Exhaust system - engine and exhaust sound (YouTube RXj9PUkF0gk)](https://commons.wikimedia.org/wiki/File:McLaren_600LT_with_Fi_Exhaust_system_-_engine_and_exhaust_sound_(YouTube_RXj9PUkF0gk).opus) by FiExhaust · CC BY 3.0
+- [McLaren 720S with Novitec exhaust - engine and exhaust sound (YouTube XfgP-gX7KNg)](https://commons.wikimedia.org/wiki/File:McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_XfgP-gX7KNg).opus) by Supercars67 · CC BY 3.0
+
+### Rally RS
+
+- [Subaru WRX STI with Tomei exhaust](https://commons.wikimedia.org/wiki/File:Subaru_WRX_STI_with_Tomei_exhaust_-_engine_and_exhaust_sound_(YouTube_t9X874j-g1E).opus) by Light Heart Media · CC BY 3.0
+
+### Design references
+
+[Forza car audio interview](https://forza.net/news/in-the-garage-audio-discord-ama) · [Auralization of accelerating passenger cars](https://www.mdpi.com/2076-3417/6/1/5) · [Acoustic simulation of passing vehicles](https://link.springer.com/article/10.1186/s13636-024-00372-4)

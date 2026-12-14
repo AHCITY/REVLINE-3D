@@ -11,7 +11,7 @@ struct Settings {
     int volume{80}, engine{90}, sensitivity{50};
     int firstPersonFov{72}, chaseFov{58};
     bool weather{true}, fps{false}, classicHandling{false}, classicHud{false};
-    bool autoBlinkers{true},cameraFx{true};
+    bool autoBlinkers{true},cameraFx{true},classicAudio{};
     std::string model="-";
     DisplayConfig display;
 };

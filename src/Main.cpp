@@ -370,7 +370,8 @@ MenuView Game::menu() const {
         view.rows.push_back(row("Back"));
         break;
     case Screen::Vehicle:
-        view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),choice("First-Person Camera FX",yesNo(s.cameraFx)),row("Back")};
+        view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),choice("First-Person Camera FX",yesNo(s.cameraFx)),
+            choice("Sound engine",s.classicAudio?"Classic 1.7":"Dynamic"),row("Back")};
         view.tip="Z   Left      X   Right      C   Hazards";
         break;
     case Screen::Display: {
@@ -476,8 +477,8 @@ void Game::back() {
 void Game::activate(int direction) {
     if(screen_==Screen::Network){networkAction(direction);return;}
     if(screen_==Screen::Vehicle){
-        if(focus_==2)back();
-        else {auto& on=focus_?profile_.settings.cameraFx:profile_.settings.autoBlinkers;on=!on;persist();}
+        if(focus_==3)back();
+        else {auto& on=focus_==2?profile_.settings.classicAudio:focus_?profile_.settings.cameraFx:profile_.settings.autoBlinkers;on=!on;persist();}
         return;
     }
     if(screen_==Screen::DriverControls){
@@ -757,12 +758,24 @@ void Game::render(float dt) {
     }
     frame(view);
 }
+Voice engineVoice(const CarModel& model) {
+    if(model.name=="Sable GT")return Voice::Sable;
+    if(model.name=="Rally RS")return Voice::Rally;
+    if(model.name=="Sprint GT")return Voice::Sprint;
+    return Voice::Coupe;
+}
 void Game::audio() {
     SoundState a;
     a.rpm=sim_.player.rpm; a.load=sim_.player.load; a.speed=sim_.player.speed; a.slip=sim_.player.slip;
     a.impact=sim_.player.impact; a.gear=sim_.player.gear;
     a.offRoad=sim_.player.offRoad;
     a.horn=screen_==Screen::Driving&&hornTime_>0;
+    a.classic=profile_.settings.classicAudio;
+    a.voice=engineVoice(content.player);
+    a.localHorn=a.horn;
+    a.lateral=sim_.player.lateralG;
+    if(soloIndicator_.side)a.indicator=soloIndicator_.age;
+    a.rain=profile_.settings.weather?content.condition(sim_.player.s,true):0.f;
     a.driving=screen_==Screen::Driving||
         (screen_==Screen::Results&&sim_.crashed&&crashTransition_);
     a.paused=haveRun_&&(screen_==Screen::Pause||screen_==Screen::Settings||
@@ -773,6 +786,7 @@ void Game::audio() {
     a.scoreEvent=audioEvent_; a.grade=sim_.event.grade; a.uiEvent=uiEvent_;
     float closest=36;
     if(!coop_) for(const auto& c : sim_.cars) {
+        if(!a.classic&&a.driving)a.observe(sim_.player,c);
         const float gap=static_cast<float>(c.s-sim_.player.s);
         if(std::abs(gap)<closest) {
             closest=std::abs(gap);
@@ -794,6 +808,24 @@ void Game::audio() {
         }
         const auto& r=team_.racers[lead];
         a.peerRpm[lead]=0;
+        a.localHorn=state_[lead].horn>0;
+        a.indicator=state_[lead].indicator.side?state_[lead].indicator.age:-1.f;
+        a.voice=engineVoice(models_[lead]);
+        a.lateral=r.player.lateralG;
+        a.rain=(networkDrive_?net_.weather:profile_.settings.weather)?content.condition(r.player.s,true):0.f;
+        if(!a.classic)for(int i=0;i<team_.count;++i) {
+            if(i==lead||team_.racers[i].crashed||(networkDrive_&&net_.players[i].gone))continue;
+            const auto& peer=team_.racers[i].player;
+            const float gap=float(peer.s-r.player.s),dx=peer.x-r.player.x;
+            const float distance=std::sqrt(4+gap*gap+dx*dx);
+            a.peerVoice[i]=engineVoice(models_[i]);
+            a.peerPan[i]=dx/distance;
+            a.peerGain[i]=std::max(networkDrive_?0.f:.26f,1.f/(1.f+.085f*distance)-.13f);
+            a.peerPitch[i]=std::clamp(343.f/(343.f-(r.player.speed-peer.speed)*gap/distance),.78f,1.29f);
+            a.peerHorn[i]=state_[i].horn>0;
+            if(a.peerGain[i]>0)a.peerRpm[i]=peer.rpm;
+        }
+        if(!a.classic)for(const auto& c:team_.racers[0].cars)a.observe(r.player,c);
         a.rpm=r.player.rpm;a.load=r.player.load;a.gear=r.player.gear;
         a.speed=r.player.speed;a.offRoad=r.player.offRoad;a.slip=r.player.slip;
         a.impact=r.player.impact;a.grade=teamGrade_;a.camera=static_cast<Camera>(state_[lead].camera);
@@ -812,6 +844,11 @@ void Game::audio() {
             }
         }
         a.driving=screen_==Screen::Driving;
+    }
+    if(!a.classic&&a.driving) {
+        const double at=coop_?team_.racers[networkDrive_?net_.me:0].player.s:sim_.player.s;
+        // Bridge spans align with the 53 x 10 m road furniture pattern.
+        a.shelter=std::clamp((17.f-float(std::abs(std::remainder(at-300.,530.))))/11.f,0.f,1.f);
     }
     sound_.update(a);
     crashTransition_=false;
@@ -966,7 +1003,10 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(saved&&snapshot(L"01-vehicle.bmp"),"automatic blinkers off survives profile restart");
         press(VK_DOWN);press(VK_LEFT);
         check(stored.load()&&!stored.settings.cameraFx,"first-person FX preference survives restart");
+        press(VK_RIGHT);press(VK_DOWN);press(VK_LEFT);
+        check(stored.load()&&stored.settings.classicAudio,"Classic sound preference survives restart");
         press(VK_RIGHT);
+        check(stored.load()&&!stored.settings.classicAudio,"Dynamic audio restored");
         press(VK_ESCAPE);press(VK_ESCAPE);press(VK_RETURN);
         Buttons turn;turn.held['D']=true;
         for(int i=0;i<22;++i)update(turn,1./60);

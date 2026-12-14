@@ -1,4 +1,4 @@
-# Revline 1.7 · Multiplayer
+# Revline 1.8 · Multiplayer
 
 Choose **Multiplayer** to set a driver name, car and paint. Each PC controls one driver using the solo bindings. Two to four PCs can share a room. For a single PC, use **Split screen**.
 

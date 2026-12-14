@@ -1,4 +1,4 @@
-# Revline 1.7.1 for Linux
+# Revline 1.8.0 for Linux
 
 Extract the entire archive into your home folder. Install 64-bit Wine and your graphics driver from your distribution's software manager. Use X11 or a Wayland desktop with XWayland.
 

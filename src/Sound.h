@@ -4,10 +4,23 @@
 
 #include <iosfwd>
 #include <memory>
+#include <array>
 
 namespace median {
 
+enum class Voice { Coupe, Sable, Rally, Sprint };
+struct RoadSource {
+    unsigned id{};
+    Body body{};
+    float gap{}, side{}, closing{}, speed{};
+};
 struct SoundState {
+    Voice voice{},peerVoice[4]{};
+    float peerPan[4]{},peerGain[4]{},peerPitch[4]{};
+    bool peerHorn[4]{},localHorn{},classic{};
+    float shelter{},rain{},indicator{-1},lateral{};
+    std::array<RoadSource,4> nearby{};
+    void observe(const Player& listener,const Car& car);
     float rpm{1200};
     float peerRpm[4]{},peerLoad[4]{};
     float load{};

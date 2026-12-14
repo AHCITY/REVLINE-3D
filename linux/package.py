@@ -7,10 +7,10 @@ import tempfile
 import zipfile
 
 source = Path(sys.argv[1])
-if hashlib.sha256(source.read_bytes()).hexdigest() != 'e9f6601dd316adf8d147429f05a02b4c806560b6932822f055395c4a01847374':
-    raise ValueError('Expected the published Revline 1.7.1 Windows ZIP')
+if hashlib.sha256(source.read_bytes()).hexdigest() != '542f849973414458bb93bad48c57f100089e248175a73312b0057532c36b8d44':
+    raise ValueError('Expected the published Revline 1.8.0 Windows ZIP')
 here = Path(__file__).resolve().parent
-name = 'Revline-1.7.1'
+name = 'Revline-1.8.0'
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     with zipfile.ZipFile(source) as archive:
