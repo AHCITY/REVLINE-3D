@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+cd -P "$(dirname "$0")"
+error() {
+    printf '%s\n' "$1" >&2
+    if command -v zenity >/dev/null; then zenity --error --title=Revline --text="$1"
+    elif command -v kdialog >/dev/null; then kdialog --error "$1"; fi
+    exit 1
+}
+runner=wine
+command -v wine >/dev/null || runner=wine64
+command -v "$runner" >/dev/null || error 'Install 64-bit Wine from your Linux software manager to run Revline.'
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}/revline
+mkdir -p "$data"
+export WINEPREFIX="${REVLINE_PREFIX:-$data/wine}"
+export WINEDEBUG="${WINEDEBUG:--all}"
+case "${1:-}" in
+    --manager) shift; exec "$runner" ./RevlineManager.exe "$@" ;;
+    --verify) exec "$runner" ./Revline.exe --verify verification ;;
+    *) exec "$runner" ./Revline.exe "$@" ;;
+esac
