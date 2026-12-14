@@ -2,11 +2,11 @@
 
 Race through six coastal districts from sunset into rain. Chain close overtakes for a higher score, drive solo, or share the highway with up to three friends in local split-screen.
 
-**Windows x64 · 1.7.1** · [Multiplayer guide](Multiplayer.md)
+**Windows x64 and Linux x86-64 (Wine) · 1.7.1** · [Multiplayer guide](Multiplayer.md)
 
 For two to four PCs, open **Multiplayer** and choose **Local network** or **Online**. Play for a team score or compete individually. Split screen remains available offline.
 
-Extract the ZIP and run **Revline.exe**. Choose Endless, 90-Second Rush, or Practice. Play offline with a keyboard, controllers, or both.
+On Windows, extract the ZIP and run **Revline.exe**. On Linux, install Wine, extract the [Linux package](https://github.com/AHCITY/REVLINE-3D/releases/download/v1.7.1/Revline-1.7.1-Linux-x86_64-Wine.tar.gz) and run **./revline**. See the [Linux guide](linux/README.md) for limitations. Choose Endless, 90-Second Rush, or Practice. Play offline with a keyboard, controllers, or both.
 
 ## Mods
 
