@@ -1,6 +1,6 @@
+#include "Paths.h"
 #include "Profile.h"
 
-#include <windows.h>
 #include <algorithm>
 #include <fstream>
 
@@ -87,7 +87,7 @@ bool Profile::save() const {
         file.close();
         if (!file) return false;
     }
-    return MoveFileExW(pending.c_str(),path_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+    return replaceFile(pending,path_);
 }
 
 int Profile::best(Mode mode) const {

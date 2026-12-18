@@ -1,5 +1,5 @@
+#include "Paths.h"
 #include "Content.h"
-#include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -33,9 +33,8 @@ bool token(const std::string& s) {
         s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==s.npos&&s.back()!='.';
 }
 void regular(const fs::path& path,bool directory) {
-    const auto attr=GetFileAttributesW(path.c_str());
-    require(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT)&&
-        bool(attr&FILE_ATTRIBUTE_DIRECTORY)==directory,"missing or linked file/directory");
+    require(!isLink(path)&&(directory?fs::is_directory(path):fs::is_regular_file(path)),
+            "missing or linked file/directory");
 }
 std::ifstream openFile(const fs::path& dir,const std::string& name,size_t limit) {
     require(token(name),"invalid local filename");

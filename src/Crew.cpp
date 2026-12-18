@@ -1,3 +1,4 @@
+#include "Paths.h"
 #include "Crew.h"
 #include <algorithm>
 #include <fstream>
@@ -101,6 +102,6 @@ bool Crew::save(const std::filesystem::path& file) const {
     }
     for(const auto& group:best) out<<group[0]<<' '<<group[1]<<'\n';
     out.close();
-    return out&&MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    return out&&replaceFile(temp,file);
 }
 } // namespace median
