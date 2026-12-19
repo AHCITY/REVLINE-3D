@@ -1,0 +1,48 @@
+name: Native
+on:
+  push:
+    branches: [main, codex/native-2]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Linux build and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri
+      - name: Configure
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DREV_GAME=OFF -DREV_NETWORK=OFF -DREV_MANAGER=OFF
+      - run: cmake --build build --parallel 4
+      - name: Windows tests on headless runner
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build --output-on-failure -E 'SDLDesktop|VerifyGame|Gallery'
+      - name: X11 and software OpenGL
+        if: runner.os == 'Linux'
+        run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure
+      - name: Wayland
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          weston --backend=headless-backend.so --width=1920 --height=1080 --socket=wayland-ci --no-config >weston.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/wayland-ci" && break; sleep .2; done
+          WAYLAND_DISPLAY=wayland-ci SDL_VIDEO_DRIVER=wayland ctest --test-dir build -R SDLDesktop --output-on-failure || { cat weston.log; exit 1; }

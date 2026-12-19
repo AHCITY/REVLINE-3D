@@ -65,8 +65,8 @@ bool connected(int device,const Buttons& b) {
 }
 bool conflict(const Controls& a,const Controls& b) {
     if(a.device>=2||b.device>=2) {
-        // Windows often exposes the same hardware twice. Use a single API per race.
-        return a.device>=2&&b.device>=2&&(a.device==b.device||(a.device>=6)!=(b.device>=6));
+        // Desktop assigns exactly one slot per SDL instance, even for mapped pads.
+        return a.device==b.device;
     }
     if(a.device==1&&b.device==1) return true;
     for(int key:a.binds) if(std::find(b.binds.begin(),b.binds.end(),key)!=b.binds.end()) return true;
@@ -83,8 +83,8 @@ int captureBinding(int device,const Buttons& b) {
 }
 
 const char* deviceName(int device) {
-    constexpr const char* names[]{"Keyboard","Keys + mouse","XInput 1","XInput 2","XInput 3","XInput 4",
-                                  "Legacy 1","Legacy 2","Legacy 3","Legacy 4"};
+    constexpr const char* names[]{"Keyboard","Keys + mouse","Gamepad 1","Gamepad 2","Gamepad 3","Gamepad 4",
+                                  "Joystick 1","Joystick 2","Joystick 3","Joystick 4"};
     return device>=0&&device<10?names[device]:"Unknown";
 }
 const char* actionName(int index) {
@@ -134,8 +134,9 @@ std::string bindingName(int device,int code) {
     case VK_XBUTTON1:return "Mouse 4";
     case VK_XBUTTON2:return "Mouse 5";
     default: {
-        const unsigned ch=MapVirtualKeyW(code,MAPVK_VK_TO_CHAR)&0xffffu;
-        return ch>=33&&ch<=126?std::string(1,static_cast<char>(ch)):"Key "+std::to_string(code);
+        if(code>=VK_OEM_1&&code<=VK_OEM_3) return std::string(1,";=,-./~"[code-VK_OEM_1]);
+        if(code>=VK_OEM_4&&code<=VK_OEM_7) return std::string(1,"[\\]'"[code-VK_OEM_4]);
+        return "Key "+std::to_string(code);
     }
     }
 }
@@ -236,8 +237,8 @@ bool verifyControls(std::ostream& report) {
           "Disconnected input clears and remap capture stays on assigned pad");
     b={};b.pads[4].connected=true;b.pads[4].value[2]=1;b.pads[4].value[37]=.8f;
     const auto joy=sample(defaults(1,6),b);
-    check(joy.drive.steer==-.8f&&joy.drive.throttle==1&&conflict(defaults(0,2),defaults(1,6))&&
-          !conflict(defaults(0,6),defaults(1,7)),"Legacy pad axis, button and duplicate backend prevention");
+    check(joy.drive.steer==-.8f&&joy.drive.throttle==1&&!conflict(defaults(0,2),defaults(1,6))&&conflict(defaults(0,2),defaults(1,2))&&
+          !conflict(defaults(0,6),defaults(1,7)),"Joystick axis and button, independent device slots, duplicate slot prevention");
     second.binds[1]='E';
     bool reject=conflict(first,second);
     second.binds[1]=second.binds[0];reject&=!valid(second);

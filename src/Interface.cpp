@@ -1,8 +1,12 @@
 #include "Interface.h"
 
-#include <windows.h>
-#include <GL/gl.h>
-#include <GL/glu.h>
+#include <SDL3/SDL_opengl.h>
+#include "Mipmaps.h"
+#include <filesystem>
+#include <fstream>
+#include <SDL3/SDL.h>
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -114,46 +118,30 @@ bool Interface::loadFont(Font& f,int size,int weight) {
     f.height=128;
     while(f.width<f.cellW*16) f.width*=2;
     while(f.height<f.cellH*6) f.height*=2;
-    auto dc=CreateCompatibleDC(nullptr);
-    if (!dc) return false;
-    BITMAPINFO info{};
-    info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth=f.width;
-    info.bmiHeader.biHeight=-f.height;
-    info.bmiHeader.biPlanes=1;
-    info.bmiHeader.biBitCount=32;
-    info.bmiHeader.biCompression=BI_RGB;
-    void* pixels{};
-    HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
-    const wchar_t* family=weight<600 ? L"Segoe UI" : L"Bahnschrift";
-    HFONT font=CreateFontW(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
-                          CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,family);
-    if(!bitmap||!pixels||!font) {
-        if(bitmap) DeleteObject(bitmap);
-        if(font) DeleteObject(font);
-        DeleteDC(dc);
-        return false;
-    }
-    const auto prevBitmap=SelectObject(dc,bitmap);
-    const auto prevFont=SelectObject(dc,font);
-    PatBlt(dc,0,0,f.width,f.height,BLACKNESS);
-    SetTextColor(dc,RGB(255,255,255));
-    SetBkMode(dc,TRANSPARENT);
-    for (int ch=32;ch<127;++ch) {
+    const auto base=SDL_GetBasePath();
+    if(!base) return false;
+    // Only the two distributed Barlow faces are used, never untrusted mod data.
+    const auto path=std::filesystem::u8path(base)/"assets"/(weight<600?"Barlow-Regular.ttf":"Barlow-Bold.ttf");
+    std::ifstream input(path,std::ios::binary|std::ios::ate);
+    auto length=input.tellg();
+    if(length<1024||length>1024*1024) return false;
+    std::vector<unsigned char> face(static_cast<size_t>(length));
+    if(!input.seekg(0).read(reinterpret_cast<char*>(face.data()),length)) return false;
+    stbtt_fontinfo font{};
+    if(!stbtt_InitFont(&font,face.data(),0)) return false;
+    const float scale=stbtt_ScaleForMappingEmToPixels(&font,float(size));
+    std::vector<unsigned char> alpha(static_cast<size_t>(f.width)*f.height);
+    for(int ch=32;ch<127;++ch) {
+        int x0,y0,x1,y1,advance;
+        stbtt_GetCodepointHMetrics(&font,ch,&advance,nullptr);
+        f.advance[ch]=static_cast<int>(std::round(scale*advance));
+        stbtt_GetCodepointBitmapBox(&font,ch,scale,scale,&x0,&y0,&x1,&y1);
         const int i=ch-32;
-        const wchar_t code=static_cast<wchar_t>(ch);
-        TextOutW(dc,(i%16)*f.cellW+3,(i/16)*f.cellH+2,&code,1);
-        SIZE bounds{};
-        GetTextExtentPoint32W(dc,&code,1,&bounds);
-        f.advance[ch]=bounds.cx;
+        int x=(i%16)*f.cellW+3+x0,y=(i/16)*f.cellH+2+size+y0;
+        if(x<0||y<0||x+x1-x0>f.width||y+y1-y0>f.height) return false;
+        if(x1>x0&&y1>y0)
+            stbtt_MakeCodepointBitmap(&font,alpha.data()+y*f.width+x,x1-x0,y1-y0,f.width,scale,scale,ch);
     }
-    GdiFlush();
-    std::vector<unsigned char> alpha(static_cast<std::size_t>(f.width)*f.height);
-    const auto* raw=static_cast<const unsigned char*>(pixels);
-    for (std::size_t i=0;i<alpha.size();++i) alpha[i]=raw[i*4+1];
-    SelectObject(dc,prevFont);
-    SelectObject(dc,prevBitmap);
-    DeleteObject(font); DeleteObject(bitmap); DeleteDC(dc);
     glGenTextures(1,&f.texture);
     if (!f.texture) return false;
     glBindTexture(GL_TEXTURE_2D,f.texture);
@@ -169,7 +157,7 @@ bool Interface::fontSet(int tier) {
     // tiers avoid rebuilding atlases on every pixel during a live resize.
     Font fresh[4]{};
     constexpr int sizes[]={17,19,55,13};
-    constexpr int weights[]={FW_NORMAL,FW_SEMIBOLD,FW_BOLD,FW_SEMIBOLD};
+    constexpr int weights[]={400,600,700,600};
     for(int i=0;i<4;++i) {
         const int pixels=std::min(120,(sizes[i]*tier+2)/4);
         if(!loadFont(fresh[i],pixels,weights[i])) {
@@ -322,7 +310,7 @@ bool Interface::initDial() {
         glBindTexture(GL_TEXTURE_2D,id);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        return gluBuild2DMipmaps(GL_TEXTURE_2D,GL_RGBA8,w,h,GL_RGBA,GL_UNSIGNED_BYTE,data.data())==0;
+        return uploadMipmaps(GL_RGBA8,w,h,GL_RGBA,data);
     };
     // A small rotating pointer texture avoids stair-stepping and discrete angle jumps.
     std::vector<unsigned char> pointer(128*32*4);

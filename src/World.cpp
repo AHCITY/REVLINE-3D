@@ -5,9 +5,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
-#include <GL/gl.h>
-#include <GL/glu.h>
+#include <SDL3/SDL_opengl.h>
+#include "Mipmaps.h"
 
 #include <algorithm>
 #include <array>
@@ -520,7 +519,7 @@ void WorldRenderer::loadTextures(int quality) {
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat ? GL_REPEAT : GL_CLAMP);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat ? GL_REPEAT : GL_CLAMP);
-        gluBuild2DMipmaps(GL_TEXTURE_2D,internal,size,size,format,GL_UNSIGNED_BYTE,data.data());
+        uploadMipmaps(internal,size,size,format,data);
     };
 
     constexpr GLenum textureAnisotropy=0x84FE,maxTextureAnisotropy=0x84FF;

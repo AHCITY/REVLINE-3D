@@ -1,8 +1,14 @@
 #pragma once
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
-#include <GL/gl.h>
+#else
+#include <fstream>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+#include <SDL3/SDL_opengl.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -31,9 +37,18 @@ void profileRender(std::ostream& out,int width,int height,int preset,Draw frame,
     std::sort(frames.begin(),frames.end());
     constexpr std::size_t tail=(samples+99)/100;
     const double worstMean=std::accumulate(frames.end()-tail,frames.end(),0.0)/tail;
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS_EX memory{};
     memory.cb=sizeof(memory);
     const bool ram=K32GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),sizeof(memory));
+#else
+    struct { long WorkingSetSize{},PeakWorkingSetSize{}; } memory;
+    struct rusage usage{};
+    long pages=0,total=0;
+    const bool ram=std::ifstream("/proc/self/statm")>>total>>pages&&getrusage(RUSAGE_SELF,&usage)==0;
+    memory.WorkingSetSize=pages*sysconf(_SC_PAGESIZE);
+    memory.PeakWorkingSetSize=usage.ru_maxrss*1024;
+#endif
     out<<"BENCH "<<width<<'x'<<height<<" preset "<<preset<<" "<<scenario
        <<std::fixed<<std::setprecision(2)<<" mean "<<mean<<" ms, "
        <<1000/mean<<" FPS-equivalent, 1% low "<<1000/worstMean<<", p95 "<<frames[samples*95/100]

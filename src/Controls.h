@@ -6,7 +6,7 @@
 
 namespace median {
 
-// Devices: 0 keyboard, 1 keyboard + mouse, 2..5 XInput, 6..9 legacy joystick.
+// Devices: 0 keyboard, 1 keyboard + mouse, 2..5 mapped gamepad, 6..9 unmapped joystick.
 // Actions: throttle, brake, left, right, handbrake, camera, horn, lights, flash.
 struct Controls {
     int device{};

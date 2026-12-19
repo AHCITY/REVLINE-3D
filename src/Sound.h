@@ -54,6 +54,12 @@ public:
     void update(const SoundState& state);
     void shutdown();
 
+    struct Stats {
+        unsigned blocks{},writeErrors{};
+        int deviceHz{},periodFrames{};
+    };
+    Stats stats() const;
+
 private:
     struct Output;
     std::unique_ptr<Output> output_;

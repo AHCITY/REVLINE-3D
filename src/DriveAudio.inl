@@ -3,10 +3,22 @@
 // The same continuous clock drives all four corners of the current blend.
 constexpr int cycleSamples=8192;
 const std::int16_t* engineBank(){
-    auto module=GetModuleHandleW(nullptr);
-    auto entry=FindResourceW(module,MAKEINTRESOURCEW(18),RT_RCDATA);
-    if(!entry||SizeofResource(module,entry)!=64*cycleSamples*2)return nullptr;
-    return static_cast<const std::int16_t*>(LockResource(LoadResource(module,entry)));
+    // Loaded once during Mixer construction, before opening the audio device.
+    // Missing or malformed data falls back to the original synthetic voices.
+    static const auto bank=[]{
+        std::vector<std::int16_t> data;
+        const char* root=SDL_GetBasePath();
+        if(!root) return data;
+        std::ifstream input(std::filesystem::u8path(root)/"assets"/"Motors.pcm",
+                            std::ios::binary|std::ios::ate);
+        constexpr auto bytes=64*cycleSamples*2;
+        if(!input||input.tellg()!=bytes) return data;
+        data.resize(64*cycleSamples);
+        input.seekg(0);
+        if(!input.read(reinterpret_cast<char*>(data.data()),bytes)) data.clear();
+        return data;
+    }();
+    return bank.empty()?nullptr:bank.data();
 }
 float lerpAudio(float a,float b,float f){return a+(b-a)*f;}
 struct Motor {

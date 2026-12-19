@@ -1,14 +1,10 @@
 #include "Sound.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <mmsystem.h>
-
+#include <SDL3/SDL.h>
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <vector>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,7 +28,6 @@ namespace {
 constexpr int kSampleRate = 48000;
 constexpr float kSecond = 1.0f / kSampleRate;
 constexpr int kBlockFrames = 576;
-constexpr int kBlockCount = 5;
 constexpr int kTableSize = 2048;
 constexpr int kBeatFrames = 30000;
 constexpr int kBarFrames = kBeatFrames * 4;
@@ -468,85 +463,55 @@ double eventRms(const SoundState& first, const SoundState& triggered) {
 } // namespace
 
 struct Sound::Output {
-    struct Chunk {
-        Block samples{};
-        WAVEHDR header{};
-        bool prepared{};
-    };
+    SDL_AudioStream* stream{};
     Mixer mixer;
-    HWAVEOUT device{};
-    HANDLE finishedBlock{}, stopping{}, thread{};
-    SRWLOCK controlsLock = SRWLOCK_INIT;
-    SoundState latest;
-    std::array<Chunk, kBlockCount> chunks{};
-    std::size_t next{};
+    Block block{};
+    std::atomic<unsigned> submitted{},errors{};
 
-    static DWORD WINAPI play(void* context);
-};
-
-DWORD WINAPI Sound::Output::play(void* context) {
-    auto& output = *static_cast<Output*>(context);
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    const HANDLE events[] = {output.stopping, output.finishedBlock};
-    for (;;) {
-        AcquireSRWLockShared(&output.controlsLock);
-        const SoundState state = output.latest;
-        ReleaseSRWLockShared(&output.controlsLock);
-        output.mixer.controls(state);
-
-        for (int submitted = 0; submitted < kBlockCount; ++submitted) {
-            auto& chunk = output.chunks[output.next];
-            // WinMM clears WHDR_INQUEUE when playback releases this buffer.
-            const auto* flags = static_cast<volatile const DWORD*>(&chunk.header.dwFlags);
-            if (*flags & WHDR_INQUEUE) break;
-            output.mixer.render(chunk.samples);
-            if (waveOutWrite(output.device, &chunk.header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
-                return 1;
-            output.next = (output.next + 1) % output.chunks.size();
-        }
-        if (WaitForMultipleObjects(2, events, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return 0;
+    // The game thread and audio callback each own a slot. Publish the most
+    // recent complete state through a third slot without blocking either thread.
+    static constexpr unsigned dirty=4;
+    std::array<SoundState,3> states{};
+    unsigned writer=0,reader=1;
+    std::atomic<unsigned> pending{2};
+    void publish(const SoundState& state) {
+        states[writer]=state;
+        writer=pending.exchange(writer|dirty,std::memory_order_acq_rel)&~dirty;
     }
-}
+
+    static void SDLCALL play(void* context,SDL_AudioStream* stream,int additional,int) {
+        if(additional<=0) return;
+        auto& out=*static_cast<Output*>(context);
+        if(out.pending.load(std::memory_order_acquire)&dirty)
+            out.reader=out.pending.exchange(out.reader,std::memory_order_acq_rel)&~dirty;
+        out.mixer.controls(out.states[out.reader]);
+        // SDL asks for byte counts in the source format and converts to the
+        // active device. Never enqueue more than one block past its request.
+        while(additional>0) {
+            out.mixer.render(out.block);
+            if(!SDL_PutAudioStreamData(stream,out.block.data(),int(sizeof(Block)))) {
+                out.errors.fetch_add(1,std::memory_order_relaxed);
+                return;
+            }
+            out.submitted.fetch_add(1,std::memory_order_relaxed);
+            additional-=int(sizeof(Block));
+        }
+    }
+};
 
 Sound::Sound() = default;
 Sound::~Sound() { shutdown(); }
 
 bool Sound::init() {
-    if (output_) return true;
-    output_ = std::make_unique<Output>();
-    output_->finishedBlock = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    output_->stopping = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    output_->latest.mute = true;
-    if (!output_->finishedBlock || !output_->stopping) {
-        shutdown();
-        return false;
-    }
-    WAVEFORMATEX format{};
-    format.wFormatTag = WAVE_FORMAT_PCM;
-    format.nChannels = 2;
-    format.nSamplesPerSec = kSampleRate;
-    format.wBitsPerSample = 16;
-    format.nBlockAlign = format.nChannels * (format.wBitsPerSample / 8);
-    format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
-    if (waveOutOpen(&output_->device, WAVE_MAPPER, &format,
-                    reinterpret_cast<DWORD_PTR>(output_->finishedBlock), 0, CALLBACK_EVENT)
-            != MMSYSERR_NOERROR) {
-        shutdown();
-        return false;
-    }
-
-    for (auto& chunk : output_->chunks) {
-        chunk.header.lpData = reinterpret_cast<char*>(chunk.samples.data());
-        chunk.header.dwBufferLength = static_cast<DWORD>(chunk.samples.size() * sizeof(std::int16_t));
-        if (waveOutPrepareHeader(output_->device, &chunk.header, sizeof(WAVEHDR))
-                != MMSYSERR_NOERROR) {
-            shutdown();
-            return false;
-        }
-        chunk.prepared = true;
-    }
-    output_->thread = CreateThread(nullptr, 0, Output::play, output_.get(), 0, nullptr);
-    if (!output_->thread) {
+    if(output_) return true;
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,"512",SDL_HINT_DEFAULT);
+    if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
+    output_=std::make_unique<Output>();
+    output_->states[output_->reader].mute=true;
+    const SDL_AudioSpec spec{SDL_AUDIO_S16,2,kSampleRate};
+    output_->stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                              &spec,Output::play,output_.get());
+    if(!output_->stream||!SDL_ResumeAudioStreamDevice(output_->stream)) {
         shutdown();
         return false;
     }
@@ -554,31 +519,27 @@ bool Sound::init() {
 }
 
 void Sound::update(const SoundState& state) {
-    if (!output_) return;
-    Output& output = *output_;
-    if (!TryAcquireSRWLockExclusive(&output.controlsLock)) return;
-    output.latest = state;
-    ReleaseSRWLockExclusive(&output.controlsLock);
+    if(output_) output_->publish(state);
+}
+
+Sound::Stats Sound::stats() const {
+    Stats result{};
+    if(!output_) return result;
+    result.blocks=output_->submitted.load(std::memory_order_relaxed);
+    result.writeErrors=output_->errors.load(std::memory_order_relaxed);
+    SDL_AudioSpec spec{};
+    if(SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(output_->stream),&spec,&result.periodFrames))
+        result.deviceHz=spec.freq;
+    return result;
 }
 
 void Sound::shutdown() {
-    if (!output_) return;
-    if (output_->thread) {
-        SetEvent(output_->stopping);
-        WaitForSingleObject(output_->thread, INFINITE);
-        CloseHandle(output_->thread);
-    }
-    if (output_->device) {
-        waveOutReset(output_->device);
-        for (auto& chunk : output_->chunks) {
-            if (chunk.prepared)
-                waveOutUnprepareHeader(output_->device, &chunk.header, sizeof(WAVEHDR));
-        }
-        waveOutClose(output_->device);
-    }
-    if (output_->finishedBlock) CloseHandle(output_->finishedBlock);
-    if (output_->stopping) CloseHandle(output_->stopping);
+    if(!output_) return;
+    // Destroying the owning stream closes its logical device and waits out
+    // in-flight callbacks before any mixer data can be released.
+    if(output_->stream) SDL_DestroyAudioStream(output_->stream);
     output_.reset();
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
 bool verifySound(std::ostream& report) {
@@ -649,7 +610,7 @@ bool verifySound(std::ostream& report) {
     report << (cues ? "PASS" : "FAIL") << " gearshift, close-pass and contact cues"
            << " (shift=" << shift << ", pass=" << chime << ", contact=" << impact << ")\n";
     const bool bank=engineBank()!=nullptr;
-    report<<(bank?"PASS ":"FAIL ")<<"embedded four-car recording bank\n";
+    report<<(bank?"PASS ":"FAIL ")<<"four-car recording bank\n";
     bool variants=bank;
     for(int v=0;v<4;++v){
         SoundState test=baseline;

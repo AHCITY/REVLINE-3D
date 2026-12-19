@@ -9,9 +9,9 @@
 #include "Vehicles.h"
 #include "World.h"
 
-#include <GL/gl.h>
-#include <shellapi.h>
-#include <mmsystem.h>
+#include "Paths.h"
+#include <SDL3/SDL_main.h>
+#include <SDL3/SDL_opengl.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -48,7 +48,7 @@ public:
     explicit Game(std::filesystem::path path) :
         crewPath_(path.parent_path()/(path.filename()==L"modded-profile.txt"?L"modded-crew.txt":L"crew.txt")),
         profile_(std::move(path)) {}
-    bool open(HINSTANCE instance,bool hidden);
+    bool open(bool hidden);
     void loop();
     bool preview(const std::filesystem::path& path,bool thumbnail);
     bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly);
@@ -136,7 +136,7 @@ private:
     Screen confirmFrom_{Screen::Display};
     int confirmFromFocus_{};
     DisplayConfig proposedDisplay_;
-    WINDOWPLACEMENT previousPlacement_{};
+    WindowPlacement previousPlacement_{};
     Clock::time_point displayDeadline_{};
     std::string displayNotice_;
     bool exclusiveAvailable_{};
@@ -159,10 +159,10 @@ private:
     std::size_t timingCount_{},timingNext_{};
 };
 
-bool Game::open(HINSTANCE instance,bool hidden) {
+bool Game::open(bool hidden) {
     profile_.load();
     auto& config=profile_.settings.display;
-    if(!desktop_.open(instance,hidden,1280,720)) return false;
+    if(!desktop_.open(hidden,1280,720)) return false;
     if(!ui_.init()) { ui_.release(); return false; }
     for(size_t i=0;i<content.garage.size();++i) {
         if(content.garage[i].id==profile_.settings.model) {
@@ -223,12 +223,11 @@ void Game::previewDisplay(DisplayConfig config) {
        (config.width==prior.width&&config.height==prior.height))) return;
     previousPlacement_={};
     if(!desktop_.hidden&&prior.mode==DisplayMode::Windowed) {
-        previousPlacement_.length=sizeof(previousPlacement_);
-        if(!GetWindowPlacement(desktop_.window,&previousPlacement_)) previousPlacement_.length=0;
+        previousPlacement_=desktop_.placement();
     }
     if(!desktop_.applyDisplay(config)) {
         desktop_.applyDisplay(prior);
-        if(previousPlacement_.length) SetWindowPlacement(desktop_.window,&previousPlacement_);
+        desktop_.restorePlacement(previousPlacement_);
         displayNotice_="That mode could not be applied.";
         return;
     }
@@ -253,7 +252,7 @@ void Game::confirmDisplay(bool keep) {
             desktop_.applyDisplay(prior);
             persist();
         }
-        if(previousPlacement_.length) SetWindowPlacement(desktop_.window,&previousPlacement_);
+        desktop_.restorePlacement(previousPlacement_);
         if(!desktop_.hidden) vsync_=desktop_.swapInterval(1);
         proposedDisplay_=prior;
     }
@@ -380,7 +379,7 @@ MenuView Game::menu() const {
         view.notice=displayNotice_;
         view.rows={choice("Mode",displayTitle(c.mode),exclusiveAvailable_?
                "Choose Windowed, Borderless Fullscreen, or Exclusive Fullscreen.":
-               "This Windows session offers Windowed and Borderless Fullscreen."),
+               "This display offers Windowed and Borderless Fullscreen."),
             borderless?Row{"Resolution",resolutionTitle(desktop_.desktopResolution()),"Borderless uses the desktop size.",false}:
                 choice("Resolution",resolutionTitle({c.width,c.height}),"Choose a supported resolution for the current monitor."),
             row("Apply changes","Try these display settings with a 10-second confirmation."),
@@ -723,9 +722,9 @@ void Game::frame(const RoadView& view,bool benchmark) {
         // as possible. Avoid stealing focus from keyboard or controller input.
         if(!netEdit_&&!testing_&&!capture_&&!editingName_&&desktop_.active&&!desktop_.hidden&&desktop_.keys.mouseMoved&&!desktop_.keys.click&&
            !desktop_.keys.padPressed&&!desktop_.keys.hit(VK_UP)&&!desktop_.keys.hit(VK_DOWN)) {
-            POINT cursor;
-            if(GetCursorPos(&cursor)&&ScreenToClient(desktop_.window,&cursor)) {
-                int hover=ui_.hit(m,cursor.x,cursor.y);
+            int x,y;
+            if(desktop_.cursor(x,y)) {
+                int hover=ui_.hit(m,x,y);
                 if(hover>=0) m.focus=focus_=hover;
             }
         }
@@ -866,7 +865,6 @@ void Game::recordFrame(double elapsed) {
     }
 }
 void Game::loop() {
-    timeBeginPeriod(1);
     auto last=Clock::now();
     auto nextFrame=last;
     bool previouslyActive=false;
@@ -887,7 +885,7 @@ void Game::loop() {
             }
             else if(screen_==Screen::Driving) back();
             audio();
-            MsgWaitForMultipleObjectsEx(0,nullptr,30,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            SDL_WaitEventTimeout(nullptr,30);
             if(!desktop_.visible) continue;
         } else {
             if(previouslyActive) recordFrame(real);
@@ -908,14 +906,13 @@ void Game::loop() {
         if(nextFrame<begin) nextFrame=begin+minimumInterval;
         const auto wait=std::chrono::duration<double,std::milli>(nextFrame-Clock::now()).count();
         if(wait>0) {
-            const DWORD ms=static_cast<DWORD>(std::ceil(wait));
+            const int ms=static_cast<int>(std::ceil(wait));
             if(interactive&&!content.frameLimit) {
-                if(MsgWaitForMultipleObjectsEx(0,nullptr,ms,QS_INPUT,MWMO_INPUTAVAILABLE)==WAIT_OBJECT_0)
+                if(SDL_WaitEventTimeout(nullptr,ms))
                     nextFrame=Clock::now();
-            } else Sleep(ms);
+            } else SDL_Delay(ms);
         }
     }
-    timeEndPeriod(1);
     shutdown();
 }
 
@@ -1026,7 +1023,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
             const auto t=Clock::now();
             for(int j=0;j<25;++j) {
                 const int index=(n*5+j)%10;
-                PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,175+45*index+(index>=5?18:0)));
+                desktop_.injectMouse(160,175+45*index+(index>=5?18:0));
             }
             desktop_.poll();
             update(desktop_.keys,1./120);
@@ -1038,8 +1035,8 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         std::sort(times.begin(),times.end());
         check(accurate,"4000 queued mouse moves select the latest row in all 160 frames");
         report<<"Menu queue through GPU completion median "<<times[80]<<" ms, p95 "<<times[152]<<" ms, excluding presentation.\n";
-        PostMessageW(desktop_.window,WM_LBUTTONDOWN,0,MAKELPARAM(160,175+45*7+18));
-        PostMessageW(desktop_.window,WM_MOUSEMOVE,0,MAKELPARAM(160,195));
+        desktop_.injectMouse(160,175+45*7+18,true);
+        desktop_.injectMouse(160,195);
         desktop_.poll();
         update(desktop_.keys,1./60);
         check(screen_==Screen::Controls,"movement after button down cannot redirect the click");
@@ -1246,22 +1243,17 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
 } // namespace
 } // namespace median
 
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,wchar_t*,int) {
-    int count=0;
-    wchar_t** args=CommandLineToArgvW(GetCommandLineW(),&count);
-    const bool profileOnly=args&&count>=2&&std::wstring(args[1])==L"--profile";
-    const bool verify=profileOnly||(args&&count>=2&&std::wstring(args[1])==L"--verify");
-    const std::filesystem::path output=verify&&count>=3 ? args[2] : L".qa";
-    const bool check=args&&count>=2&&std::wstring(args[1])==L"--check-mod";
-    const bool preview=args&&count>=2&&std::wstring(args[1])==L"--preview-mods";
-    const bool order=args&&count>=2&&std::wstring(args[1])==L"--mod-list";
-    const std::wstring action=args&&count>=2?args[1]:L"";
-    const bool inspect=action==L"--inspect";
-    const bool validate=action==L"--validate-set", showcase=action==L"--preview-set";
-    const bool managed=action==L"--managed"||validate||showcase;
-    const auto path=count>=3?std::filesystem::path(args[2]):std::filesystem::path{};
-    const auto diagnostics=count>=4?std::filesystem::path(args[3]):std::filesystem::path{};
-    if(args) LocalFree(args);
+int main(int count,char** args) {
+    struct Quit { ~Quit() { SDL_Quit(); } } cleanup;
+    const std::string action=count>=2?args[1]:"";
+    const bool profileOnly=action=="--profile",verify=profileOnly||action=="--verify";
+    const bool check=action=="--check-mod",preview=action=="--preview-mods",order=action=="--mod-list";
+    const bool inspect=action=="--inspect";
+    const bool validate=action=="--validate-set",showcase=action=="--preview-set";
+    const bool managed=action=="--managed"||validate||showcase;
+    const auto path=count>=3?std::filesystem::u8path(args[2]):std::filesystem::path{};
+    const auto diagnostics=count>=4?std::filesystem::u8path(args[3]):std::filesystem::path{};
+    const auto output=path.empty()?std::filesystem::path(".qa"):path;
     if(verify) {
         std::error_code error;
         std::filesystem::create_directories(output,error);
@@ -1276,33 +1268,32 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,wchar_t*,int) {
         reset.settings.volume=0;
         if(!reset.save()) return 2;
         median::Game game(testPath);
-        if(!game.open(instance,true)) {
-            report<<"FAIL Windows desktop / OpenGL initialization\n";
+        if(!game.open(true)) {
+            report<<"FAIL SDL desktop / OpenGL initialization "<<SDL_GetError()<<"\n";
             return 2;
         }
         const bool integrated=game.verify(output,report,profileOnly);
         report<<(simulation&&sound&&local&&integrated?"ALL CHECKS PASSED\n":"VERIFICATION FAILED\n");
         return simulation&&sound&&local&&integrated?0:3;
     }
-    wchar_t module[32768]{};
-    if(!GetModuleFileNameW(nullptr,module,32768)) return 1;
-    const auto root=std::filesystem::path(module).parent_path()/L"mods";
+    auto base=SDL_GetBasePath();
+    if(!base) return 1;
+    const auto root=std::filesystem::u8path(base)/"mods";
     std::ostringstream log;
-    auto profile=median::localProfile();
     bool valid=true;
     // There is deliberately no implicit load order on a normal game launch.
     if(check||inspect) valid=!path.empty()&&median::checkPackage(path,log,inspect);
     else if(managed) {
         std::error_code err;
         if(!path.is_absolute()||!std::filesystem::is_regular_file(path,err)) return 2;
-        valid=median::mountContent(path.parent_path(),path.filename().string(),log);
+        valid=median::mountContent(path.parent_path(),path.filename().u8string(),log);
         if(!valid&&!validate) return 3;
     }
     else if(preview||order) {
         std::string list="loadorder.txt";
         if(order) {
-            auto name=path.wstring();
-            if(name.empty()||name.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789._-")!=name.npos) return 2;
+            auto name=path.u8string();
+            if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")!=name.npos) return 2;
             list.assign(name.begin(),name.end());
         }
         valid=median::mountContent(root,list,log);
@@ -1319,9 +1310,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,wchar_t*,int) {
         if(error) return 2;
         std::ofstream(outputPath/L"mods.log")<<log.str();
         median::Game demo(outputPath/L"preview-profile.txt");
-        if(!demo.open(instance,true)) return 2;
+        if(!demo.open(true)) return 2;
         return demo.preview(outputPath,showcase)&&valid?0:3;
     }
+    auto profile=median::localProfile();
     if(!log.str().empty()) {
         std::error_code error;
         std::filesystem::create_directories(profile.parent_path(),error);
@@ -1349,9 +1341,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,wchar_t*,int) {
         profile=modded;
     }
     median::Game game(profile);
-    if(!game.open(instance,false)) {
-        MessageBoxW(nullptr,L"Revline could not initialize its OpenGL window. Check the installed display driver.",
-                    L"Revline",MB_OK|MB_ICONERROR);
+    if(!game.open(false)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Revline",
+            "Cannot initialize Revline. Check the display driver and the assets folder.",nullptr);
         return 1;
     }
     game.loop();

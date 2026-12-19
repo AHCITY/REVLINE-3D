@@ -1,10 +1,9 @@
 #pragma once
 
 #include "GameTypes.h"
-#include <windows.h>
-#include <xinput.h>
+#include "KeyCodes.h"
+#include <SDL3/SDL.h>
 #include <array>
-#include <atomic>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -36,10 +35,18 @@ struct Resolution {
     int width{},height{};
 };
 
+struct WindowPlacement {
+    int x{},y{},w{},h{};
+    bool maximized{};
+};
+
 class Desktop {
 public:
+    Desktop()=default;
+    Desktop(const Desktop&)=delete;
+    Desktop& operator=(const Desktop&)=delete;
     ~Desktop();
-    bool open(HINSTANCE instance,bool hidden,int width,int height);
+    bool open(bool hidden,int width,int height);
     void display(bool fullscreen,int width,int height);
     bool applyDisplay(const DisplayConfig& config);
     bool exclusiveSupported() const;
@@ -50,36 +57,30 @@ public:
     bool capture(const std::filesystem::path& path) const;
     bool swapInterval(int interval) const;
 
-    HWND window{};
-    HDC dc{};
+    WindowPlacement placement() const;
+    void restorePlacement(const WindowPlacement&);
+    bool cursor(int& x,int& y) const;
+    void injectMouse(int x,int y,bool click=false);
+
+    SDL_Window* window{};
     int width{},height{};
     bool alive{true},active{},visible{},hidden{};
     Buttons keys;
 
 private:
-    static LRESULT CALLBACK receive(HWND window,UINT message,WPARAM wp,LPARAM lp);
-    LRESULT event(UINT msg,WPARAM wp,LPARAM lp);
-    HGLRC gl_{};
-    HMODULE input_{};
-    using GetPad=DWORD(WINAPI*)(DWORD,XINPUT_STATE*);
-    GetPad getPad_{};
-    // Empty driver slots can block for milliseconds. Probe them off the frame thread.
-    std::atomic<unsigned> presentPads_{0};
-    HANDLE stopProbe_{},probe_{};
-    ULONGLONG nextProbe_{};
-    static DWORD WINAPI probeThread(void* context);
-    void probeMissing();
+    struct Device {
+        SDL_JoystickID id{};
+        SDL_Gamepad* pad{};
+        SDL_Joystick* joystick{};
+    };
+    SDL_GLContext gl_{};
+    bool video_{},gamepads_{};
+    std::array<Device,8> devices_{};
+    std::array<int,SDL_SCANCODE_COUNT> keyMap_{};
+    void openPad(SDL_JoystickID id);
+    void closePad(unsigned slot);
     void pollPads();
-    void releaseMouse();
-    using SwapInterval=BOOL(WINAPI*)(int);
-    SwapInterval swap_{};
-    std::wstring exclusiveDevice_;
-    DEVMODEW desktopMode_{},gameMode_{};
-    bool exclusiveApplied_{};
-    void resumeExclusive();
-    void restoreDesktop();
+    void handle(const SDL_Event&);
 };
-
-std::filesystem::path localProfile();
 
 } // namespace median

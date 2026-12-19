@@ -1,68 +1,144 @@
 #include "Desktop.h"
 
-#include <windowsx.h>
-#include <mmsystem.h>
-#include <GL/gl.h>
+#include <SDL3/SDL_opengl.h>
 #include <algorithm>
-#include <cstring>
-#include <fstream>
+#include <cmath>
 #include <tuple>
-#include <vector>
 
 namespace median {
+namespace {
+bool usingDriver(const char* name) {
+    const auto* current=SDL_GetCurrentVideoDriver();
+    return current&&SDL_strcmp(current,name)==0;
+}
+
+float density(SDL_Window* window) {
+    const float scale=SDL_GetWindowPixelDensity(window);
+    return scale>0 ? scale : 1.f;
+}
+
+// Retain the old binding IDs and key labels. Keypad controls always follow
+// their physical key, including on systems with Num Lock turned off.
+int keyId(const SDL_KeyboardEvent& k) {
+    const int s=k.scancode;
+    if(s>=SDL_SCANCODE_KP_1&&s<=SDL_SCANCODE_KP_9) return VK_NUMPAD1+s-SDL_SCANCODE_KP_1;
+    if(s>=SDL_SCANCODE_F1&&s<=SDL_SCANCODE_F12) return VK_F1+s-SDL_SCANCODE_F1;
+    if(k.key>=SDLK_A&&k.key<=SDLK_Z) return 'A'+int(k.key-SDLK_A);
+    if(s>=SDL_SCANCODE_A&&s<=SDL_SCANCODE_Z) return 'A'+s-SDL_SCANCODE_A;
+    if(s>=SDL_SCANCODE_1&&s<=SDL_SCANCODE_9) return '1'+s-SDL_SCANCODE_1;
+    switch(s) {
+    case SDL_SCANCODE_0:return '0';
+    case SDL_SCANCODE_KP_0:return VK_NUMPAD0;
+    case SDL_SCANCODE_KP_PERIOD:case SDL_SCANCODE_KP_COMMA:return VK_DECIMAL;
+    case SDL_SCANCODE_KP_DIVIDE:return VK_DIVIDE;
+    case SDL_SCANCODE_KP_MULTIPLY:return VK_MULTIPLY;
+    case SDL_SCANCODE_KP_MINUS:return VK_SUBTRACT;
+    case SDL_SCANCODE_KP_PLUS:return VK_ADD;
+    case SDL_SCANCODE_KP_ENTER:case SDL_SCANCODE_RETURN:return VK_RETURN;
+    case SDL_SCANCODE_SPACE:return VK_SPACE;
+    case SDL_SCANCODE_ESCAPE:return VK_ESCAPE;
+    case SDL_SCANCODE_LSHIFT:case SDL_SCANCODE_RSHIFT:return VK_SHIFT;
+    case SDL_SCANCODE_LCTRL:case SDL_SCANCODE_RCTRL:return VK_CONTROL;
+    case SDL_SCANCODE_TAB:return VK_TAB;
+    case SDL_SCANCODE_BACKSPACE:return VK_BACK;
+    case SDL_SCANCODE_LEFT:return VK_LEFT;
+    case SDL_SCANCODE_RIGHT:return VK_RIGHT;
+    case SDL_SCANCODE_UP:return VK_UP;
+    case SDL_SCANCODE_DOWN:return VK_DOWN;
+    case SDL_SCANCODE_DELETE:return VK_DELETE;
+    case SDL_SCANCODE_INSERT:return VK_INSERT;
+    case SDL_SCANCODE_HOME:return VK_HOME;
+    case SDL_SCANCODE_END:return VK_END;
+    case SDL_SCANCODE_PAGEDOWN:return VK_NEXT;
+    case SDL_SCANCODE_PAGEUP:return VK_PRIOR;
+    case SDL_SCANCODE_SEMICOLON:return VK_OEM_1;
+    case SDL_SCANCODE_EQUALS:return VK_OEM_PLUS;
+    case SDL_SCANCODE_COMMA:return VK_OEM_COMMA;
+    case SDL_SCANCODE_MINUS:return VK_OEM_MINUS;
+    case SDL_SCANCODE_PERIOD:return VK_OEM_PERIOD;
+    case SDL_SCANCODE_SLASH:return VK_OEM_2;
+    case SDL_SCANCODE_GRAVE:return VK_OEM_3;
+    case SDL_SCANCODE_LEFTBRACKET:return VK_OEM_4;
+    case SDL_SCANCODE_BACKSLASH:case SDL_SCANCODE_NONUSBACKSLASH:return VK_OEM_5;
+    case SDL_SCANCODE_RIGHTBRACKET:return VK_OEM_6;
+    case SDL_SCANCODE_APOSTROPHE:return VK_OEM_7;
+    default:return 0;
+    }
+}
+} // namespace
 
 Desktop::~Desktop() {
-    if(probe_) {
-        SetEvent(stopProbe_);
-        WaitForSingleObject(probe_,INFINITE);
-        CloseHandle(probe_);
-    }
-    if(stopProbe_) CloseHandle(stopProbe_);
-    restoreDesktop();
-    if (gl_) {wglMakeCurrent(nullptr,nullptr); wglDeleteContext(gl_);}
-    if (dc&&window) ReleaseDC(window,dc);
-    if (window&&IsWindow(window)) DestroyWindow(window);
-    if (input_) FreeLibrary(input_);
+    for(unsigned slot=0;slot<devices_.size();++slot) closePad(slot);
+    if(gl_) SDL_GL_DestroyContext(gl_);
+    if(window) SDL_DestroyWindow(window);
+    if(gamepads_) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    if(video_) SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
-namespace {
-MONITORINFOEXW monitorInfo(HWND window) {
-    MONITORINFOEXW info{};
-    info.cbSize=sizeof(info);
-    GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&info);
-    return info;
-}
+bool Desktop::open(bool hiddenWindow,int w,int h) {
+    hidden=hiddenWindow;
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL,"1");
+    video_=SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if(!video_) return false;
 
-std::vector<DEVMODEW> monitorModes(const wchar_t* device) {
-    std::vector<DEVMODEW> modes;
-    for(DWORD i=0;;++i) {
-        DEVMODEW mode{};
-        mode.dmSize=sizeof(mode);
-        if(!EnumDisplaySettingsExW(device,i,&mode,0)) break;
-        if(mode.dmBitsPerPel>=32 && mode.dmPelsWidth>=640 && mode.dmPelsHeight>=360
-            && !(mode.dmDisplayFlags&DM_INTERLACED)) modes.push_back(mode);
+    // Fixed-function renderer, display lists, client-state arrays and GL_BACK
+    // capture all need a desktop compatibility context.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE,8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE,8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE,8);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,0);
+    window=SDL_CreateWindow("Revline",w,h,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN|
+        (hidden?SDL_WINDOW_BORDERLESS:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    if(!window) return false;
+    gl_=SDL_GL_CreateContext(window);
+    if(!gl_) return false;
+    if(!hidden) {
+        SDL_SetWindowMinimumSize(window,640,360);
+        if(!SDL_ShowWindow(window)) return false;
+        SDL_StartTextInput(window);
+        visible=true;
+        active=(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS)!=0;
     }
-    return modes;
-}
+    if(!SDL_GetWindowSizeInPixels(window,&width,&height)) return false;
+    // Hidden regression runs can explicitly enable virtual devices. They
+    // otherwise leave physical input alone.
+    if(!hidden||SDL_WasInit(SDL_INIT_GAMEPAD)) {
+        gamepads_=SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        if(gamepads_) {
+            int count=0;
+            auto ids=SDL_GetJoysticks(&count);
+            for(int i=0;i<count;++i) openPad(ids[i]);
+            SDL_free(ids);
+        }
+    }
+    return true;
 }
 
 Resolution Desktop::desktopResolution() const {
-    if(!exclusiveDevice_.empty())
-        return {static_cast<int>(desktopMode_.dmPelsWidth),static_cast<int>(desktopMode_.dmPelsHeight)};
-    const auto screen=monitorInfo(window).rcMonitor;
-    return {static_cast<int>(screen.right-screen.left),static_cast<int>(screen.bottom-screen.top)};
+    if(const auto* mode=SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window)))
+        return {mode->w,mode->h};
+    return {width,height};
 }
 
 std::vector<Resolution> Desktop::resolutions(DisplayMode mode) const {
-    const auto monitor=monitorInfo(window);
     const Resolution native=desktopResolution();
     if(mode==DisplayMode::Borderless) return {native};
     std::vector<Resolution> sizes;
-    for(const auto& setting : monitorModes(monitor.szDevice)) {
-        const int w=static_cast<int>(setting.dmPelsWidth),h=static_cast<int>(setting.dmPelsHeight);
+    int count=0;
+    auto modes=SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(window),&count);
+    for(int i=0;i<count;++i) {
+        const int w=modes[i]->w,h=modes[i]->h;
+        if(w<640||h<360) continue;
         if(mode==DisplayMode::Windowed&&(w>native.width||h>native.height)) continue;
         sizes.push_back({w,h});
     }
+    SDL_free(modes);
     if(mode==DisplayMode::Windowed) {
         for(Resolution s : {Resolution{960,540},{1280,720},{1600,900},native})
             if(s.width<=native.width&&s.height<=native.height) sizes.push_back(s);
@@ -77,278 +153,290 @@ std::vector<Resolution> Desktop::resolutions(DisplayMode mode) const {
 }
 
 bool Desktop::exclusiveSupported() const {
-    if(hidden||GetSystemMetrics(SM_REMOTESESSION)) return false;
-    // An isolated QA desktop must not switch the physical user's monitor.
-    wchar_t name[128]{};
-    if(!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),UOI_NAME,name,sizeof name,nullptr))
-        return false;
-    if(lstrcmpiW(name,L"Default")!=0) return false;
-    const auto monitor=monitorInfo(window);
-    DEVMODEW native{};
-    native.dmSize=sizeof(native);
-    if(!EnumDisplaySettingsExW(monitor.szDevice,ENUM_CURRENT_SETTINGS,&native,0)) return false;
-    native.dmFields=DM_BITSPERPEL|DM_PELSWIDTH|DM_PELSHEIGHT|DM_DISPLAYFREQUENCY;
-    return ChangeDisplaySettingsExW(monitor.szDevice,&native,nullptr,CDS_TEST,nullptr)==DISP_CHANGE_SUCCESSFUL;
+    // Compositor-managed Wayland modes are emulated, not real mode changes.
+    return !hidden&&(usingDriver("windows")||usingDriver("x11"))&&
+        !resolutions(DisplayMode::Exclusive).empty();
 }
 
-void Desktop::restoreDesktop() {
-    if(exclusiveApplied_) {
-        if(ChangeDisplaySettingsExW(exclusiveDevice_.c_str(),&desktopMode_,nullptr,0,nullptr)!=DISP_CHANGE_SUCCESSFUL)
-            ChangeDisplaySettingsExW(exclusiveDevice_.c_str(),nullptr,nullptr,0,nullptr);
-        exclusiveApplied_=false;
+WindowPlacement Desktop::placement() const {
+    WindowPlacement old;
+    SDL_GetWindowSize(window,&old.w,&old.h);
+    if(!usingDriver("wayland")) SDL_GetWindowPosition(window,&old.x,&old.y);
+    old.maximized=(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED)!=0;
+    return old;
+}
+
+void Desktop::restorePlacement(const WindowPlacement& old) {
+    if(old.w<=0||old.h<=0||hidden) return;
+    if(old.maximized) SDL_MaximizeWindow(window);
+    else {
+        SDL_RestoreWindow(window);
+        SDL_SetWindowSize(window,old.w,old.h);
+        if(!usingDriver("wayland")) SDL_SetWindowPosition(window,old.x,old.y);
     }
-}
-
-void Desktop::resumeExclusive() {
-    if(exclusiveApplied_||exclusiveDevice_.empty()) return;
-    exclusiveApplied_=ChangeDisplaySettingsExW(exclusiveDevice_.c_str(),&gameMode_,nullptr,
-                                               CDS_FULLSCREEN,nullptr)==DISP_CHANGE_SUCCESSFUL;
-    if(exclusiveApplied_) display(true,0,0);
+    SDL_SyncWindow(window);
+    SDL_GetWindowSizeInPixels(window,&width,&height);
 }
 
 bool Desktop::applyDisplay(const DisplayConfig& config) {
-    if(hidden) {
-        display(false,config.width,config.height);
-        return true;
-    }
-    restoreDesktop();
-    exclusiveDevice_.clear();
-    if(config.mode!=DisplayMode::Exclusive) {
-        display(config.mode==DisplayMode::Borderless,config.width,config.height);
-        return true;
-    }
-    if(!exclusiveSupported()) return false;
-    const auto monitor=monitorInfo(window);
-    desktopMode_={};
-    desktopMode_.dmSize=sizeof(desktopMode_);
-    if(!EnumDisplaySettingsExW(monitor.szDevice,ENUM_CURRENT_SETTINGS,&desktopMode_,0)) return false;
-    int closest=100000;
-    for(const auto& mode : monitorModes(monitor.szDevice)) {
-        if(static_cast<int>(mode.dmPelsWidth)!=config.width||static_cast<int>(mode.dmPelsHeight)!=config.height) continue;
-        const int delta=std::abs(static_cast<int>(mode.dmDisplayFrequency)-static_cast<int>(desktopMode_.dmDisplayFrequency));
-        if(delta<closest) { gameMode_=mode; closest=delta; }
-    }
-    gameMode_.dmFields=DM_BITSPERPEL|DM_PELSWIDTH|DM_PELSHEIGHT|DM_DISPLAYFREQUENCY;
-    if(closest==100000||ChangeDisplaySettingsExW(monitor.szDevice,&gameMode_,nullptr,CDS_TEST,nullptr)!=DISP_CHANGE_SUCCESSFUL)
-        return false;
-    exclusiveDevice_=monitor.szDevice;
-    resumeExclusive();
-    if(!exclusiveApplied_) exclusiveDevice_.clear();
-    return exclusiveApplied_;
-}
-
-bool Desktop::open(HINSTANCE instance,bool hiddenWindow,int w,int h) {
-    using SetDpiContext=BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
-    SetDpiContext setDpi{};
-    const auto address=GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext");
-    static_assert(sizeof(setDpi)==sizeof(address));
-    std::memcpy(&setDpi,&address,sizeof setDpi);
-    if(!setDpi||!setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
-    hidden=hiddenWindow;
-    WNDCLASSEXW wc{};
-    wc.cbSize=sizeof(wc);
-    wc.style=CS_OWNDC|CS_HREDRAW|CS_VREDRAW;
-    wc.lpfnWndProc=receive;
-    wc.hInstance=instance;
-    wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));
-    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    wc.lpszClassName=L"RevlineGame";
-    if(!RegisterClassExW(&wc)) return false;
-    window=CreateWindowExW(0,wc.lpszClassName,L"Revline",WS_OVERLAPPEDWINDOW,
-                           CW_USEDEFAULT,CW_USEDEFAULT,w,h,nullptr,nullptr,instance,this);
-    if(!window) return false;
-    dc=GetDC(window);
-    PIXELFORMATDESCRIPTOR pfd{};
-    pfd.nSize=sizeof(pfd);
-    pfd.nVersion=1;
-    pfd.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;
-    pfd.iPixelType=PFD_TYPE_RGBA;
-    pfd.cColorBits=32; pfd.cDepthBits=24; pfd.cStencilBits=0;
-    pfd.iLayerType=PFD_MAIN_PLANE;
-    const int format=ChoosePixelFormat(dc,&pfd);
-    if (!format||!SetPixelFormat(dc,format,&pfd)) return false;
-    gl_=wglCreateContext(dc);
-    if(!gl_||!wglMakeCurrent(dc,gl_)) return false;
-    const auto swapProc=wglGetProcAddress("wglSwapIntervalEXT");
-    if(reinterpret_cast<std::uintptr_t>(swapProc)>3&&
-        reinterpret_cast<std::intptr_t>(swapProc)!=-1) {
-        static_assert(sizeof(swap_)==sizeof(swapProc));
-        std::memcpy(&swap_,&swapProc,sizeof swap_);
-    }
-    if (!hidden) {
-        input_=LoadLibraryExW(L"xinput1_4.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if(!input_) input_=LoadLibraryExW(L"xinput9_1_0.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if(input_) {
-            const FARPROC proc=GetProcAddress(input_,"XInputGetState");
-            static_assert(sizeof(getPad_)==sizeof(proc));
-            std::memcpy(&getPad_,&proc,sizeof getPad_);
+    const auto display=SDL_GetDisplayForWindow(window);
+    const bool fullscreen=!hidden&&config.mode!=DisplayMode::Windowed;
+    if(fullscreen) {
+        SDL_DisplayMode mode{};
+        const bool exclusive=config.mode==DisplayMode::Exclusive;
+        if(exclusive) {
+            const auto* desktop=SDL_GetDesktopDisplayMode(display);
+            if(!exclusiveSupported()||!desktop||
+               !SDL_GetClosestFullscreenDisplayMode(display,config.width,config.height,desktop->refresh_rate,false,&mode)
+               ||mode.w!=config.width||mode.h!=config.height) return false;
         }
-        stopProbe_=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        if(stopProbe_) probe_=CreateThread(nullptr,0,probeThread,this,0,nullptr);
+        if(!SDL_SetWindowFullscreenMode(window,exclusive?&mode:nullptr)||
+           !SDL_SetWindowFullscreen(window,true)||!SDL_SyncWindow(window)||
+           !(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)) return false;
+    } else {
+        int w=config.width,h=config.height;
+        if(w<=0||h<=0) return false;
+        if(!hidden) {
+            if((SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)&&
+               (!SDL_SetWindowFullscreen(window,false)||!SDL_SyncWindow(window))) return false;
+            if(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED) {
+                if(!SDL_RestoreWindow(window)||!SDL_SyncWindow(window)) return false;
+            }
+            const float ratio=density(window);
+            w=int(std::lround(w/ratio));
+            h=int(std::lround(h/ratio));
+            SDL_Rect bounds{};
+            if(SDL_GetDisplayUsableBounds(display,&bounds)) {
+                int t=0,l=0,b=0,r=0;
+                SDL_GetWindowBordersSize(window,&t,&l,&b,&r);
+                const double scale=std::clamp(std::min((bounds.w-l-r)/double(w),(bounds.h-t-b)/double(h)),.1,1.);
+                w=std::max(640,int(w*scale));
+                h=std::max(360,int(h*scale));
+                if(!usingDriver("wayland"))
+                    SDL_SetWindowPosition(window,bounds.x+(bounds.w-w+l-r)/2,bounds.y+(bounds.h-h+t-b)/2);
+            }
+        }
+        if(!SDL_SetWindowSize(window,w,h)||(!hidden&&!SDL_SyncWindow(window))) return false;
     }
-    display(false,w,h);
-    if(!hidden) {
-        ShowWindow(window,SW_SHOW);
-        SetForegroundWindow(window);
-        visible=true;
-    }
-    return true;
+    return SDL_GetWindowSizeInPixels(window,&width,&height)&&width>0&&height>0;
 }
 
 void Desktop::display(bool fullscreen,int w,int h) {
-    const DWORD style=(fullscreen||hidden) ? WS_POPUP : WS_OVERLAPPEDWINDOW;
-    SetWindowLongPtrW(window,GWL_STYLE,style|(IsWindowVisible(window)?WS_VISIBLE:0));
-    if(hidden) {
-        RECT outer{0,0,w,h};
-        AdjustWindowRect(&outer,style,FALSE);
-        SetWindowPos(window,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top,
-                     SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
-    } else {
-        MONITORINFO monitor{};
-        monitor.cbSize=sizeof(monitor);
-        GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTOPRIMARY),&monitor);
-        if(fullscreen) {
-            const auto r=monitor.rcMonitor;
-            SetWindowPos(window,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
-        } else {
-            RECT outer{0,0,w,h};
-            AdjustWindowRect(&outer,style,FALSE);
-            const auto r=monitor.rcWork;
-            const int workW=r.right-r.left,workH=r.bottom-r.top;
-            const int frameW=outer.right-outer.left-w,frameH=outer.bottom-outer.top-h;
-            const double scale=std::max(.1,std::min({1.0,(workW-frameW)/static_cast<double>(w),
-                (workH-frameH)/static_cast<double>(h)}));
-            const int winW=static_cast<int>(w*scale)+frameW;
-            const int winH=static_cast<int>(h*scale)+frameH;
-            if (IsZoomed(window)) ShowWindow(window,SW_RESTORE);
-            SetWindowPos(window,HWND_TOP,r.left+(workW-winW)/2,r.top+(workH-winH)/2,winW,winH,SWP_FRAMECHANGED);
-        }
-    }
-    RECT client{};
-    GetClientRect(window,&client);
-    width=client.right; height=client.bottom;
+    applyDisplay({fullscreen?DisplayMode::Borderless:DisplayMode::Windowed,w,h});
 }
 
-bool Desktop::swapInterval(int interval) const { return swap_&&swap_(interval); }
-void Desktop::present() const { SwapBuffers(dc); }
+bool Desktop::swapInterval(int interval) const { return SDL_GL_SetSwapInterval(interval); }
+void Desktop::present() const { SDL_GL_SwapWindow(window); }
+
+bool Desktop::capture(const std::filesystem::path& path) const {
+    if(width<=0||height<=0) return false;
+    auto* surface=SDL_CreateSurface(width,height,SDL_PIXELFORMAT_BGR24);
+    if(!surface) return false;
+    glReadBuffer(GL_BACK);
+    glPixelStorei(GL_PACK_ALIGNMENT,4);
+    glReadPixels(0,0,width,height,GL_BGR,GL_UNSIGNED_BYTE,surface->pixels);
+    const bool ok=glGetError()==GL_NO_ERROR&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)
+                  &&SDL_SaveBMP(surface,path.u8string().c_str());
+    SDL_DestroySurface(surface);
+    return ok;
+}
+
+bool Desktop::cursor(int& x,int& y) const {
+    if(!active||hidden) return false;
+    SDL_PumpEvents();
+    if(SDL_GetMouseFocus()!=window) return false;
+    float mx=0,my=0;
+    SDL_GetMouseState(&mx,&my);
+    const float scale=density(window);
+    x=int(mx*scale); y=int(my*scale);
+    return true;
+}
+
+void Desktop::injectMouse(int x,int y,bool click) {
+    SDL_Event event{};
+    const float scale=density(window);
+    if(click) {
+        event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+        event.button.windowID=SDL_GetWindowID(window);
+        event.button.button=SDL_BUTTON_LEFT;
+        event.button.down=true;
+        event.button.x=x/scale;event.button.y=y/scale;
+    } else {
+        event.type=SDL_EVENT_MOUSE_MOTION;
+        event.motion.windowID=SDL_GetWindowID(window);
+        event.motion.x=x/scale;event.motion.y=y/scale;
+    }
+    SDL_PushEvent(&event);
+}
+
+void Desktop::handle(const SDL_Event& event) {
+    switch(event.type) {
+    case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:alive=false;break;
+    case SDL_EVENT_WINDOW_HIDDEN:case SDL_EVENT_WINDOW_MINIMIZED:visible=false;break;
+    case SDL_EVENT_WINDOW_SHOWN:case SDL_EVENT_WINDOW_RESTORED:visible=!hidden;break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        SDL_GetWindowSizeInPixels(window,&width,&height);
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:active=true;break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        active=false;
+        keyMap_.fill(0);
+        keys={};
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        if(active&&event.text.text) {
+            for(auto p=event.text.text;*p&&keys.typed.size()<64;++p)
+                if(*p>=32&&*p<=126) keys.typed.push_back(*p);
+        }
+        break;
+    case SDL_EVENT_KEY_DOWN:case SDL_EVENT_KEY_UP: {
+        const auto& k=event.key;
+        if(!active||k.repeat||unsigned(k.scancode)>=keyMap_.size()) break;
+        auto& previous=keyMap_[k.scancode];
+        if(event.type==SDL_EVENT_KEY_DOWN) {
+            const int code=keyId(k);
+            if(code&&!previous) {
+                if(!keys.held[code]) keys.pressed[code]=true;
+                keys.held[code]=true;
+                previous=code;
+            }
+        } else if(previous) {
+            // Keymap changes and simultaneous left/right modifiers must not
+            // leave bindings stuck or release their still-held counterpart.
+            const int code=previous;
+            previous=0;
+            keys.held[code]=std::find(keyMap_.begin(),keyMap_.end(),code)!=keyMap_.end();
+        }
+        break;
+    }
+    case SDL_EVENT_MOUSE_MOTION: {
+        const auto& m=event.motion;
+        const float scale=density(window);
+        const int x=int(m.x*scale),y=int(m.y*scale);
+        if(x!=keys.mouseX||y!=keys.mouseY) keys.mouseMoved=true;
+        keys.mouseX=x; keys.mouseY=y;
+        break;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:case SDL_EVENT_MOUSE_BUTTON_UP: {
+        const auto& b=event.button;
+        constexpr int buttons[]{0,VK_LBUTTON,VK_MBUTTON,VK_RBUTTON,VK_XBUTTON1,VK_XBUTTON2};
+        if(!b.button||b.button>=std::size(buttons)) break;
+        const int index=buttons[b.button];
+        const bool down=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
+        if(down&&!keys.held[index]) keys.pressed[index]=true;
+        keys.held[index]=down;
+        const float scale=density(window);
+        keys.mouseX=int(b.x*scale); keys.mouseY=int(b.y*scale);
+        if(down&&index==VK_LBUTTON&&!keys.click) {
+            keys.clickX=keys.mouseX;keys.clickY=keys.mouseY;keys.click=true;
+        }
+        break;
+    }
+    case SDL_EVENT_JOYSTICK_ADDED:
+        if(gamepads_) openPad(event.jdevice.which);
+        break;
+    case SDL_EVENT_JOYSTICK_REMOVED:
+        for(unsigned i=0;i<devices_.size();++i) if(devices_[i].id==event.jdevice.which) closePad(i);
+        break;
+    default:break;
+    }
+}
 
 void Desktop::poll() {
     keys.pressed.fill(false);
     keys.typed.clear();
-    keys.padPressed=0;
     keys.click=false;
     keys.mouseMoved=false;
-    MSG message;
-    while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)) {
-        if(message.message==WM_QUIT) alive=false;
-        if(message.message==WM_KEYDOWN||message.message==WM_SYSKEYDOWN)
-            TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-    if(!exclusiveDevice_.empty()) {
-        if(active&&visible&&alive) resumeExclusive();
-        else restoreDesktop();
-    }
+    SDL_Event event;
+    while(SDL_PollEvent(&event)) handle(event);
     const float dx=keys.mouseX*2.f/std::max(1,width)-1;
     keys.mouseSteer=std::copysign(std::clamp((std::abs(dx)-.04f)/.67f,0.f,1.f),dx);
-    if(!hidden) pollPads();
+    if(gamepads_) pollPads();
 }
 
 namespace {
-bool legacyInput(unsigned index,JOYINFOEX& data) {
-    data.dwSize=sizeof(data);
-    data.dwFlags=JOY_RETURNX|JOY_RETURNY|JOY_RETURNBUTTONS|JOY_RETURNPOV;
-    data.dwPOV=JOY_POVCENTERED;
-    return joyGetPosEx(index,&data)==JOYERR_NOERROR;
-}
-
-float axis(int signal,int deadZone,int limit) {
-    const auto amount=std::clamp(float(std::abs(signal)-deadZone)/(limit-deadZone),0.f,1.f);
+float axis(int signal,int deadZone) {
+    const auto amount=std::clamp(float(std::abs(signal)-deadZone)/(32767-deadZone),0.f,1.f);
     return signal<0?-amount:amount;
 }
+
 void stickPair(PadState& p,int first,float x,float y) {
     p.value[first]=std::max(0.f,-x);
     p.value[first+1]=std::max(0.f,x);
-    p.value[first+2]=std::max(0.f,y);
-    p.value[first+3]=std::max(0.f,-y);
+    p.value[first+2]=std::max(0.f,-y);
+    p.value[first+3]=std::max(0.f,y);
 }
 constexpr unsigned padCodes[]={0,XINPUT_GAMEPAD_A,XINPUT_GAMEPAD_B,XINPUT_GAMEPAD_X,
     XINPUT_GAMEPAD_Y,XINPUT_GAMEPAD_LEFT_SHOULDER,XINPUT_GAMEPAD_RIGHT_SHOULDER,
     XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_START,XINPUT_GAMEPAD_LEFT_THUMB,XINPUT_GAMEPAD_RIGHT_THUMB};
 constexpr unsigned arrows[]={XINPUT_GAMEPAD_DPAD_UP,XINPUT_GAMEPAD_DPAD_DOWN,
                              XINPUT_GAMEPAD_DPAD_LEFT,XINPUT_GAMEPAD_DPAD_RIGHT};
-void readPad(PadState& p,const XINPUT_GAMEPAD& source) {
-    for(int i=1;i<=10;++i) p.value[i]=bool(source.wButtons&padCodes[i]);
-    for(int i=0;i<4;++i) p.value[i+33]=bool(source.wButtons&arrows[i]);
-    stickPair(p,37,axis(source.sThumbLX,3800,32767),axis(source.sThumbLY,3800,32767));
-    stickPair(p,43,axis(source.sThumbRX,5200,32767),axis(source.sThumbRY,5200,32767));
-    p.value[41]=axis(source.bLeftTrigger,18,255);
-    p.value[42]=axis(source.bRightTrigger,18,255);
+void readPad(PadState& p,SDL_Gamepad* pad) {
+    constexpr SDL_GamepadButton buttons[]{
+        SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_BACK,
+        SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+        SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT
+    };
+    for(int i=0;i<14;++i) p.value[i<10?i+1:i+23]=SDL_GetGamepadButton(pad,buttons[i]);
+    auto get=[&](SDL_GamepadAxis a,int deadZone){return axis(SDL_GetGamepadAxis(pad,a),deadZone);};
+    stickPair(p,37,get(SDL_GAMEPAD_AXIS_LEFTX,3800),get(SDL_GAMEPAD_AXIS_LEFTY,3800));
+    stickPair(p,43,get(SDL_GAMEPAD_AXIS_RIGHTX,5200),get(SDL_GAMEPAD_AXIS_RIGHTY,5200));
+    p.value[41]=get(SDL_GAMEPAD_AXIS_LEFT_TRIGGER,2313);
+    p.value[42]=get(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,2313);
 }
-void readLegacy(PadState& p,const JOYINFOEX& j) {
-    for(int i=0;i<32;++i) p.value[i+1]=bool(j.dwButtons&(1u<<i));
-    if(j.dwPOV!=JOY_POVCENTERED&&j.dwPOV<36000) {
-        const int dir=((j.dwPOV+2250)/4500)%8;
-        p.value[33]=dir<=1||dir==7;
-        p.value[34]=dir>=3&&dir<=5;
-        p.value[35]=dir>=5;
-        p.value[36]=dir>=1&&dir<=3;
+
+void readJoystick(PadState& p,SDL_Joystick* joystick) {
+    const int count=std::min(32,SDL_GetNumJoystickButtons(joystick));
+    for(int i=0;i<count;++i) p.value[i+1]=SDL_GetJoystickButton(joystick,i);
+    if(SDL_GetNumJoystickHats(joystick)>0) {
+        const auto hat=SDL_GetJoystickHat(joystick,0);
+        constexpr int dirs[]{SDL_HAT_UP,SDL_HAT_DOWN,SDL_HAT_LEFT,SDL_HAT_RIGHT};
+        for(int i=0;i<4;++i) p.value[33+i]=bool(hat&dirs[i]);
     }
-    stickPair(p,37,axis(int(j.dwXpos)-32768,4600,32767),axis(32768-int(j.dwYpos),4600,32767));
+    const int axes=SDL_GetNumJoystickAxes(joystick);
+    stickPair(p,37,axes?axis(SDL_GetJoystickAxis(joystick,0),4600):0,
+              axes>1?axis(SDL_GetJoystickAxis(joystick,1),4600):0);
 }
 } // namespace
 
-DWORD WINAPI Desktop::probeThread(void* context) {
-    auto& desktop=*static_cast<Desktop*>(context);
-    do {
-        desktop.probeMissing();
-    } while(WaitForSingleObject(desktop.stopProbe_,950)==WAIT_TIMEOUT);
-    return 0;
-}
-void Desktop::probeMissing() {
-    const unsigned missing=(~presentPads_.load())&255u;
-    const auto legacyCount=joyGetNumDevs();
-    for(unsigned i=0;i<4;++i) {
-        XINPUT_STATE state{};
-        if((missing&(1u<<i))&&getPad_&&getPad_(i,&state)==ERROR_SUCCESS)
-            presentPads_.fetch_or(1u<<i);
-        JOYINFOEX joy{};
-        if((missing&(16u<<i))&&i<legacyCount&&legacyInput(i,joy))
-            presentPads_.fetch_or(16u<<i);
+void Desktop::openPad(SDL_JoystickID id) {
+    for(const auto& d:devices_) if(d.id==id) return;
+    const bool mapped=SDL_IsGamepad(id);
+    const int first=mapped?0:4;
+    for(int i=first;i<first+4;++i) {
+        auto& device=devices_[i];
+        if(device.id) continue;
+        if(mapped) device.pad=SDL_OpenGamepad(id);
+        else device.joystick=SDL_OpenJoystick(id);
+        if(device.pad||device.joystick) device.id=id;
+        break;
     }
 }
 
+void Desktop::closePad(unsigned slot) {
+    auto& device=devices_[slot];
+    if(device.pad) SDL_CloseGamepad(device.pad);
+    if(device.joystick) SDL_CloseJoystick(device.joystick);
+    device={};keys.pads[slot]={};
+}
+
 void Desktop::pollPads() {
-    if(!probe_&&GetTickCount64()>=nextProbe_) {
-        probeMissing();
-        nextProbe_=GetTickCount64()+1200;
-    }
-    const unsigned mask=presentPads_.load();
     keys.padHeld=keys.padPressed=0;
     keys.controller=false;
     keys.stick=keys.throttle=keys.brake=0;
-    for(unsigned i=0;i<keys.pads.size();++i) {
+    for(unsigned i=0;i<devices_.size();++i) {
+        const auto& d=devices_[i];
+        if(!d.id) continue;
+        const bool connected=d.pad?SDL_GamepadConnected(d.pad):SDL_JoystickConnected(d.joystick);
+        if(!connected) {closePad(i);continue;}
         auto& previous=keys.pads[i];
-        if(!(mask&(1u<<i))) {
-            if(previous.connected) previous={};
-            continue;
-        }
         PadState current;
-        if(i<4) {
-            XINPUT_STATE state{};
-            current.connected=getPad_&&getPad_(i,&state)==ERROR_SUCCESS;
-            if(current.connected&&active) readPad(current,state.Gamepad);
-        } else {
-            JOYINFOEX state{};
-            current.connected=legacyInput(i-4,state);
-            if(current.connected&&active) readLegacy(current,state);
+        current.connected=true;
+        if(active) {
+            if(d.pad) readPad(current,d.pad);
+            else readJoystick(current,d.joystick);
         }
-        if(!current.connected) {
-            presentPads_.fetch_and(~(1u<<i));
-            previous={};
-            continue;
-        }
-        // Keep axis noise near the activation point from repeating menu moves or toggles.
         for(int k=1;k<47;++k) {
             current.latched[k]=current.value[k]>(previous.latched[k]?.35f:.55f);
             current.pressed[k]=previous.connected&&current.latched[k]&&!previous.latched[k];
@@ -356,17 +444,15 @@ void Desktop::pollPads() {
         previous=current;
         if(!keys.controller) {
             keys.stick=current.value[38]-current.value[37];
-            keys.throttle=current.value[i<4?42:2];
-            keys.brake=current.value[i<4?41:3];
+            keys.throttle=current.value[d.pad?42:2];
+            keys.brake=current.value[d.pad?41:3];
         }
         keys.controller=true;
-        // Windows often exposes Xbox pads twice. Aggregate one API for menus only.
-        if(i>=4&&(mask&15u)) continue;
         auto menuButton=[&](int code,unsigned flag) {
             if(current.value[code]>.55f) keys.padHeld|=flag;
             if(current.pressed[code]) keys.padPressed|=flag;
         };
-        if(i<4) for(int k=1;k<=10;++k) menuButton(k,padCodes[k]);
+        if(d.pad) for(int k=1;k<=10;++k) menuButton(k,padCodes[k]);
         else {
             menuButton(2,XINPUT_GAMEPAD_A);
             menuButton(3,XINPUT_GAMEPAD_B);
@@ -374,148 +460,8 @@ void Desktop::pollPads() {
         }
         for(int k=0;k<4;++k) {
             menuButton(33+k,arrows[k]);
-            menuButton(37+(k+2)%4,arrows[k]); // left stick as a menu fallback for pads without a hat
+            menuButton(37+(k+2)%4,arrows[k]);
         }
     }
 }
-
-void Desktop::releaseMouse() {
-    for(int key:{VK_LBUTTON,VK_RBUTTON,VK_MBUTTON,VK_XBUTTON1,VK_XBUTTON2}) keys.held[key]=false;
-    if(GetCapture()==window) ReleaseCapture();
-}
-
-LRESULT CALLBACK Desktop::receive(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
-    if(msg==WM_NCCREATE) {
-        const auto* create=reinterpret_cast<const CREATESTRUCTW*>(lp);
-        auto* self=static_cast<Desktop*>(create->lpCreateParams);
-        self->window=hwnd;
-        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
-    }
-    auto* self=reinterpret_cast<Desktop*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
-    return self?self->event(msg,wp,lp):DefWindowProcW(hwnd,msg,wp,lp);
-}
-
-LRESULT Desktop::event(UINT msg,WPARAM wp,LPARAM lp) {
-    switch(msg) {
-    case WM_CLOSE:
-        alive=false;
-        return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
-    case WM_SIZE:
-        width=LOWORD(lp); height=HIWORD(lp); visible=wp!=SIZE_MINIMIZED&&!hidden;
-        return 0;
-    case WM_ERASEBKGND: return 1;
-    case WM_DPICHANGED:
-        if(!hidden&&(GetWindowLongPtrW(window,GWL_STYLE)&WS_OVERLAPPEDWINDOW)) {
-            const RECT& r=*reinterpret_cast<RECT*>(lp);
-            SetWindowPos(window,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
-        }
-        return 0;
-    case WM_GETMINMAXINFO: {
-        auto* minimum=reinterpret_cast<MINMAXINFO*>(lp);
-        minimum->ptMinTrackSize.x=660; minimum->ptMinTrackSize.y=412;
-        return 0;
-    }
-    case WM_ACTIVATEAPP:
-        active=wp!=0;
-        if(!active) {releaseMouse();keys={};}
-        return 0;
-    case WM_KILLFOCUS: releaseMouse(); keys={}; break;
-    case WM_CAPTURECHANGED:
-    case WM_CANCELMODE: releaseMouse(); break;
-    case WM_CHAR:
-        if(wp>=32&&wp<=126&&keys.typed.size()<64) keys.typed.push_back(static_cast<char>(wp));
-        return 0;
-    case WM_KEYDOWN:
-    case WM_KEYUP:
-    case WM_SYSKEYUP: {
-        // Distinguish keypad navigation from the dedicated arrows even with Num Lock off.
-        const int scan=(lp>>16)&255;
-        if(!(lp&(1<<24))&&scan>=0x47&&scan<=0x53) {
-            constexpr int numeric[]{VK_NUMPAD7,VK_NUMPAD8,VK_NUMPAD9,VK_SUBTRACT,
-                VK_NUMPAD4,VK_NUMPAD5,VK_NUMPAD6,VK_ADD,VK_NUMPAD1,VK_NUMPAD2,VK_NUMPAD3,
-                VK_NUMPAD0,VK_DECIMAL};
-            wp=numeric[scan-0x47];
-        }
-        if(wp<keys.held.size()) {
-            const bool down=msg==WM_KEYDOWN;
-            if(down&&!keys.held[wp]) keys.pressed[wp]=true;
-            keys.held[wp]=down;
-        }
-        if(msg==WM_SYSKEYUP) break;
-        return 0;
-    }
-    case WM_MOUSEMOVE: {
-        const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
-        if(x!=keys.mouseX||y!=keys.mouseY) keys.mouseMoved=true;
-        keys.mouseX=x; keys.mouseY=y;
-        return 0;
-    }
-    case WM_LBUTTONDOWN: case WM_LBUTTONUP:
-    case WM_RBUTTONDOWN: case WM_RBUTTONUP:
-    case WM_MBUTTONDOWN: case WM_MBUTTONUP:
-    case WM_XBUTTONDOWN: case WM_XBUTTONUP: {
-        const bool xbutton=msg==WM_XBUTTONDOWN||msg==WM_XBUTTONUP;
-        const int index=xbutton?(GET_XBUTTON_WPARAM(wp)==XBUTTON1?VK_XBUTTON1:VK_XBUTTON2):
-            msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP?VK_LBUTTON:
-            msg==WM_RBUTTONDOWN||msg==WM_RBUTTONUP?VK_RBUTTON:VK_MBUTTON;
-        const bool down=msg==WM_LBUTTONDOWN||msg==WM_RBUTTONDOWN||msg==WM_MBUTTONDOWN||msg==WM_XBUTTONDOWN;
-        if(down&&!keys.held[index]) keys.pressed[index]=true;
-        keys.held[index]=down;
-        if(down&&!hidden) SetCapture(window);
-        if(!down&&!keys.held[VK_LBUTTON]&&!keys.held[VK_RBUTTON]&&!keys.held[VK_MBUTTON]&&
-           !keys.held[VK_XBUTTON1]&&!keys.held[VK_XBUTTON2]&&GetCapture()==window) ReleaseCapture();
-        keys.mouseX=GET_X_LPARAM(lp);
-        keys.mouseY=GET_Y_LPARAM(lp);
-        // Later motion in this poll must never redirect a click to another row.
-        if(msg==WM_LBUTTONDOWN&&!keys.click) {
-            keys.clickX=keys.mouseX; keys.clickY=keys.mouseY;
-            keys.click=true;
-        }
-        return xbutton?TRUE:0;
-    }
-    default: break;
-    }
-    return DefWindowProcW(window,msg,wp,lp);
-}
-
-bool Desktop::capture(const std::filesystem::path& path) const {
-    if(!width||!height) return false;
-    const std::size_t stride=(static_cast<std::size_t>(width)*3+3)&~std::size_t(3);
-    std::vector<unsigned char> pixels(stride*height);
-    glPixelStorei(GL_PACK_ALIGNMENT,4);
-    constexpr GLenum bgr=0x80E0;
-    glReadBuffer(GL_BACK);
-    glReadPixels(0,0,width,height,bgr,GL_UNSIGNED_BYTE,pixels.data());
-    if(glGetError()!=GL_NO_ERROR) return false;
-    BITMAPFILEHEADER head{};
-    head.bfType=0x4d42;
-    head.bfOffBits=sizeof(head)+sizeof(BITMAPINFOHEADER);
-    head.bfSize=head.bfOffBits+static_cast<DWORD>(pixels.size());
-    BITMAPINFOHEADER info{};
-    info.biSize=sizeof(info); info.biWidth=width; info.biHeight=height;
-    info.biPlanes=1; info.biBitCount=24; info.biSizeImage=static_cast<DWORD>(pixels.size());
-    std::ofstream file(path,std::ios::binary);
-    file.write(reinterpret_cast<const char*>(&head),sizeof(head));
-    file.write(reinterpret_cast<const char*>(&info),sizeof(info));
-    file.write(reinterpret_cast<const char*>(pixels.data()),static_cast<std::streamsize>(pixels.size()));
-    return static_cast<bool>(file);
-}
-
-std::filesystem::path localProfile() {
-    const DWORD needed=GetEnvironmentVariableW(L"LOCALAPPDATA",nullptr,0);
-    if(needed>1) {
-        std::wstring path(needed,L'\0');
-        const DWORD size=GetEnvironmentVariableW(L"LOCALAPPDATA",path.data(),needed);
-        if(size&&size<needed) {
-            path.resize(size);
-            return std::filesystem::path(path)/L"Revline"/L"profile.txt";
-        }
-    }
-    return std::filesystem::path(L"profile.txt");
-}
-
 } // namespace median
-
