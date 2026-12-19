@@ -1,4 +1,6 @@
 #include "Paths.h"
+#include "Content.h"
+#include <sstream>
 #include <cassert>
 #include <fstream>
 #include <cstdlib>
@@ -11,6 +13,26 @@ namespace fs=std::filesystem;
 int main() {
     auto temp=fs::temp_directory_path()/("revline-import-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if(!fs::create_directory(temp)) return 1;
+    auto car=temp/"sprint.gt";
+    fs::create_directories(car);
+    std::ofstream(temp/"order.txt")<<"sprint.gt\n";
+    const auto fingerprint=[&](const char* eol){
+        for(auto file:{"mod.ini","sprint.obj"}) {
+            std::ifstream in(fs::path("mods")/"sprint.gt"/file);
+            assert(in);
+            std::ofstream out(car/file,std::ios::binary);
+            std::string line;
+            while(std::getline(in,line)){
+                if(!line.empty()&&line.back()=='\r')line.pop_back();
+                out<<line<<eol;
+            }
+        }
+        std::ostringstream status;
+        assert(median::mountContent(temp,"order.txt",status));
+        return median::content.fingerprint;
+    };
+    const auto lf=fingerprint("\n");
+    assert(fingerprint("\r\n")==lf);
     std::ofstream(temp/"pending")<<"new";
     std::ofstream(temp/"save")<<"old";
     assert(median::replaceFile(temp/"pending",temp/"save"));

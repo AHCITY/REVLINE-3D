@@ -260,6 +260,7 @@ struct Loader {
             auto stream=openFile(folder,name,limit);
             std::string row;
             while(std::getline(stream,row)){
+                if(!row.empty()&&row.back()=='\r')row.pop_back();
                 // Catalogue text, cover and gallery are never simulated.
                 if(name=="mod.ini") {
                     const auto key=trim(row.substr(0,row.find('=')));
