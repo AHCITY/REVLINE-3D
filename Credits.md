@@ -1,12 +1,12 @@
 # Credits
 
-Revline's fictional districts, road signs, original vehicle pack, interface, audio synthesis, and icon were created for this game. The build uses native Win32, OpenGL, GDI text rasterization, WinMM, and XInput. [Microsoft OpenGL documentation](https://learn.microsoft.com/en-us/windows/win32/opengl/opengl)
+Revline's fictional districts, road signs, original vehicle pack, interface, audio synthesis, and icon were created for this game. Both platforms use SDL3 and compatibility OpenGL. Barlow Regular and Bold are distributed with their OFL license in assets. The renderer rasterizes them using stb_truetype. The Manager uses Dear ImGui, miniz, and stb_image. Multiplayer uses libdatachannel, libjuice, usrsctp, Mbed TLS, plog and nlohmann/json. See the licenses directory in the distribution for terms and source links.
 
 ## Design research
 
 - No Hesi's Series 6.7 prioritized quick starts and short-lived score feedback. Its Traffic 2.0 notes detail variable traffic speed and predictable lane changes. Revline applies those ideas to rolling starts, signaled merges, and short scoring chains with visible expiry. [Series 6.7 developer notes](https://nohesi.gg/garage/series-6-7-full-breakdown-xmkqfxg) · [Traffic 2.0 developer notes](https://nohesi.gg/garage/huge-traffic-2-0-update-1-v3vx3gh)
 - Assetto Corsa's tire, drivetrain, and track simulation focus informed the speed-sensitive steering, grip ramps, and automatic shift behavior. Revline's 120 Hz controller models lateral grip, load, and longitudinal acceleration for the highway setting. AssettoServer's traffic-spacing documentation informed forward and rear merge checks. [Assetto Corsa](https://store.steampowered.com/app/244210/Assetto_Corsa/) · [AssettoServer traffic FAQ](https://assettoserver.org/docs/faq/)
-- Godot's native C++ bindings, Jolt, Bullet, and raylib were considered. Native C++ with WGL fits the existing Windows toolchain and the small geometry and dependency budget. Kenney, Poly Haven, and Sketchfab were also reviewed for candidate vehicle and environment assets. [Godot C++](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/about_godot_cpp.html) · [Jolt](https://github.com/jrouwe/JoltPhysics) · [Bullet](https://github.com/bulletphysics/bullet3) · [raylib](https://github.com/raysan5/raylib) · [Kenney Car Kit](https://kenney.nl/assets/car-kit) · [Poly Haven license](https://polyhaven.com/license) · [Sketchfab download guidelines](https://sketchfab.com/developers/download-api/guidelines)
+- Godot's native C++ bindings, Jolt, Bullet, and raylib were considered. Native C++ with OpenGL fits the shared toolchain and the small geometry and dependency budget. Kenney, Poly Haven, and Sketchfab were also reviewed for candidate vehicle and environment assets. [Godot C++](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/about_godot_cpp.html) · [Jolt](https://github.com/jrouwe/JoltPhysics) · [Bullet](https://github.com/bulletphysics/bullet3) · [raylib](https://github.com/raysan5/raylib) · [Kenney Car Kit](https://kenney.nl/assets/car-kit) · [Poly Haven license](https://polyhaven.com/license) · [Sketchfab download guidelines](https://sketchfab.com/developers/download-api/guidelines)
 
 The chase camera uses original C++ code. Reference material included community documentation on separate smoothing, look-ahead and camera inertia. [CSP camera settings](https://github.com/LKOLA/assetto-corsa-csp-package/blob/main/extension/lua/chaser-camera/settings.ini) · [DynaCam](https://www.overtake.gg/downloads/dynacam-csp-chaser-cam.58913/)
 
@@ -24,7 +24,7 @@ The Windows executable was compiled with GCC and MinGW-w64 using w64devkit. GCC 
 
 ## Revline Content Manager
 
-The separate library draws on [OpenIV’s mods folder concept](https://openiv.com/?category_name=docs&paged=2). The searchable catalogue and game-rendered previews take inspiration from [Assetto Corsa Content Manager](https://acstuff.club/app/index.php). The manager uses Windows Forms, GDI+ and .NET Framework ZIP support. The two Revline icon masters live in assets/Badges.cs.
+The separate library draws on [OpenIV’s mods folder concept](https://openiv.com/?category_name=docs&paged=2). The searchable catalogue and game-rendered previews take inspiration from [Assetto Corsa Content Manager](https://acstuff.club/app/index.php). The two Revline icon masters live in assets/Badges.cs.
 
 ## Manager interface icons
 

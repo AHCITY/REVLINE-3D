@@ -1,21 +1,25 @@
-# Build and verify
+# Native build
 
-Use a 64-bit MinGW-w64 GCC toolchain with C++17 support and `windres.exe` for the application icon and version information. Run from the source folder in PowerShell.
+Use an x64 C++17 GCC toolchain, Ninja, CMake 3.22 or newer and a desktop OpenGL driver. The first configure downloads SHA-256 pinned upstream sources and the Windows SDL SDK. Run from the repository root.
 
-```powershell
-.\Build.ps1 -Package
+On Windows use MinGW-w64 with windres. From PowerShell, run `.\Build.ps1 -Package`. Output goes in .qa/native. On Linux install the build-only packages listed in [.github/workflows/native.yml](../.github/workflows/native.yml). The Linux build targets Ubuntu 22.04 and dynamically loads desktop drivers. Both window systems are required at build time.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+cmake --build build --target portable
 ```
 
-Pass `-Compiler C:\path\to\g++.exe` if the compiler is outside PATH. The executable and ZIP are written to `dist`.
+Use a real desktop or xvfb-run -a for the visual tests. The portable target creates a clean ZIP or tar.gz with a SHA-256 sidecar in the build directory. It installs only the Player component. Linux keeps the host graphics, standard C and C++ libraries, CA trust store and desktop services. Windows includes SDL3.dll. Do not distribute the build tree.
 
-```powershell
-$game = Start-Process .\dist\Windows-x64-1.8.0\Revline.exe -ArgumentList '--verify .qa\release' -WindowStyle Hidden -Wait -PassThru
-$game.ExitCode
-.\Test-Mods.ps1
-```
+## Diagnostics
 
-The verification mode uses an isolated test profile, exercises both handling models, both HUDs, menu input bursts and audio, drives the game through its input handlers, captures all four cameras, tests display confirmation, profile migration, cockpit FOV extremes, suspension response, and lighting, and logs GPU-completed frame times at 720p and 1080p under wet-night traffic. The reported FPS and 1% lows are uncapped render equivalents. F2 in the game samples application frame intervals including the buffer swap.
+- Run Revline with `--verify <directory>` for the full regression suite and timed GL scenes, or `--profile <directory>` to reproduce the single-view baseline. CTest runs the shorter `--smoke` suite.
+- Manager accepts `--verify <directory>` and `--snapshot <directory>`. They use an isolated test library.
+- The CTest WebRTC test uses a loopback signaling fixture. For live testing start `rev_crossplay host ABCDEFGH` and then `rev_crossplay guest ABCDEFGH` on another PC with the same unique eight-letter code. For UDP use host-lan and guest-lan with the host IPv4 after the guest code.
+- To test both display paths select SDL_VIDEO_DRIVER=x11 or wayland. Wayland offers compositor fullscreen. Exclusive mode is available on capable X11 and Windows displays.
 
-`Test-Mods.ps1` uses an isolated copy to validate the supplied packages and check that failed loads leave the rendered previews unchanged.
+## Saves
 
-The **Graphics** setting changes roadside detail, texture filtering, traffic LOD, and lighting effects. **Weather effects** controls rain and mist. The panoramic skyline stays in place across presets.
+The Windows data folder is %LOCALAPPDATA%\Revline. Linux uses $XDG_DATA_HOME/revline or ~/.local/share/revline. Profiles, controls and Manager/Packages stay outside the installation. On Linux a dedicated v1 Wine prefix under the data folder is checked under the current username. For a custom prefix set REVLINE_PREFIX to its absolute path. Existing native profiles and libraries take priority. Wine files stay intact. If the Wine username differs, copy the profile, crew and Manager/Packages from that user's AppData/Local/Revline to an empty native folder before launching. Back up user data before switching versions.

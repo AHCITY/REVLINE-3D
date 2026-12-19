@@ -1,4 +1,4 @@
-param([string]$Executable = "$PSScriptRoot\dist\Windows-x64-1.8.0\Revline.exe")
+param([string]$Executable = "$PSScriptRoot\.qa\native\Revline.exe")
 $ErrorActionPreference = 'Stop'
 
 # Isolate both the content directory and the preview profile from player data.
@@ -6,6 +6,9 @@ $work = Join-Path $PSScriptRoot ('.qa\mods-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 $game = Join-Path $work 'Revline.exe'
 Copy-Item -LiteralPath $Executable -Destination $game
+$source = Split-Path $Executable
+Copy-Item -LiteralPath (Join-Path $source 'SDL3.dll') -Destination $work
+Copy-Item -LiteralPath (Join-Path $source 'assets') -Destination $work -Recurse
 $mods = Join-Path $work 'mods'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mods') -Destination $mods -Recurse
 

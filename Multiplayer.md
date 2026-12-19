@@ -1,4 +1,4 @@
-# Revline 1.8 · Multiplayer
+# Revline 2.0 · Multiplayer
 
 Choose **Multiplayer** to set a driver name, car and paint. Each PC controls one driver using the solo bindings. Two to four PCs can share a room. For a single PC, use **Split screen**.
 
@@ -6,7 +6,7 @@ Choose **Multiplayer** to set a driver name, car and paint. Each PC controls one
 
 - **Local network** lists public hosts nearby. A private host shares an eight-character code. Join by IP is available for public hosts if discovery fails. LAN needs a trusted IPv4 network that allows peer traffic on UDP 42352. Guest Wi-Fi can isolate devices.
 - **Online** defaults to a public room. Select Private for an invitation-only drive. Wait for the host's code, then enter it under **Join room**. For an open session, both sides choose Public and the same channel from 1 to 99. Only one host can occupy a channel.
-- Everyone needs the same build and active mod files in the same order. For stock rooms, launch Revline.exe directly. The game exchanges car choices, never mod files.
+- Everyone needs the same build and active mod files in the same order. For stock rooms, launch Revline directly. The game exchanges car choices, never mod files.
 - Guests select **Ready**. The host sets the mode and player collisions. Changing the rules resets readiness. The host starts the countdown once everyone is ready.
 
 ## Scoring and controls
@@ -19,10 +19,8 @@ In **Co-op**, add your scores in Endless or 90-Second Rush, or drive together in
 
 ## Internet connections
 
-Online requires the included online folder, the Microsoft Edge WebView2 Runtime and .NET Framework 4.7.2 or later. WebRTC connects players using free PeerJS Cloud signaling. The bundled PeerJS configuration attempts Google STUN and PeerJS relay endpoints. No subscription, server account or port forwarding is required.
+Online rooms use [PeerJS Cloud](https://peerjs.com/server/cloud) for signaling and Google STUN for address discovery. Native WebRTC data channels carry the game traffic. There is no bundled TURN relay. Direct connections can fail on restrictive networks, especially with carrier NAT or blocked UDP. LAN discovery works without either service.
 
-Room codes are invitations. Only share them with people you trust. The signaling service receives connection metadata and peers may learn each other's network addresses. LAN traffic is unencrypted. The host controls simulation and results.
+Use the same 2.0 build on every PC. Private room codes are invitations. Only share them with people you trust. The signaling provider sees connection metadata and peers may learn one another’s network addresses. LAN traffic is unencrypted. The host controls simulation and results.
 
-Signaling and relay availability are external. Strict firewalls, carrier NAT or outages can prevent connections. Try hosting from another network or use LAN when nearby. There is no guaranteed relay, host migration or mid-drive join.
-
-[PeerJS Cloud](https://peerjs.com/server/cloud) · [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+There is no host migration or mid-drive join. If signaling is unavailable, retry later or use Local network when nearby.

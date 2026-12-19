@@ -1,12 +1,12 @@
 # Revline modding guide · API 1
 
-Mods are local data packages for Revline 1.8.0. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
+Mods are local data packages for Revline 2.0. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 
 ## Try a package
 
-Open **RevlineManager.exe**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the bundled examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
+Open **RevlineManager**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the bundled examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
 
-For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager. Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
+For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager on Windows or $XDG_DATA_HOME/revline/Manager on Linux (normally ~/.local/share/revline/Manager). Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
 
 A ZIP can contain up to 32 complete packages, optionally inside a wrapper folder. Use flat asset filenames inside each package. A standalone INI may reference OBJ files in the same directory. A single OBJ is imported as a custom car body using inferred dimensions. It must already follow the geometry, scale, origin and material rules below. Use an explicit manifest for exact wheel and lamp placement. Installed packages are data only.
 

@@ -90,7 +90,7 @@ class Online final : public Link {
     std::shared_ptr<rtc::WebSocket> socket;
     std::string endpoint,session;
     uint64_t next=2;
-    Clock::time_point redial{},heartbeat{},retry{},offline=Clock::now();
+    Clock::time_point opening{},redial{},heartbeat{},retry{},offline=Clock::now();
     bool registered=false,fatal=false;
 
     void state(std::string s){
@@ -105,6 +105,7 @@ class Online final : public Link {
         if(!fixture)cfg.caCertificatePemFile=trustRoots();
         socket=std::make_shared<rtc::WebSocket>(cfg);
         const auto server=fixture?"ws://127.0.0.1:"+std::to_string(fixture):"wss://0.peerjs.com";
+        opening=Clock::now();
         socket->open(server+"/peerjs?key=peerjs&id="+endpoint+"&token="+session+"&version=1.5.5");
     }
     void create(const std::string& id,const std::string& connection){
@@ -208,7 +209,7 @@ class Online final : public Link {
             if(now<retry)return;
             connect();
         }
-        if(socket->isClosed()){
+        if(socket->isClosed()||(!registered&&now-opening>8s)){
             if(registered)offline=now;
             registered=false;
             socket.reset();
