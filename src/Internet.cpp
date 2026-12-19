@@ -1,202 +1,335 @@
 #include "Link.h"
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include <rtc/rtc.hpp>
+#include <mbedtls/entropy.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
-#include <charconv>
-#include <condition_variable>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
-#include <string_view>
+#include <filesystem>
+#include <map>
 #include <mutex>
 #include <thread>
-#include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#include <wincrypt.h>
+#endif
 
 namespace median {
 namespace {
-struct Handle {
-    HANDLE h=nullptr;
-    Handle()=default;
-    Handle(const Handle&)=delete;
-    void reset() { if (h && h!=INVALID_HANDLE_VALUE) CloseHandle(h); h=nullptr; }
-    ~Handle(){reset();}
-};
-struct Pipe {
-    Handle reader,writer;
-    bool init(bool write) {
-        SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
-        return CreatePipe(&reader.h,&writer.h,&sa,65536) &&
-            SetHandleInformation(write?writer.h:reader.h,HANDLE_FLAG_INHERIT,0);
+using Json=nlohmann::json;
+using Clock=std::chrono::steady_clock;
+using namespace std::chrono_literals;
+using Packet=std::pair<uint64_t,std::string>;
+using Channel=std::shared_ptr<rtc::DataChannel>;
+
+std::string token(){
+    mbedtls_entropy_context pool;
+    mbedtls_entropy_init(&pool);
+    unsigned char bytes[16]{};
+    int error=mbedtls_entropy_func(&pool,bytes,sizeof bytes);
+    mbedtls_entropy_free(&pool);
+    if(error)throw std::runtime_error("No secure entropy");
+    const char* hex="0123456789abcdef";
+    std::string s;
+    for(auto b:bytes){s+=hex[b>>4];s+=hex[b&15];}
+    return s;
+}
+
+// The mbedTLS WebSocket backend needs explicit trust anchors. Use system roots,
+// never a disabled certificate check or a certificate shipped by a mod.
+std::string trustRoots(){
+#ifdef _WIN32
+    std::string pem;
+    auto store=CertOpenSystemStoreW(0,L"ROOT");
+    if(store){
+        PCCERT_CONTEXT c=nullptr;
+        while((c=CertEnumCertificatesInStore(store,c))){
+            DWORD size=0;
+            if(!CryptBinaryToStringA(c->pbCertEncoded,c->cbCertEncoded,CRYPT_STRING_BASE64HEADER,nullptr,&size))continue;
+            std::string part(size,0);
+            if(CryptBinaryToStringA(c->pbCertEncoded,c->cbCertEncoded,CRYPT_STRING_BASE64HEADER,part.data(),&size))
+                pem.append(part.c_str());
+        }
+        CertCloseStore(store,0);
     }
+    if(!pem.empty())return pem;
+#else
+    for(auto path:{"/etc/ssl/certs/ca-certificates.crt","/etc/pki/tls/certs/ca-bundle.crt","/etc/ssl/cert.pem"})
+        if(std::filesystem::is_regular_file(path))return path;
+#endif
+    throw std::runtime_error("Missing certificate store");
+}
+
+struct Peer {
+    uint64_t address{};
+    std::string connection;
+    std::shared_ptr<rtc::PeerConnection> pc;
+    Channel channel;
+    Clock::time_point seen=Clock::now(),stamp=seen;
+    double budget=180;
+    bool announced=false,opened=false;
+    size_t sent=0,received=0;
+    ~Peer(){try{if(pc)pc->close();}catch(...){}}
 };
 
-// Blocking writes stay off the game thread. Reads only drain available bytes.
+// The worker owns the socket, the ICE sessions and their lifecycle. The game only
+// drains short bounded queues. An incoming channel never captures its owner strongly.
 class Online final : public Link {
-    Pipe input,output;
-    Handle process;
-    std::thread writer;
-    std::mutex mutex;
+    const bool host;
+    const std::string room;
+    const uint16_t fixture;
+    mutable std::mutex mutex;
     std::condition_variable wake;
-    std::deque<std::string> pending;
-    bool quitting=false,stopped=false;
-    mutable std::string progress="Starting online service",partial;
-    mutable std::deque<std::pair<uint64_t,std::string>> inbox;
-    ULONGLONG start=GetTickCount64();
-    mutable bool ready=false;
-    static int nibble(char c) {
-        if (c>='0'&&c<='9') return c-'0';
-        if (c>='a'&&c<='f') return 10+c-'a';
-        return -1;
+    std::deque<Packet> inbox,outbox;
+    std::string progress="Contacting online service";
+    bool done=false;
+    std::thread worker;
+    std::map<std::string,std::shared_ptr<Peer>> peers;
+    std::shared_ptr<rtc::WebSocket> socket;
+    std::string endpoint,session;
+    uint64_t next=2;
+    Clock::time_point redial{},heartbeat{},retry{},offline=Clock::now();
+    bool registered=false,fatal=false;
+
+    void state(std::string s){
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!fatal)progress=std::move(s);
+        fatal=!progress.empty()&&progress.front()=='!';
     }
-    void parse(std::string_view s) const {
-        if (s.empty()) return;
-        if (s.front()=='=' && s.size()<120) {
-            progress=s.substr(1);
-            ready=true;
+    void connect(){
+        rtc::WebSocketConfiguration cfg;
+        cfg.maxMessageSize=32768;
+        cfg.connectionTimeout=6s;
+        if(!fixture)cfg.caCertificatePemFile=trustRoots();
+        socket=std::make_shared<rtc::WebSocket>(cfg);
+        const auto server=fixture?"ws://127.0.0.1:"+std::to_string(fixture):"wss://0.peerjs.com";
+        socket->open(server+"/peerjs?key=peerjs&id="+endpoint+"&token="+session+"&version=1.5.5");
+    }
+    void create(const std::string& id,const std::string& connection){
+        rtc::Configuration cfg;
+        cfg.maxMessageSize=1400;
+        if(!fixture)cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
+        auto p=std::make_shared<Peer>();
+        p->pc=std::make_shared<rtc::PeerConnection>(cfg);
+        p->connection=connection;
+        p->address=host?next++:1;
+        if(host){
+            p->pc->onDataChannel([weak=std::weak_ptr<Peer>(p)](Channel ch){
+                if(auto peer=weak.lock()){
+                    Channel empty;
+                    if(ch->label()==peer->connection&&std::atomic_compare_exchange_strong(&peer->channel,&empty,ch))return;
+                }
+                ch->close();
+            });
+        }else{
+            rtc::DataChannelInit init;
+            init.reliability.unordered=true;
+            init.reliability.maxRetransmits=0;
+            p->channel=p->pc->createDataChannel(connection,init);
+        }
+        peers[id]=p;
+    }
+    void handle(const Json& data){
+        auto type=data.at("type").get<std::string>();
+        if(type=="OPEN"){
+            registered=true;
+            if(host)state("");
+            heartbeat=Clock::now()+4s;
             return;
         }
-        auto pos=s.find(' ');
-        if (s.front()!='<'||pos<2||pos>11) return;
-        uint64_t id{};
-        auto n=std::from_chars(s.data()+1,s.data()+pos,id);
-        if (n.ec!=std::errc{}||n.ptr!=s.data()+pos||!id) return;
-        s.remove_prefix(pos+1);
-        if (s.empty()||s.size()>2800||s.size()%2) return;
-        std::string packet(s.size()/2,'\0');
-        for (size_t i=0;i<packet.size();++i) {
-            int a=nibble(s[i*2]),b=nibble(s[i*2+1]);
-            if (a<0||b<0) return;
-            packet[i]=static_cast<char>(a*16+b);
-        }
-        if (inbox.size()>=96) inbox.pop_front();
-        inbox.emplace_back(id,std::move(packet));
-    }
-    void poll() const {
-        if (!process.h || (!progress.empty()&&progress.front()=='!')) return;
-        char buffer[8192];
-        for (int i=0;i<8;++i) {
-            DWORD available{},read{};
-            if (!PeekNamedPipe(output.reader.h,nullptr,0,nullptr,&available,nullptr)||!available) break;
-            if (!ReadFile(output.reader.h,buffer,std::min<DWORD>(available,sizeof(buffer)),&read,nullptr)||!read) break;
-            partial.append(buffer,read);
-            size_t offset=0;
-            for (;;) {
-                auto end=partial.find('\n',offset);
-                if(end==std::string::npos) break;
-                auto line=std::string_view(partial).substr(offset,end-offset);
-                if (!line.empty() && line.back()=='\r') line.remove_suffix(1);
-                parse(line);
-                offset=end+1;
+        if(type=="ID-TAKEN"){state("!Room code in use");return;}
+        if(type=="ERROR"||type=="INVALID-KEY"){state("!Online service unavailable");return;}
+        auto id=data.at("src").get<std::string>();
+        if(!registered)return;
+        if(host){
+            if(id.size()!=42||id.compare(0,10,"rv-client-")||id.find_first_not_of("0123456789abcdef",10)!=id.npos)return;
+        }else if(id!=room)return;
+        auto it=peers.find(id);
+        if(type=="EXPIRE"&&!host){
+            if(it!=peers.end()&&!it->second->pc->remoteDescription()){
+                peers.erase(it);
+                state("Finding room");
+                redial=Clock::now()+1400ms;
             }
-            partial.erase(0,offset);
-            if (partial.size()>2820) partial.clear();
+            return;
         }
-        if (progress.empty()||progress.front()!='!') {
-            if (WaitForSingleObject(process.h,0)!=WAIT_TIMEOUT) progress="!Online helper stopped";
-            else if (!ready && GetTickCount64()-start>15000) progress="!Check WebView2 Runtime";
+        const auto& payload=data.at("payload");
+        auto connection=payload.at("connectionId").get<std::string>();
+        if(connection.empty()||connection.size()>64||payload.at("type")!="data")return;
+        if(type=="OFFER"&&host){
+            if(peers.size()>=8||payload.at("serialization")!="raw")return;
+            if(it!=peers.end()){
+                auto ch=std::atomic_load(&it->second->channel);
+                if((ch&&ch->isOpen()&&Clock::now()-it->second->seen<1s)||it->second->connection==connection)return;
+            }
+            create(id,connection);
+            it=peers.find(id);
+        }
+        if(it==peers.end()||it->second->connection!=connection)return;
+        auto p=it->second;
+        if((type=="OFFER"&&host)||(type=="ANSWER"&&!host)){
+            if(p->pc->remoteDescription())return;
+            auto sdp=payload.at("sdp").at("sdp").get<std::string>();
+            if(sdp.size()>16384||sdp.find("m=application ")==sdp.npos)return;
+            p->pc->setRemoteDescription(rtc::Description(sdp,host?"offer":"answer"));
+        }else if(type=="CANDIDATE"&&p->pc->remoteDescription()&&p->received<48){
+            auto& c=payload.at("candidate");
+            auto name=c.at("candidate").get<std::string>(),mid=c.at("sdpMid").get<std::string>();
+            if(name.size()>512||mid.size()>64)return;
+            ++p->received;
+            p->pc->addRemoteCandidate(rtc::Candidate(name,mid));
         }
     }
-    void pump() {
-        for (;;) {
-            std::unique_lock<std::mutex> lock(mutex);
-            wake.wait(lock,[this]{return quitting||!pending.empty();});
-            if (quitting&&pending.empty()) break;
-            std::string line=std::move(pending.front());
-            pending.pop_front();
-            lock.unlock();
-            DWORD written{};
-            if (!WriteFile(input.writer.h,line.data(),DWORD(line.size()),&written,nullptr)||written!=line.size()) break;
+    void signal(const std::string& dst,Peer& p){
+        if(!registered||p.pc->state()==rtc::PeerConnection::State::Connected)return;
+        auto desc=p.pc->localDescription();
+        if(!desc)return;
+        auto candidates=desc->extractCandidates();
+        auto sendJson=[&](const char* type,Json body){
+            body["type"]="data";
+            body["connectionId"]=p.connection;
+            socket->send(Json{{"dst",dst},{"type",type},{"payload",std::move(body)}}.dump());
+        };
+        if(!p.announced){
+            sendJson(host?"ANSWER":"OFFER",{{"sdp",{{"type",host?"answer":"offer"},{"sdp",std::string(*desc)}}},
+                {"label",p.connection},{"serialization","raw"},{"reliable",false},{"browser","Revline"}});
+            p.announced=true;
         }
-        input.writer.reset(); // EOF asks the helper to close after sending final packets.
-        std::lock_guard<std::mutex> lock(mutex);
-        stopped=true;
-        wake.notify_one();
+        for(;p.sent<candidates.size();++p.sent){
+            auto& c=candidates[p.sent];
+            sendJson("CANDIDATE",{{"candidate",{{"candidate",c.candidate()},{"sdpMid",c.mid()},{"sdpMLineIndex",0}}}});
+        }
     }
-    bool launch(bool host,std::string code) {
-        if (code.empty()||code.size()>48||code.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-")!=std::string::npos) return false;
-        for (char& c:code) if(c>='a'&&c<='z') c-=32;
-        wchar_t path[32768];
-        auto len=GetModuleFileNameW(nullptr,path,32768);
-        if (!len||len>=32768) return false;
-        std::wstring dir(path,len);
-        dir.resize(dir.find_last_of(L"\\/")+1);
-        dir+=L"online";
-        auto exe=dir+L"\\RevlineLink.exe";
-        auto command=L"\""+exe+(host?L"\" host ":L"\" join ")+std::wstring(code.begin(),code.end());
-        if (!input.init(true)||!output.init(false)) return false;
-        STARTUPINFOEXW info{};
-        info.StartupInfo.cb=sizeof(info);
-        info.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
-        info.StartupInfo.hStdInput=input.reader.h;
-        info.StartupInfo.hStdOutput=info.StartupInfo.hStdError=output.writer.h;
-        SIZE_T size{};
-        InitializeProcThreadAttributeList(nullptr,1,0,&size);
-        std::vector<unsigned char> storage(size);
-        info.lpAttributeList=reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-        if (!InitializeProcThreadAttributeList(info.lpAttributeList,1,0,&size)) return false;
-        HANDLE pipes[]{input.reader.h,output.writer.h};
-        PROCESS_INFORMATION pi{};
-        bool ok=UpdateProcThreadAttribute(info.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                    pipes,sizeof(pipes),nullptr,nullptr) &&
-            CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,TRUE,
-                           CREATE_NO_WINDOW|CREATE_SUSPENDED|EXTENDED_STARTUPINFO_PRESENT,
-                           nullptr,dir.c_str(),&info.StartupInfo,&pi);
-        DeleteProcThreadAttributeList(info.lpAttributeList);
-        if (!ok) return false;
-        process.h=pi.hProcess;
-        input.reader.reset();
-        output.writer.reset();
-        auto resumed=ResumeThread(pi.hThread);
-        CloseHandle(pi.hThread);
-        if (resumed==DWORD(-1)) return false;
-        writer=std::thread([this]{pump();});
-        return true;
+    void signaling(){
+        auto now=Clock::now();
+        if(!socket){
+            if(now<retry)return;
+            connect();
+        }
+        if(socket->isClosed()){
+            if(registered)offline=now;
+            registered=false;
+            socket.reset();
+            retry=now+1400ms;
+            if(now-offline>18s&&peers.empty())state("!Online service unreachable");
+            else if(host)state("Reconnecting to service");
+            return;
+        }
+        for(int i=0;i<48;++i){
+            auto msg=socket->receive();
+            if(!msg)break;
+            if(auto text=std::get_if<std::string>(&*msg)){
+                // Bound depth before allocating nested signaling structures.
+                if(text->size()>32768||std::count(text->begin(),text->end(),'{')+std::count(text->begin(),text->end(),'[')>64)continue;
+                try{handle(Json::parse(*text));}catch(const std::exception&){}
+            }
+        }
+        if(!registered)return;
+        if(now>=heartbeat){
+            socket->send(std::string(R"({"type":"HEARTBEAT"})"));
+            heartbeat=now+4s;
+        }
+        if(!host&&peers.empty()&&now>=redial){
+            state("Connecting to driver");
+            create(room,"dc_"+token());
+        }
+    }
+    void tick(){
+        auto now=Clock::now();
+        for(auto iter=peers.begin();iter!=peers.end();){
+            auto& p=*iter->second;
+            auto ch=std::atomic_load(&p.channel);
+            const bool open=ch&&ch->isOpen();
+            if(open&&!p.opened){p.opened=true;p.seen=now;}
+            const auto phase=p.pc->state();
+            if((ch&&ch->isClosed())||phase==rtc::PeerConnection::State::Failed||
+               phase==rtc::PeerConnection::State::Closed||now-p.seen>(open?6s:9s)){
+                iter=peers.erase(iter);
+                if(!host){state("Reconnecting to room");redial=now+500ms;}
+                continue;
+            }
+            if(!open){
+                try{signal(iter->first,p);}catch(const std::exception&){}
+                ++iter;continue;
+            }
+            if(!host)state("");
+            p.budget=std::min(180.,p.budget+std::chrono::duration<double>(now-p.stamp).count()*120.);
+            p.stamp=now;
+            for(int n=0;n<96;++n){
+                auto msg=ch->receive();
+                if(!msg)break;
+                auto data=std::get_if<rtc::binary>(&*msg);
+                if(!data||data->empty()||data->size()>1400||p.budget<1)continue;
+                p.budget-=1;
+                p.seen=now;
+                std::lock_guard<std::mutex> lock(mutex);
+                if(inbox.size()>=96)inbox.pop_front();
+                inbox.emplace_back(p.address,std::string(reinterpret_cast<const char*>(data->data()),data->size()));
+            }
+            ++iter;
+        }
+    }
+    void run(){
+        try{
+            endpoint=host?room:"rv-client-"+token();
+            session=token();
+            for(;;){
+                try{signaling();}catch(const std::exception&){
+                    socket.reset();registered=false;retry=Clock::now()+2s;
+                    if(peers.empty()&&Clock::now()-offline>18s)state("!Cannot reach online service");
+                }
+                if(fatal)break;
+                tick();
+                std::deque<Packet> batch;
+                bool stop;
+                {
+                    std::unique_lock<std::mutex> lock(mutex);
+                    wake.wait_for(lock,4ms,[&]{return done||!outbox.empty();});
+                    batch.swap(outbox);stop=done;
+                }
+                for(auto& packet:batch)for(auto& entry:peers){
+                    auto& p=*entry.second;
+                    if(p.address!=packet.first)continue;
+                    auto ch=std::atomic_load(&p.channel);
+                    if(ch&&ch->isOpen()&&ch->bufferedAmount()<16384)
+                        try{ch->sendBuffer(packet.second);}catch(const std::exception&){}
+                }
+                if(stop)break;
+            }
+        }catch(const std::exception&){state("!Online connection failed");}
+        peers.clear();
+        socket.reset();
     }
 public:
-    Online(bool host,const std::string& code) {
-        if (!launch(host,code)) progress="!Check online game files";
+    Online(bool server,const std::string& code,uint16_t port):host(server),room("revline20-"+code),fixture(port){
+        worker=std::thread([this]{run();});
     }
-    ~Online() override {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            quitting=true;
-        }
+    ~Online()override{
+        {std::lock_guard<std::mutex> lock(mutex);done=true;}
         wake.notify_one();
-        if (writer.joinable()) {
-            // Allow a final leave/close message to drain. Only abort a wedged helper.
-            std::unique_lock<std::mutex> lock(mutex);
-            if (!wake.wait_for(lock,std::chrono::milliseconds(40),[this]{return stopped;}))
-                TerminateProcess(process.h,0);
-            lock.unlock();
-            writer.join();
-        } else if (process.h) TerminateProcess(process.h,0);
+        worker.join();
     }
-    std::string status() const override { poll(); return progress; }
-    bool send(uint64_t address,const std::string& binary) override {
-        if (!address||binary.empty()||binary.size()>1400||!progress.empty()) return false;
-        constexpr char digits[]="0123456789abcdef";
-        auto line=std::to_string(address)+" ";
-        line.reserve(line.size()+binary.size()*2+1);
-        for (unsigned char c:binary) { line+=digits[c>>4]; line+=digits[c&15]; }
-        line+='\n';
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            if (pending.size()>=32) pending.pop_front();
-            pending.emplace_back(std::move(line));
-        }
+    std::string status()const override{std::lock_guard<std::mutex> lock(mutex);return progress;}
+    bool send(uint64_t addr,const std::string& data)override{
+        if(!addr||data.empty()||data.size()>1400)return false;
+        std::lock_guard<std::mutex> lock(mutex);
+        if(outbox.size()>=32)outbox.pop_front();
+        outbox.emplace_back(addr,data);
         wake.notify_one();
         return true;
     }
-    bool receive(uint64_t& address,std::string& binary) override {
-        if (inbox.empty()) poll();
-        if (inbox.empty()) return false;
-        address=inbox.front().first;
-        binary=std::move(inbox.front().second);
-        inbox.pop_front();
+    bool receive(uint64_t& addr,std::string& data)override{
+        std::lock_guard<std::mutex> lock(mutex);
+        if(inbox.empty())return false;
+        addr=inbox.front().first;data=std::move(inbox.front().second);inbox.pop_front();
         return true;
     }
 };
 }
-std::unique_ptr<Link> internet(bool host,const std::string& code) {
-    return std::make_unique<Online>(host,code);
+std::unique_ptr<Link> internet(bool host,const std::string& code,uint16_t fixturePort){
+    if(code.empty()||code.size()>12||code.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")!=code.npos)return {};
+    return std::make_unique<Online>(host,code,fixturePort);
 }
 }

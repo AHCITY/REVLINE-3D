@@ -1,0 +1,17 @@
+Revline 2.0 native multiplayer
+
+The networking libraries linked with Revline are available in source form at
+the following locations. See the corresponding license files in this folder.
+The libraries are built from unmodified upstream source archives.
+
+datachannel  https://github.com/paullouisageneau/libdatachannel/tree/7652c88145fa41d23f41acbc8d0ae8916256e34a
+libjuice  https://github.com/paullouisageneau/libjuice/tree/9924b454794e00237192c799b7d07d9c7b00af2e
+plog  https://github.com/SergiusTheBest/plog/tree/94899e0b926ac1b0f4750bfbd495167b4a6ae9ef
+usrsctp  https://github.com/sctplab/usrsctp/tree/6a768c4618ca2442cfda21064075f84ff94c1863
+mbedtls  https://github.com/Mbed-TLS/mbedtls/tree/82e69999f91126589a28b70dd75b69fbcabe2711
+framework  https://github.com/Mbed-TLS/mbedtls-framework/tree/ced31491c5ec907a6be533512f19dc1779230ac1
+json  https://github.com/nlohmann/json/tree/v3.12.0
+
+The PeerServer protocol is implemented independently. Online rooms use the
+public PeerJS signalling service and STUN for peer discovery by default.
+Multiplayer availability depends on these providers and network conditions.

@@ -37,7 +37,7 @@ public:
     uint32_t now{},lastHost{};
     unsigned stateHz{},stateCount{},sampleStart{};
     unsigned snapshotAge()const{return now-lastValid;}
-    void open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address=0);
+    void open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address=0,uint16_t fixturePort=0);
     void discover();
     void close();
     void rulesChanged();

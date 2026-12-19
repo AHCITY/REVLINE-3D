@@ -1,6 +1,6 @@
 #include "Room.h"
-#include <windows.h>
-#include <bcrypt.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/sha256.h>
 #include <cmath>
 #include <algorithm>
 #include <cstring>
@@ -18,28 +18,31 @@ uint32_t pace(uint32_t prior,uint32_t now,uint32_t period){
 }
 uint64_t nonce() {
     uint64_t n{};
-    if(BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&n),sizeof n,BCRYPT_USE_SYSTEM_PREFERRED_RNG)!=0) return 0;
+    mbedtls_entropy_context entropy;
+    mbedtls_entropy_init(&entropy);
+    const int err=mbedtls_entropy_func(&entropy,reinterpret_cast<unsigned char*>(&n),sizeof n);
+    mbedtls_entropy_free(&entropy);
+    if(err) return 0;
     return n;
 }
 // Private discovery proves knowledge of the invitation without broadcasting
 // the invitation or the subsequent unicast driver's session key.
 uint64_t proof(const std::string& code,uint64_t challenge) {
-    BCRYPT_ALG_HANDLE alg{};
-    if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return 0;
-    auto data=code+std::to_string(challenge);
+    const auto data=code+std::to_string(challenge);
     unsigned char digest[32]{};
-    auto status=BCryptHash(alg,nullptr,0,reinterpret_cast<PUCHAR>(data.data()),ULONG(data.size()),digest,sizeof digest);
-    BCryptCloseAlgorithmProvider(alg,0);
-    uint64_t result=0;
-    if(status>=0)std::memcpy(&result,digest,sizeof result);
+    if(mbedtls_sha256(reinterpret_cast<const unsigned char*>(data.data()),data.size(),digest,0)) return 0;
+    uint64_t result{};
+    std::memcpy(&result,digest,sizeof result);
     return result;
 }
+// RV17 is the shipped v1.7/v1.8 wire format. Keep existing LAN compatibility.
+constexpr char protocol[]="RV17";
 enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed };
 struct Packet : std::string {
     template<class T> void put(T v){append(reinterpret_cast<const char*>(&v),sizeof v);}
     void byte(int v){push_back(static_cast<char>(v));}
     void str(const std::string& v){byte(int(v.size()));append(v);}
-    Packet(Kind type,uint64_t id):std::string("RV17"){byte(type);put(id);}
+    Packet(Kind type,uint64_t id):std::string(protocol){byte(type);put(id);}
 };
 struct Reader {
     const std::string& bytes;
@@ -83,7 +86,7 @@ std::string Room::generate(){
 void Room::discover() {
     close();stage=Search;link=lan(false);key=nonce();
 }
-void Room::open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address){
+void Room::open(bool web,bool server,std::string channel,const Identity& self,int choices,uint64_t address,uint16_t fixturePort){
     close();
     online=web;host=server;code=channel;serverAddr=web?1:address;
     models=choices;identity=self;
@@ -93,7 +96,7 @@ void Room::open(bool web,bool server,std::string channel,const Identity& self,in
     privateRoom=web?code.size()>3:!code.empty();
     if(!key||(host&&!room)){error="Cannot create a secure session.";return;}
     if(host){count=1;players[0].id=self;players[0].ready=true;}
-    link=web?internet(host,code):lan(host);
+    link=web?internet(host,code,fixturePort):lan(host);
     if(!link)error="Transport unavailable.";
 }
 void Room::send(uint64_t to,const std::string& data){
@@ -153,7 +156,7 @@ void Room::drop(int i,Team& world){
     lastSend=0;
 }
 void Room::parse(uint64_t from,const std::string& data,Team& world) {
-    if(!from||data.size()<13||data.size()>1400||data.compare(0,4,"RV17"))return;
+    if(!from||data.size()<13||data.size()>1400||data.compare(0,4,protocol))return;
     Reader r{data};
     int type=r.byte(Closed);uint64_t token=r.get<uint64_t>();
     if(!token||!r.ok)return;
@@ -170,7 +173,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         if(type==Join){
             auto name=r.str(12);auto hash=r.get<uint64_t>();auto id=readId(r,models);
             auto stamp=r.get<uint32_t>();
-            if(name!=code)return;
+            if(!r.done()||name!=code)return;
             auto deny=[&](int reason){Packet b(Denied,token);b.byte(reason);send(from,b);};
             if(hash!=content.fingerprint){deny(1);return;}
             if(!r.done())return;

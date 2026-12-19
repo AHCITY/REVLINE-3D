@@ -1,18 +1,20 @@
 #include "Room.h"
-#include <windows.h>
+#include <chrono>
+#include <thread>
+using namespace std::chrono_literals;
 #include <iostream>
 using namespace median;
 int main(){
     Room host,guest,other,browser;
     Team game,replica;
     auto wait=[&](auto test,int ms=2500){
-        auto now=GetTickCount();
+        auto now=std::chrono::steady_clock::now();
         do {
             host.poll(game);guest.poll(replica);other.poll(replica);browser.poll(replica);
             host.publish(game);guest.publish(replica);other.publish(replica);
             if(test())return true;
-            Sleep(6);
-        }while(GetTickCount()-now<unsigned(ms));
+            std::this_thread::sleep_for(6ms);
+        }while(std::chrono::steady_clock::now()-now<std::chrono::milliseconds(ms));
         return false;
     };
     auto check=[](bool ok,const char* msg){std::cout<<(ok?"PASS ":"FAIL ")<<msg<<std::endl;if(!ok)std::exit(1);};
@@ -44,9 +46,9 @@ int main(){
     check(wait([&]{return host.players[i].manual==-1&&!host.players[i].automatic;}),"Manual signal and automatic preference delivered");
     host.signals();host.players[i].lamp.tick(.7f,false);
     check(host.players[i].lamp.side==-1,"Manual overrides automatic");
-    auto t=GetTickCount();
+    auto t=std::chrono::steady_clock::now();
     host.players[i].input.throttle=1;
-    while(GetTickCount()-t<410){host.poll(game);Sleep(10);}
+    while(std::chrono::steady_clock::now()-t<410ms){host.poll(game);std::this_thread::sleep_for(10ms);}
     check(host.players[i].input.throttle==0&&host.players[i].input.brake>0,"Missing input releases throttle");
     game.finished=true;game.racers[i].score=345;host.finish();
     host.rematch();check(host.stage==Room::Results,"Premature rematch prevented");

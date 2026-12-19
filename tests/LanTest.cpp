@@ -1,6 +1,7 @@
 #include "Link.h"
 #include "Profile.h"
 #include <cassert>
+#include <filesystem>
 #include <fstream>
 #include <thread>
 #include <chrono>
@@ -67,6 +68,7 @@ int main() {
     i.select(2);
     i.tick(-1);assert(!i.side);
     i.tick(0);i.tick(-1);assert(i.side==-1);
+    std::filesystem::create_directories(".qa");
     Profile save(".qa/lan-blinkers.txt");
     assert(save.settings.autoBlinkers);
     save.settings.autoBlinkers=false;assert(save.save());
@@ -76,7 +78,7 @@ int main() {
     std::ofstream old(".qa/lan-legacy.txt");
     std::string line;
     while(std::getline(file,line)) {
-        if(line.find("OPTIONS ")==0) line.resize(line.size()-4);
+        if(line.find("OPTIONS ")==0) line.resize(line.size()-6);
         old<<line<<"\n";
     }
     old.close();
