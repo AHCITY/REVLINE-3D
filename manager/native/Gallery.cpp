@@ -1,0 +1,248 @@
+#include "Gallery.h"
+#include "Paths.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_NO_STDIO
+#define STBI_NO_HDR
+#define STBI_NO_LINEAR
+#define STBI_MAX_DIMENSIONS 8192
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+namespace manager {
+namespace {
+// JPEG orientation is stored in IFD0 of the EXIF APP1 segment.
+int rotation(const unsigned char* b,size_t n) {
+    if (n<4||b[0]!=0xff||b[1]!=0xd8) return 1;
+    for (size_t p=2;p+4<n&&b[p]==0xff&&b[p+1]!=0xda;) {
+        size_t len=(b[p+2]<<8)+b[p+3];
+        if (len<2||len>n-p-2) break;
+        if (b[p+1]==0xe1&&len>=18&&!std::memcmp(b+p+4,"Exif\0\0",6)) {
+            auto t=b+p+10;
+            bool le=*t=='I';
+            auto word=[&](size_t i) { return (t[i+!le]|(t[i+le]<<8)); };
+            auto off=unsigned(word(4+2*!le))+(unsigned(word(4+2*le))<<16);
+            if (off>len-10) break;
+            size_t entries=word(off);
+            for (size_t i=off+2;entries--&&i+12<=len-8;i+=12)
+                if (word(i)==274&&word(i+2)==3) return word(i+8);
+            break;
+        }
+        p+=len+2;
+    }
+    return 1;
+}
+void trimCache(const fs::path& dir) {
+    std::vector<std::pair<fs::file_time_type,fs::path>> files;
+    uintmax_t bytes=0;
+    for (auto& e:fs::directory_iterator(dir)) {
+        if (!plain(e.path())||e.path().extension()!=".rgba") continue;
+        files.emplace_back(e.last_write_time(),e.path());
+        bytes+=e.file_size();
+    }
+    std::sort(files.begin(),files.end());
+    for (auto& entry:files) {
+        if (bytes<=128*1024*1024) break;
+        auto size=fs::file_size(entry.second);
+        if (fs::remove(entry.second)) bytes-=size;
+    }
+}
+Image cached(const fs::path& file,int limit) {
+    auto bytes=read(file,8u+4u*limit*limit);
+    require(bytes.size()>=8,"Missing header.");
+    Image out;
+    std::memcpy(&out.width,bytes.data(),4);
+    std::memcpy(&out.height,bytes.data()+4,4);
+    require(out.width>0&&out.width<=limit&&out.height>0&&out.height<=limit&&
+            bytes.size()==8u+4u*out.width*out.height,"Invalid cache entry.");
+    out.rgba.assign(bytes.begin()+8,bytes.end());
+    return out;
+}
+void cache(const fs::path& file,const Image& img) {
+    try {
+        Temporary temp(file.parent_path());
+        std::string data(8,'\0');
+        std::memcpy(data.data(),&img.width,4);
+        std::memcpy(data.data()+4,&img.height,4);
+        data.append(reinterpret_cast<const char*>(img.rgba.data()),img.rgba.size());
+        write(temp.dir/"image",data);
+        median::replaceFile(temp.dir/"image",file);
+        trimCache(file.parent_path());
+    } catch (...) { /* A full cache must not prevent previewing a mod. */ }
+}
+std::string stamp(const fs::path& p) {
+    return p.filename().u8string()+":"+std::to_string(fs::last_write_time(p).time_since_epoch().count())+
+        ":"+std::to_string(fs::file_size(p));
+}
+fs::path key(const Library& library,const std::string& value) {
+    uint64_t hash=14695981039346656037ULL;
+    for (unsigned char c:value) hash=(hash^c)*1099511628211ULL;
+    return library.cache/(std::to_string(hash)+".rgba");
+}
+Image render(const Library& library,const Package& p,const std::string& order,const std::function<bool()>& cancelled) {
+    require(plain(library.game),"Install the game beside the Manager to generate previews.");
+    Temporary temp(library.home);
+    auto filename=temp.dir.filename().u8string()+".txt";
+    struct Order {
+        fs::path file;
+        ~Order() { std::error_code ec; fs::remove(file,ec); }
+    } list{library.root/filename};
+    write(list.file,order);
+    auto game=library.game.u8string(), items=list.file.u8string(), out=temp.dir.u8string();
+    const char* args[]={game.c_str(),"--preview-set",items.c_str(),out.c_str(),nullptr};
+    auto proc=SDL_CreateProcess(args,false);
+    if (!proc) throw std::runtime_error(SDL_GetError());
+    auto start=SDL_GetTicks();
+    int status=-1;
+    while (!SDL_WaitProcess(proc,false,&status)) {
+        if (cancelled()||SDL_GetTicks()-start>45000) {
+            SDL_KillProcess(proc,true);
+            SDL_WaitProcess(proc,true,&status);
+            SDL_DestroyProcess(proc);
+            throw std::runtime_error("Preview cancelled or timed out.");
+        }
+        SDL_Delay(25);
+    }
+    SDL_DestroyProcess(proc);
+    require(status==0,"Game preview unavailable.");
+    auto data=read(temp.dir/(p.kind=="Car"?"garage.bmp":"route.bmp"),32*1024*1024);
+    return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
+}
+} // namespace
+
+Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
+    int w,h,n;
+    require(stbi_info_from_memory(bytes,int(count),&w,&h,&n)&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16777216,
+            "Image too large or unreadable.");
+    auto pixels=std::unique_ptr<unsigned char,decltype(&stbi_image_free)>(
+        stbi_load_from_memory(bytes,int(count),&w,&h,&n,4),stbi_image_free);
+    require(bool(pixels),"Unsupported or corrupt image.");
+    auto orient=rotation(bytes,count);
+    bool flip=orient==6||orient==8;
+    double ratio=std::min(1.,double(maxEdge)/std::max(w,h));
+    int dw=std::max(1,int(std::round(w*ratio))),dh=std::max(1,int(std::round(h*ratio)));
+    Image out;
+    out.width=flip?dh:dw; out.height=flip?dw:dh;
+    out.rgba.resize(dw*dh*4);
+    if (dw==w&&dh==h&&!flip&&orient!=3) {
+        std::memcpy(out.rgba.data(),pixels.get(),out.rgba.size());
+        return out;
+    }
+    // Box filter for thumbnails. Weight by alpha so transparent edges don't darken.
+    for (int y=0;y<dh;++y) for (int x=0;x<dw;++x) {
+        uint64_t r=0,g=0,b=0,a=0,samples=0;
+        for (int j=y*h/dh;j<(y+1)*h/dh;++j) for (int i=x*w/dw;i<(x+1)*w/dw;++i) {
+            auto pixel=pixels.get()+4*(j*w+i);
+            r+=pixel[0]*pixel[3]; g+=pixel[1]*pixel[3]; b+=pixel[2]*pixel[3];
+            a+=pixel[3]; ++samples;
+        }
+        int dx=orient==6?dh-1-y:orient==8?y:orient==3?dw-1-x:x;
+        int dy=orient==6?x:orient==8?dw-1-x:orient==3?dh-1-y:y;
+        auto dest=out.rgba.data()+4*(dx+out.width*dy);
+        if (a) { dest[0]=r/a; dest[1]=g/a; dest[2]=b/a; dest[3]=a/samples; }
+    }
+    return out;
+}
+Image preview(const Library& lib,const std::string& id,int page,const std::function<bool()>& cancelled) {
+    auto& p=lib.items.at(id);
+    require(p.problem.empty(),p.problem);
+    bool small=page<0;
+    int limit=small?192:1600;
+    Names candidates;
+    if (small&&!p.icon.empty()) candidates.push_back(p.icon);
+    if (std::max(0,page)<int(p.gallery.size())) candidates.push_back(p.gallery[std::max(0,page)]);
+    for (auto& name:candidates) {
+        auto source=p.images/fs::u8path(name);
+        if (!plain(source)) continue;
+        try {
+            auto file=key(lib,id+"|"+stamp(source)+"|thumbnail");
+            if (small&&plain(file)) try { return cached(file,192); } catch (...) {}
+            auto data=read(source,12*1024*1024);
+            auto img=decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),limit);
+            if (small) cache(file,img);
+            return img;
+        } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
+    }
+    std::string order, signature="v2|"+stamp(lib.game);
+    for (auto& dep:lib.resolve({id})) {
+        order+=dep+"\n"; signature+="|"+dep;
+        Names files;
+        for (auto& f:fs::directory_iterator(lib.items.at(dep).folder))
+            if (plain(f.path())&&(f.path().extension()==".ini"||f.path().extension()==".obj")) files.push_back(stamp(f.path()));
+        std::sort(files.begin(),files.end());
+        for (auto& value:files) signature+="|"+value;
+    }
+    auto file=key(lib,signature), thumb=key(lib,signature+"|thumbnail");
+    if (small&&plain(thumb)) try { return cached(thumb,192); } catch (...) {}
+    Image full;
+    if (plain(file)) try { full=cached(file,1600); } catch (...) {}
+    if (!full.width) {
+        full=render(lib,p,order,cancelled);
+        if (!cancelled()) cache(file,full);
+    }
+    if (!small) return full;
+    // SDL scales already decoded RGBA pixels; no second image decode.
+    double ratio=std::min(1.,192./std::max(full.width,full.height));
+    int w=std::max(1,int(std::round(full.width*ratio))),h=std::max(1,int(std::round(full.height*ratio)));
+    Image out{w,h,std::vector<unsigned char>(4*w*h)};
+    auto src=SDL_CreateSurfaceFrom(full.width,full.height,SDL_PIXELFORMAT_RGBA32,full.rgba.data(),4*full.width);
+    auto dst=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,out.rgba.data(),4*w);
+    bool ok=src&&dst&&SDL_SetSurfaceBlendMode(src,SDL_BLENDMODE_NONE)&&SDL_BlitSurfaceScaled(src,nullptr,dst,nullptr,SDL_SCALEMODE_LINEAR);
+    SDL_DestroySurface(src); SDL_DestroySurface(dst);
+    require(ok,"Cannot resize preview.");
+    cache(thumb,out);
+    return out;
+}
+Gallery::Gallery():worker([this]{run();}) {}
+Gallery::~Gallery() {
+    { std::lock_guard lock(mutex); stop=true; ++generation; }
+    cv.notify_one(); worker.join();
+}
+void Gallery::reset(const Library& library) {
+    std::lock_guard lock(mutex);
+    ++generation;
+    jobs.clear(); results.clear();
+    snapshot=std::make_shared<const Library>(library);
+}
+void Gallery::request(const std::string& key,const std::string& id,int page) {
+    std::lock_guard lock(mutex);
+    Job job{generation,snapshot,key,id,page};
+    if (page>=0) {
+        jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](auto& j){return j.page>=0;}),jobs.end());
+        jobs.push_front(std::move(job));
+    } else jobs.push_back(std::move(job));
+    cv.notify_one();
+}
+std::deque<Result> Gallery::consume() {
+    std::deque<Result> out;
+    std::lock_guard lock(mutex);
+    results.swap(out);
+    return out;
+}
+void Gallery::run() {
+    for (;;) {
+        std::unique_lock lock(mutex);
+        cv.wait(lock,[this]{return stop||!jobs.empty();});
+        if (stop) return;
+        auto job=std::move(jobs.front()); jobs.pop_front();
+        lock.unlock();
+        Result result;
+        result.key=job.key;
+        auto stale=[&]{return generation!=job.generation;};
+        try { result.image=preview(*job.library,job.id,job.page,stale); }
+        catch (const std::exception& error) { result.error=error.what(); }
+        lock.lock();
+        if (stale()) continue;
+        results.push_back(std::move(result));
+        lock.unlock();
+        SDL_Event event{};
+        event.type=SDL_EVENT_USER;
+        SDL_PushEvent(&event);
+    }
+}
+} // namespace manager

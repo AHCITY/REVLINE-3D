@@ -1,0 +1,53 @@
+# SDL3 and desktop compatibility OpenGL are already used by the game.
+include(FetchContent)
+FetchContent_Declare(imgui
+  URL https://codeload.github.com/ocornut/imgui/tar.gz/6d910d5487d11ca567b61c7824b0c78c569d62f0
+  URL_HASH SHA256=b715a3226320aaebaea79dc6af6405ae37cdcb479817fddaef12a17d8bd15a3a)
+FetchContent_Declare(stb
+  URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
+  URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
+FetchContent_Declare(miniz
+  URL https://codeload.github.com/richgel999/miniz/tar.gz/174573d60290f447c13a2b1b3405de2b96e27d6c
+  URL_HASH SHA256=3cb61250e4ec1890423273fe58752f1e63d9a6d0c3b58dea61e6fe6c82d6d349
+  SOURCE_SUBDIR unused) # Compile only the C library, no samples or installation.
+FetchContent_MakeAvailable(imgui stb miniz)
+file(WRITE "${miniz_BINARY_DIR}/miniz_export.h" "#pragma once\n#define MINIZ_EXPORT\n")
+add_library(manager_zip STATIC
+  ${miniz_SOURCE_DIR}/miniz.c ${miniz_SOURCE_DIR}/miniz_zip.c
+  ${miniz_SOURCE_DIR}/miniz_tdef.c ${miniz_SOURCE_DIR}/miniz_tinfl.c)
+target_include_directories(manager_zip PUBLIC ${miniz_SOURCE_DIR} ${miniz_BINARY_DIR})
+target_compile_definitions(manager_zip PUBLIC MINIZ_NO_STDIO MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+
+add_library(manager_gui STATIC
+  ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
+  ${imgui_SOURCE_DIR}/imgui_widgets.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl2.cpp)
+target_include_directories(manager_gui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(manager_gui PUBLIC SDL3::SDL3 OpenGL::GL)
+target_compile_definitions(manager_gui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS)
+
+# Keep the existing rasterised Tabler icons embedded. See Credits.md.
+set(icons "// Generated from manager/native/icons\n")
+foreach(icon logo chevron_left chevron_right download external_link filter folder_plus photo player_play refresh search trash)
+  set(png "${CMAKE_CURRENT_SOURCE_DIR}/manager/native/icons/${icon}.png")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${png}")
+  file(READ "${png}" data HEX)
+  string(REGEX REPLACE ".." "0x\\0," data "${data}")
+  string(APPEND icons "static constexpr unsigned char ${icon}[] = {${data}};\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ManagerIcons.h" CONTENT "${icons}" @ONLY)
+add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Library.cpp
+  manager/native/Gallery.cpp tests/ManagerChecks.cpp)
+target_include_directories(RevlineManager PRIVATE manager/native ${CMAKE_CURRENT_BINARY_DIR} ${stb_SOURCE_DIR})
+target_compile_features(RevlineManager PRIVATE cxx_std_17)
+target_link_libraries(RevlineManager PRIVATE rev_core manager_gui manager_zip)
+if(WIN32)
+  target_link_options(RevlineManager PRIVATE -municode)
+  target_sources(RevlineManager PRIVATE manager/native/Manager.rc)
+  target_compile_definitions(RevlineManager PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_include_directories(RevlineManager PRIVATE assets)
+endif()
+install(FILES "${imgui_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME Dear-ImGui.txt COMPONENT Player)
+install(FILES "${stb_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME stb.txt COMPONENT Player)
+install(FILES "${miniz_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME miniz.txt COMPONENT Player)

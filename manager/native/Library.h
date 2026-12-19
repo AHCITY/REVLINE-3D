@@ -1,0 +1,51 @@
+#pragma once
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#include <stdexcept>
+
+namespace manager {
+namespace fs = std::filesystem;
+using Names = std::vector<std::string>;
+inline void require(bool ok, const std::string& message) {
+    if (!ok) throw std::runtime_error(message);
+}
+std::string lower(std::string text);
+bool plain(const fs::path& path, bool directory=false);
+std::string read(const fs::path& file, size_t limit);
+void write(const fs::path& file, const std::string& bytes);
+
+struct Temporary {
+    fs::path dir;
+    explicit Temporary(const fs::path& parent);
+    Temporary(const Temporary&)=delete;
+    ~Temporary();
+};
+struct Package {
+    fs::path folder, images;
+    std::string id, title, version, author, kind, problem, summary, description, license, website, icon;
+    std::string compatibility="API 1";
+    Names needs, gallery, info;
+    std::set<std::string> claims;
+};
+using Catalog = std::map<std::string,Package>;
+struct Library {
+    fs::path home, game, root, stock, cache;
+    Catalog items;
+    Names active;
+    Library(const fs::path& managerHome, const fs::path& executable);
+    void init();
+    void load();
+    bool enabled(const std::string& id) const;
+    Names resolve(const Names& ids) const;
+    Names stage(const fs::path& input, const Temporary& temp) const;
+    void commit(const Names& ids, const Temporary& temp);
+    void toggle(const std::string& id);
+    void remove(const std::string& id);
+    void launch(bool stockOnly);
+    void save(const Names& ids);
+};
+void verify(const fs::path& output, Library& library, bool display);
+} // namespace manager
