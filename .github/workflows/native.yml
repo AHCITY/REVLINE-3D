@@ -29,16 +29,16 @@ jobs:
       - name: Configure
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DREV_GAME=OFF -DREV_NETWORK=OFF -DREV_MANAGER=OFF
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel 4
       - name: Windows tests on headless runner
         if: runner.os == 'Windows'
         run: ctest --test-dir build --output-on-failure -E 'SDLDesktop|VerifyGame|Gallery'
       - name: X11 and software OpenGL
         if: runner.os == 'Linux'
-        run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure
+        run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }
       - name: Wayland
-        if: always() && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           weston --backend=headless-backend.so --width=1920 --height=1080 --socket=wayland-ci --no-config >weston.log 2>&1 &
@@ -46,3 +46,77 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/wayland-ci" && break; sleep .2; done
           WAYLAND_DISPLAY=wayland-ci SDL_VIDEO_DRIVER=wayland ctest --test-dir build -R SDLDesktop --output-on-failure || { cat weston.log; exit 1; }
+      - name: Package and check contents
+        run: |
+          cmake --build build --target portable
+          mkdir unpacked
+          cd unpacked
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z x ../build/Revline-*.zip
+            ./Revline/RevlineManager.exe --verify check
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
+          else
+            tar xzf ../build/Revline-*.tar.gz
+            ldd Revline/Revline
+            ldd Revline/RevlineManager
+            ./Revline/RevlineManager --verify check
+            ./Revline/Revline --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
+          fi
+          test -s Revline/assets/Motors.pcm
+          test -s Revline/licenses/datachannel.txt
+          test -s Revline/licenses/Dear-ImGui.txt
+          du -ah Revline
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Revline-${{ runner.os }}
+          path: build/Revline-*
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push'
+        with:
+          name: peer-${{ runner.os }}
+          path: build/rev_crossplay*
+          retention-days: 1
+  rendezvous:
+    needs: native
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      start: ${{ steps.time.outputs.start }}
+    steps:
+      - id: time
+        run: echo "start=$(($(date +%s)+85))" >> "$GITHUB_OUTPUT"
+  crossplay:
+    needs: rendezvous
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: peer-${{ runner.os }}
+      - name: Exchange live room snapshots in both directions
+        shell: python
+        env:
+          START: ${{ needs.rendezvous.outputs.start }}
+        run: |
+          import os, random, subprocess, time, string
+          windows = os.name == 'nt'
+          exe = './rev_crossplay' + ('.exe' if windows else '')
+          os.chmod(exe,0o755)
+          passed = True
+          for i in range(2):
+              host = windows == bool(i)
+              start = int(os.environ['START']) + i*145 + (0 if host else 9)
+              code = ''.join(random.Random(os.environ['GITHUB_RUN_ID']+str(i)).choices(string.ascii_uppercase,k=8))
+              time.sleep(max(0,start-time.time()))
+              try:
+                  result = subprocess.run([exe, 'host' if host else 'guest', code],timeout=133)
+                  passed &= result.returncode == 0
+              except subprocess.TimeoutExpired:
+                  passed = False
+          raise SystemExit(0 if passed else 1)
