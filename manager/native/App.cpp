@@ -259,6 +259,13 @@ struct App {
         ui::BeginChild("library",pt(w,h-278),0,ImGuiWindowFlags_NoNavInputs);
         if(reveal) {ui::SetScrollFromPosY((index+.5f)*75*scale,.5f);reveal=false;}
         std::set<std::string> visible;
+        // Determine the new selection before drawing any rows, including the old one.
+        if(ui::IsWindowHovered()&&ui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            auto m=ui::GetMousePos();
+            auto origin=ui::GetCursorScreenPos();
+            int row=int(std::floor((m.y-origin.y)/(75*scale)));
+            if(m.x<(w-11)*scale&&row>=0&&row<int(ids.size())) choose(ids[row]);
+        }
         ImGuiListClipper clip;
         clip.Begin(int(ids.size()),75*scale);
         while(clip.Step()) for(int i=clip.DisplayStart;i<clip.DisplayEnd;i++) {
@@ -269,7 +276,6 @@ struct App {
             if(images.try_emplace(key).second) gallery.request(key,id,-1);
             ui::PushID(id.c_str());
             ui::InvisibleButton("row",pt(w-11,75));
-            if(ui::IsItemClicked()) choose(id);
             auto hover=ui::IsItemHovered();
             if(hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
             if(selected==id||hover) rect(0,y,w-11,75,selected==id?highlight:surface);
@@ -285,6 +291,7 @@ struct App {
             ui::PopID();
         }
         ui::EndChild();
+        gallery.retain(visible);
         for(auto i=images.begin();i!=images.end();) {
             if(i->first.compare(0,2,"t:")==0&&!visible.count(i->first)) i=images.erase(i);
             else ++i;
@@ -373,7 +380,9 @@ struct App {
             }
         }
         if(!p.website.empty()) {
+            ui::PushStyleColor(ImGuiCol_TextLink,mint);
             if(ui::TextLink("Website")) SDL_OpenURL(p.website.c_str());
+            ui::PopStyleColor();
             if(ui::IsItemHovered()) ui::SetTooltip("%s",p.website.c_str());
         }
         ui::PopTextWrapPos();ui::EndChild();ui::PopID();
@@ -423,13 +432,14 @@ int gui(Library& lib,const fs::path& capture) {
     SDL_SetWindowMinimumSize(window,800,520);
     auto gl=SDL_GL_CreateContext(window);
     require(gl!=nullptr,SDL_GetError());
-    SDL_GL_SetSwapInterval(1);
+    bool synced=SDL_GL_SetSwapInterval(1);
     IMGUI_CHECKVERSION();
     ui::CreateContext();
     require(ImGui_ImplSDL3_InitForOpenGL(window,gl)&&ImGui_ImplOpenGL2_Init(),"Cannot initialize UI.");
     {
         App app(lib,window);
         bool run=true;
+        int renders=0;
         Names drops;
         if(capture.empty()) SDL_ShowWindow(window);
         Uint64 activeUntil=SDL_GetTicks()+160;
@@ -452,6 +462,7 @@ int gui(Library& lib,const fs::path& capture) {
                 if(app.status.empty()||SDL_GetTicks()<app.expires) continue;
             }
             if(!run) break;
+            auto frameStart=SDL_GetTicks();
             int w,h;
             SDL_GetWindowSizeInPixels(window,&w,&h);
             if(w<1||h<1) continue;
@@ -466,7 +477,7 @@ int gui(Library& lib,const fs::path& capture) {
                 if(SDL_GetTicks()-start>10000) throw std::runtime_error("Capture timed out.");
                 bool ready=app.images.size()>=4;
                 for(auto& kv:app.images) if(!kv.second.id) ready=false;
-                if(ready) {
+                if(ready&&renders>=2) {
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
@@ -478,6 +489,11 @@ int gui(Library& lib,const fs::path& capture) {
                 }
             }
             SDL_GL_SwapWindow(window);
+            auto elapsed=SDL_GetTicks()-frameStart;
+            if(!synced&&elapsed<12) SDL_Delay(Uint32(12-elapsed));
+            ++renders;
+            if(renders==1&&!capture.empty()) std::ofstream(capture/"manager.txt",std::ios::app)
+                <<"First frame after UI setup "<<SDL_GetTicks()-start<<" ms\n";
         }
     }
     ImGui_ImplOpenGL2_Shutdown();ImGui_ImplSDL3_Shutdown();ui::DestroyContext();

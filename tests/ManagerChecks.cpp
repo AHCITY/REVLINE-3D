@@ -1,4 +1,7 @@
 #include "Gallery.h"
+namespace icon {
+#include "ManagerIcons.h"
+}
 #include <miniz.h>
 #include <algorithm>
 #include <fstream>
@@ -38,21 +41,34 @@ void verify(const fs::path& out,Library& lib,bool display) {
         lib.commit(ids,t);
     };
     auto basic=std::string("api=1\nid=check.mods\nname=Test\nversion=1.0\nrequires=amber.dials\n");
-    auto archive=out/"valid.zip";
+    auto archive=lib.home/"valid.zip";
     zip(archive,"example/mod.ini",basic);
     install(archive);
     lib.toggle("check.mods");
     rejects([&]{lib.toggle("amber.dials");});
-    auto manifest=out/"update.ini";
+    auto manifest=lib.home/"update.ini";
     write(manifest,basic+"accent=ff5500\n");
     rejects([&]{install(manifest);});
     require(lib.enabled("check.mods")&&lib.items.at("check.mods").claims.empty(),"Conflict rollback");
-    write(manifest,basic+"x.summary=Updated\nx.cover=icon.png\nx.icon=icon.png\n");
+    write(lib.home/"icon.png",std::string(reinterpret_cast<const char*>(icon::logo),sizeof(icon::logo)));
+    write(lib.home/"one.png",std::string(reinterpret_cast<const char*>(icon::search),sizeof(icon::search)));
+    write(manifest,basic+"x.summary=Updated\nx.cover=one.png\nx.icon=icon.png\nx.previews=icon.png,one.png\n");
     install(manifest);
     require(lib.items.at("check.mods").summary=="Updated","Metadata update");
+    auto thumb=preview(lib,"check.mods",-1,[]{return false;});
+    auto page=preview(lib,"check.mods",0,[]{return false;});
+    auto second=preview(lib,"check.mods",1,[]{return false;});
+    require(thumb.width>0&&thumb.rgba==second.rgba&&page.rgba!=second.rgba,"Icon and gallery order");
+    require(lib.items.at("check.mods").gallery.size()==2,"Cover de-duplication");
     lib.remove("check.mods");
     require(!lib.items.count("check.mods")&&!lib.enabled("check.mods"),"Removal");
     zip(archive,"../unsafe.ini",basic);
+    rejects([&]{install(archive);});
+    for(auto path:{"folder/../../bad.ini","C:/outside.ini","\\root/mod.ini","a/.","nodir/CON.txt"}) {
+        zip(archive,path,basic);
+        rejects([&]{install(archive);});
+    }
+    zip(archive,"mod.ini",std::string(2100000,'x'));
     rejects([&]{install(archive);});
     install(lib.stock/"lightweight");
     install(lib.stock/"sprint.gt"/"sprint.obj");

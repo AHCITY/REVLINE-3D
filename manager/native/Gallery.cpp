@@ -218,6 +218,12 @@ void Gallery::request(const std::string& key,const std::string& id,int page) {
     } else jobs.push_back(std::move(job));
     cv.notify_one();
 }
+void Gallery::retain(const std::set<std::string>& visible) {
+    std::lock_guard lock(mutex);
+    jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](auto& job){
+        return job.page<0&&!visible.count(job.key);
+    }),jobs.end());
+}
 std::deque<Result> Gallery::consume() {
     std::deque<Result> out;
     std::lock_guard lock(mutex);

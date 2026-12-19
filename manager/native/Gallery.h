@@ -41,6 +41,7 @@ public:
     ~Gallery();
     void reset(const Library&);
     void request(const std::string& key,const std::string& id,int page);
+    void retain(const std::set<std::string>& visible);
     std::deque<Result> consume();
 };
 } // namespace manager
