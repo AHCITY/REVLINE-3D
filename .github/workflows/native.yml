@@ -86,7 +86,7 @@ jobs:
       start: ${{ steps.time.outputs.start }}
     steps:
       - id: time
-        run: echo "start=$(($(date +%s)+85))" >> "$GITHUB_OUTPUT"
+        run: echo "start=$(($(date +%s)+45))" >> "$GITHUB_OUTPUT"
   crossplay:
     needs: rendezvous
     runs-on: ${{ matrix.os }}
@@ -111,11 +111,11 @@ jobs:
           passed = True
           for i in range(2):
               host = windows == bool(i)
-              start = int(os.environ['START']) + i*145 + (0 if host else 9)
+              start = int(os.environ['START']) + i*65 + (0 if host else 9)
               code = ''.join(random.Random(os.environ['GITHUB_RUN_ID']+str(i)).choices(string.ascii_uppercase,k=8))
               time.sleep(max(0,start-time.time()))
               try:
-                  result = subprocess.run([exe, 'host' if host else 'guest', code],timeout=133)
+                  result = subprocess.run([exe, 'host' if host else 'guest', code],timeout=54)
                   passed &= result.returncode == 0
               except subprocess.TimeoutExpired:
                   passed = False

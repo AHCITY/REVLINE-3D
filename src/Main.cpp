@@ -989,7 +989,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         Buttons b;b.pressed[static_cast<std::size_t>(key)]=true;update(b,1.0/60);
     };
     const auto snapshot=[&](const wchar_t* name) {
-        for(int i=0;i<24;++i) render(1.f/60);
+        for(int i=0;i<(smoke_?2:24);++i) render(1.f/60);
         return desktop_.capture(directory/name);
     };
     check(snapshot(L"01-menu.bmp"),"hidden desktop draws the title screen");
@@ -1226,7 +1226,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         RoadView view;
         view.quality=q; view.camera=0; view.s=5740; view.speed=63; view.lateral=-1.75f;
         world_.resetCamera();
-        for(int n=0;n<30;++n) frame(view,true);
+        for(int n=0;n<(smoke_?2:30);++n) frame(view,true);
         check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
         if(!smoke_) profileRender(report,desktop_.width,desktop_.height,q,[&] {
             view.s+=view.speed/60.0;

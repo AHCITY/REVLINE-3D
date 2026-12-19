@@ -7,7 +7,7 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
     auto button=[&](int key) {Buttons b;b.pressed[key]=true;update(b,1./60);};
     auto shot=[&](int w,int h,const char* name){
         desktop_.display(false,w,h);
-        for(int i=0;i<16;++i) render(1.f/60);
+        for(int i=0;i<(smoke_?2:16);++i) render(1.f/60);
         return desktop_.width==w&&desktop_.height==h&&desktop_.capture(folder/(std::string(name)+".bmp"));
     };
     bool layouts=true;
@@ -115,7 +115,7 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
             p.s=5740;state_[i].previous=p;
         }
         auto frame=[&] {updateTeam(all,1./60);render(1.f/60);};
-        for(int i=0;i<45;++i) frame();
+        for(int i=0;i<45;++i) { if(smoke_&&i<43) updateTeam(all,1./60); else frame(); }
         std::string title=std::to_string(n)+"-seat simulated drive";
         if(smoke_) for(int i=0;i<960;++i) updateTeam(all,1./60);
         else profileRender(report,desktop_.width,desktop_.height,1,frame,title.c_str());
