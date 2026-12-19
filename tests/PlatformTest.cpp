@@ -37,6 +37,7 @@ bool testInput() {
     glClear(GL_COLOR_BUFFER_BIT);
     unsigned char pixel[4]{};
     glReadPixels(1439,809,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    std::cout<<"resized to "<<d.width<<" x "<<d.height<<", corner "<<int(pixel[0])<<std::endl;
     pass&=check(d.width==1440&&d.height==810&&pixel[0]==255&&pixel[1]==0&&glGetError()==GL_NO_ERROR,
                 "resized framebuffer covers last pixel");
     d.active=true;

@@ -38,7 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure
       - name: Wayland
-        if: runner.os == 'Linux'
+        if: always() && runner.os == 'Linux'
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           weston --backend=headless-backend.so --width=1920 --height=1080 --socket=wayland-ci --no-config >weston.log 2>&1 &

@@ -51,7 +51,7 @@ public:
     bool open(bool hidden);
     void loop();
     bool preview(const std::filesystem::path& path,bool thumbnail);
-    bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly);
+    bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly,bool smoke);
 
 private:
     void go(Screen screen);
@@ -106,6 +106,7 @@ private:
     std::vector<Car> visibleTraffic_;
     std::array<Car,4> peers_{};
     bool showroom_{};
+    bool smoke_{};
     bool coop_{},editingName_{},capture_{},testing_{};
     int seat_{-1},controlAction_{};
     float startTime_{};
@@ -954,7 +955,8 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail) {
     return ok;
 }
 
-bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly) {
+bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly,bool smoke) {
+    smoke_=smoke;
     bool pass=true;
     const auto check=[&](bool success,const char* message) {
         report<<(success?"PASS ":"FAIL ")<<message<<'\n';
@@ -1226,7 +1228,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         world_.resetCamera();
         for(int n=0;n<30;++n) frame(view,true);
         check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
-        profileRender(report,desktop_.width,desktop_.height,q,[&] {
+        if(!smoke_) profileRender(report,desktop_.width,desktop_.height,q,[&] {
             view.s+=view.speed/60.0;
             frame(view,true);
         });
@@ -1246,7 +1248,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
 int main(int count,char** args) {
     struct Quit { ~Quit() { SDL_Quit(); } } cleanup;
     const std::string action=count>=2?args[1]:"";
-    const bool profileOnly=action=="--profile",verify=profileOnly||action=="--verify";
+    const bool profileOnly=action=="--profile",verify=profileOnly||action=="--verify"||action=="--smoke";
     const bool check=action=="--check-mod",preview=action=="--preview-mods",order=action=="--mod-list";
     const bool inspect=action=="--inspect";
     const bool validate=action=="--validate-set",showcase=action=="--preview-set";
@@ -1272,7 +1274,7 @@ int main(int count,char** args) {
             report<<"FAIL SDL desktop / OpenGL initialization "<<SDL_GetError()<<"\n";
             return 2;
         }
-        const bool integrated=game.verify(output,report,profileOnly);
+        const bool integrated=game.verify(output,report,profileOnly,action=="--smoke");
         report<<(simulation&&sound&&local&&integrated?"ALL CHECKS PASSED\n":"VERIFICATION FAILED\n");
         return simulation&&sound&&local&&integrated?0:3;
     }

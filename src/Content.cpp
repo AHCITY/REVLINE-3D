@@ -168,7 +168,7 @@ struct Loader {
                         "invalid x.min_version");
                     minimum[i]=integer(parts[i],0,65535);
                 }
-                require(minimum<=std::array<int,3>{1,8,0},"requires Revline "+v+" or later");
+                require(minimum<=std::array<int,3>{REV_MAJOR,REV_MINOR,REV_PATCH},"requires Revline "+v+" or later");
             }
             else if(k=="name"||k=="author"||k=="license") label(v,100);
             else if(k=="requires") {

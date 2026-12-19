@@ -39,8 +39,12 @@ static void importWine(const fs::path& root) {
     auto user=getpwuid(getuid());
     if(!user) return;
     auto source=prefix/"drive_c"/"users"/user->pw_name/"AppData"/"Local"/"Revline";
-    for(auto dir=source;dir!=prefix;dir=dir.parent_path())
+    if(isLink(prefix)) return;
+    auto dir=prefix;
+    for(auto& part:source.lexically_relative(prefix)) {
+        dir/=part;
         if(!fs::is_directory(dir)||isLink(dir)) return;
+    }
     fs::create_directories(root);
     for(auto name:{"profile.txt","modded-profile.txt","crew.txt","modded-crew.txt"}) {
         auto file=source/name;
@@ -68,6 +72,9 @@ static void importWine(const fs::path& root) {
                 fs::copy_file(e.path(),dest);
             }
             fs::rename(stage,to);
+            auto marker=from.parent_path()/"seeded";
+            if(fs::is_regular_file(marker)&&!isLink(marker)&&!fs::exists(to.parent_path()/"seeded"))
+                std::ofstream(to.parent_path()/"seeded")<<"1";
         } catch(...) { fs::remove_all(stage); throw; }
     }
     std::ofstream(done)<<"1\n";

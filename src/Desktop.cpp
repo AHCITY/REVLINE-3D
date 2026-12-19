@@ -216,7 +216,14 @@ bool Desktop::applyDisplay(const DisplayConfig& config) {
                     SDL_SetWindowPosition(window,bounds.x+(bounds.w-w+l-r)/2,bounds.y+(bounds.h-h+t-b)/2);
             }
         }
-        if(!SDL_SetWindowSize(window,w,h)||(!hidden&&!SDL_SyncWindow(window))) return false;
+        if(!SDL_SetWindowSize(window,w,h)||!SDL_SyncWindow(window)) return false;
+        // GLX and EGL can retain the old drawable until the first swap. Hidden
+        // captures never present frames through the normal driving loop.
+        if(hidden&&(usingDriver("x11")||usingDriver("wayland"))) {
+            SDL_PumpEvents();
+            SDL_GL_SetSwapInterval(0);
+            if(!SDL_GL_SwapWindow(window)) return false;
+        }
     }
     return SDL_GetWindowSizeInPixels(window,&width,&height)&&width>0&&height>0;
 }

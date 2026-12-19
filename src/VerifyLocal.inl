@@ -117,7 +117,8 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
         auto frame=[&] {updateTeam(all,1./60);render(1.f/60);};
         for(int i=0;i<45;++i) frame();
         std::string title=std::to_string(n)+"-seat simulated drive";
-        profileRender(report,desktop_.width,desktop_.height,1,frame,title.c_str());
+        if(smoke_) for(int i=0;i<960;++i) updateTeam(all,1./60);
+        else profileRender(report,desktop_.width,desktop_.height,1,frame,title.c_str());
         check(team_.elapsed==16.75f&&team_.racers[n-1].elapsed==team_.elapsed,"match clock stays in sync during benchmark");
         if(n==4) check(shot(1920,1080,"47-night"),"wet-night shared drive");
     }
