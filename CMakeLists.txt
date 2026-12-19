@@ -82,6 +82,7 @@ if(REV_GAME)
   target_link_libraries(Revline PRIVATE rev_desktop rev_network)
   if(WIN32)
     target_sources(Revline PRIVATE assets/Revline.rc)
+    target_link_options(Revline PRIVATE -municode)
   endif()
   if(BUILD_TESTING)
     add_test(NAME VerifyGame COMMAND Revline --smoke "${CMAKE_BINARY_DIR}/qa-game")
@@ -111,3 +112,10 @@ endforeach()
 configure_file(mods/sprint.gt/sprint.obj mods/sprint.gt/sprint.obj COPYONLY)
 install(FILES mods/sprint.gt/sprint.obj DESTINATION mods/sprint.gt COMPONENT Player)
 install(FILES LICENSE.txt Credits.md README.md Modding.md Multiplayer.md DESTINATION . COMPONENT Player)
+
+if(REV_MANAGER AND REV_GAME)
+  add_custom_target(portable
+    COMMAND "${CMAKE_COMMAND}" "-Droot=${CMAKE_BINARY_DIR}" "-Dversion=${PROJECT_VERSION}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/Package.cmake"
+    DEPENDS Revline RevlineManager VERBATIM)
+endif()

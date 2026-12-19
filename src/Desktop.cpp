@@ -216,10 +216,22 @@ bool Desktop::applyDisplay(const DisplayConfig& config) {
                     SDL_SetWindowPosition(window,bounds.x+(bounds.w-w+l-r)/2,bounds.y+(bounds.h-h+t-b)/2);
             }
         }
-        if(!SDL_SetWindowSize(window,w,h)||!SDL_SyncWindow(window)) return false;
+        if(hidden&&usingDriver("wayland")&&(w!=width||h!=height)) {
+            // A hidden Wayland surface never gets a compositor configure.
+            // Allocate its EGL drawable at the capture size and retain all
+            // existing textures and display lists in the original context.
+            auto fresh=SDL_CreateWindow("Revline",w,h,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN|SDL_WINDOW_BORDERLESS);
+            if(!fresh) return false;
+            if(!SDL_GL_MakeCurrent(fresh,gl_)) {
+                SDL_DestroyWindow(fresh);
+                return false;
+            }
+            SDL_DestroyWindow(window);
+            window=fresh;
+        } else if(!SDL_SetWindowSize(window,w,h)||!SDL_SyncWindow(window)) return false;
         // GLX and EGL can retain the old drawable until the first swap. Hidden
         // captures never present frames through the normal driving loop.
-        if(hidden&&(usingDriver("x11")||usingDriver("wayland"))) {
+        if(hidden&&usingDriver("x11")) {
             SDL_PumpEvents();
             SDL_GL_SetSwapInterval(0);
             if(!SDL_GL_SwapWindow(window)) return false;
