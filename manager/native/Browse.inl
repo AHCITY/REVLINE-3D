@@ -5,7 +5,7 @@ void browse(float x,float w,float h) {
     label(x,84,section,27,white,true,w-230);
     if(action("folder",x+w-195,81,39,34,"","folder_plus")) pick(true);
     tooltip("Install a folder");
-    if(action("install",x+w-148,81,148,34,"Install files","download",highlight,mint)) pick(false);
+    if(action("install",x+w-148,81,148,34,"Install files","download",highlight,accentInk)) pick(false);
     rect(x,133,w,38,surface,6);
     image(icons.at("search"),x+12,144,16,16,muted);
     ui::SetCursorScreenPos(pt(x+32,133));
@@ -31,7 +31,7 @@ void browse(float x,float w,float h) {
         ui::EndPopup();
     }
     ui::PopStyleVar();
-    if(action("active",x+cat+7,183,80,32,"Enabled","",onlyActive?highlight:surface,onlyActive?mint:muted)) {
+    if(action("active",x+cat+7,183,80,32,"Enabled","",onlyActive?highlight:surface,onlyActive?accentInk:muted)) {
         onlyActive=!onlyActive;browser.dirty=reveal=true;
     }
     if(action("sort",x+w-111,183,33,32,"",browser.sort==1?"stack_2":browser.sort==2?"arrow_down":"arrow_up",surface,muted)){
@@ -40,7 +40,7 @@ void browse(float x,float w,float h) {
     tooltip(browser.sort==0?"A to Z   /   Sort by type":browser.sort==1?"Type   /   Sort Z to A":"Z to A   /   Sort A to Z");
     for(int i=0;i<2;++i) {
         bool chosen=grid==(i==0);
-        if(action(i?"list":"grid",x+w-70+i*37,183,33,32,"",i?"list":"layout_grid",chosen?highlight:surface,chosen?mint:muted)){
+        if(action(i?"list":"grid",x+w-70+i*37,183,33,32,"",i?"list":"layout_grid",chosen?highlight:surface,chosen?accentInk:muted)){
             grid=!i;reveal=true;saveState();
         }
         tooltip(i?"List":"Grid");
@@ -101,10 +101,10 @@ void browse(float x,float w,float h) {
             float tx=grid?left+12:left+iw+21,ty=grid?iy+ph+(theme.compact?7:12):y+(bottom-y-38)/2;
             label(tx,ty,p.title,16,white,true,left+cw-tx-31);
             label(tx,ty+21,p.problem.empty()?p.kind+"  /  "+p.version:"Check package",14,p.problem.empty()?muted:amber,false,left+cw-tx-11);
-            if(id==selected)ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),mint,6*scale,0,1.6f*scale);
+            if(id==selected)ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),accentInk,6*scale,0,1.6f*scale);
             if(isStar)image(icons.at("star"),grid?tx-1:left+cw-48,grid?ty-23:ty+1,16,16,amber);
             auto pos=pt(left+cw-18,ty+9);
-            if(enabled)ui::GetWindowDrawList()->AddCircleFilled(pos,4*scale,mint);
+            if(enabled)ui::GetWindowDrawList()->AddCircleFilled(pos,4*scale,accentInk);
             else ui::GetWindowDrawList()->AddCircle(pos,4*scale,muted);
             if(hover&&ui::IsMouseDoubleClicked(0))change=id;
             if(hover&&ui::GetItemRectSize().x>0&&ui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ui::SetTooltip("%s\n%s",p.title.c_str(),p.author.c_str());
@@ -137,7 +137,7 @@ void inspector(float x,float w,float h) {
         label(x,141,"Select a package",20,muted,true);return;
     }
     auto& p=lib.items.at(selected);bool active=lib.enabled(selected),star=browser.stars.count(selected);
-    label(x,90,p.kind,15,mint,true,w-82);
+    label(x,90,p.kind,15,accentInk,true,w-82);
     if(action("star",x+w-72,79,32,32,"","star",rail,star?amber:muted))favorite(selected);
     tooltip(star?"Remove favorite":"Add favorite");
     if(action("open",x+w-34,79,34,32,"","external_link",rail,muted)) openFolder(p.folder);
@@ -146,18 +146,22 @@ void inspector(float x,float w,float h) {
     label(x,150,p.author+"   /   v"+p.version,15,muted,false,w);
     float ph=std::min({w*9/16,h-386,315.f}),line=183+ph;
     previewPane(p,x,178,w,ph);
-    if(action("toggle",x,line+9,w-90,38,active?"Enabled":"Enable",active?"check":"plus",active?highlight:mint,active?mint:bg))toggle(selected);
+    if(action("toggle",x,line+9,w-90,38,active?"Enabled":"Enable",active?"check":"plus",active?highlight:accentInk,active?accentInk:bg))toggle(selected);
     tooltip(active?"Disable this package":"Enable with required packages");
     if(action("update",x+w-82,line+9,37,38,"","refresh"))pick(false,selected);
     tooltip("Update from file");
     if(action("remove",x+w-37,line+9,37,38,"","trash",surface,muted)&&confirm("Move "+p.title+" to Archive?")) {
-        auto id=selected;lib.remove(id);choose(""); refresh();notify("Moved to Archive");return;
+        auto id=selected;
+        lib.remove(id);
+        if(active)slot.clear();
+        choose("");refresh();saveState();
+        notify("Moved to Archive");return;
     }
     tooltip("Move to Archive");
     line+=62;
-    if(action("overview",x,line,82,33,"Overview","",rail,details?muted:mint))details=false;
-    if(action("details",x+90,line,85,33,"Package","",rail,details?mint:muted))details=true;
-    rect(x,line+34,w,1,edge);rect(x+(details?90:0),line+33,82,2,mint);
+    if(action("overview",x,line,82,33,"Overview","",rail,details?muted:accentInk))details=false;
+    if(action("details",x+90,line,85,33,"Package","",rail,details?accentInk:muted))details=true;
+    rect(x,line+34,w,1,edge);rect(x+(details?90:0),line+33,82,2,accentInk);
     ui::SetCursorScreenPos(pt(x,line+50));
     ui::PushID(selected.c_str());
     ui::BeginChild(details?"info":"summary",pt(w,h-line-95));
@@ -176,7 +180,7 @@ void inspector(float x,float w,float h) {
         for(auto& id:p.manifest.overrides)lineOf("Overrides   "+id,muted);
         for(auto& text:p.info)lineOf(text,muted);
         lineOf(p.tags,muted);
-        lineOf(p.manifest.gameplay?"Shared with other drivers":"Local only",mint);
+        lineOf(p.manifest.gameplay?"Shared with other drivers":"Local only",accentInk);
         lineOf(problem,amber);
     }else {
         lineOf(p.summary,white);
@@ -184,7 +188,7 @@ void inspector(float x,float w,float h) {
         if(p.summary.empty()&&p.description.empty())for(auto& text:p.info)lineOf(text,muted);
     }
     lineOf(p.problem,amber);
-    ui::PushStyleColor(ImGuiCol_TextLink,mint);
+    ui::PushStyleColor(ImGuiCol_TextLink,accentInk);
     if(!p.website.empty()&&ui::TextLink("Website"))SDL_OpenURL(p.website.c_str());
     ui::PopStyleColor();
     ui::PopTextWrapPos();ui::EndChild();ui::PopID();

@@ -23,7 +23,7 @@ void frame(){
         if(action("current",x+w-380,14,160,36,current(),"stack_2",rail,muted))go("Profiles");
         if(action("stock",x+w-214,14,72,36,"Stock","",surface,muted))lib.launch(true);
         tooltip("Launch without mods");
-        if(action("play",x+w-132,14,112,36,"Play","player_play",mint,bg))lib.launch(false,slot);
+        if(action("play",x+w-132,14,112,36,"Play","player_play",accentInk,bg))lib.launch(false,slot);
         if(ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_O,ImGuiInputFlags_RouteGlobal))pick(false);
         static const std::map<std::string,std::string> navIcon={{"Library","package"},{"Favorites","star"},{"Profiles","stack_2"},{"Workshop","code"},{"Health","circle_check"},{"Settings","settings"}};
         int i=0;
@@ -32,9 +32,9 @@ void frame(){
             if(i==5)y=h-99;
             bool active=section==tab;
             ui::PushID(tab.c_str());
-            if(action("tab",nav+11,y,48,47,"",navIcon.at(tab),active?highlight:rail,active?mint:muted))go(tab);
+            if(action("tab",nav+11,y,48,47,"",navIcon.at(tab),active?highlight:rail,active?accentInk:muted))go(tab);
             tooltip(tab.c_str());
-            if(active)rect(nav+(theme.flip?67:0),y+10,3,27,mint);
+            if(active)rect(nav+(theme.flip?67:0),y+10,3,27,accentInk);
             ui::PopID();++i;
         }
         if(section=="Library"||section=="Favorites") {

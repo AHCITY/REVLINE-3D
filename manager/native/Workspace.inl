@@ -7,6 +7,8 @@ fs::path project;
 char title[64]{},projectId[65]{},find[128]{};
 int command=0;
 bool focusFind=false,requestFind=false;
+using Choice=std::pair<std::string,std::function<void()>>;
+std::vector<Choice> choices;
 std::future<std::string> job;
 std::map<std::string,ImFont*> fonts;
 
@@ -14,13 +16,29 @@ static ImU32 color(const std::string& hex) {
     auto v=std::stoul(hex,nullptr,16);
     return IM_COL32((v>>16)&255,(v>>8)&255,v&255,255);
 }
+static ImU32 tint(ImU32 from,ImU32 to,float fraction) {
+    auto channel=[&](int shift){
+        int a=(from>>shift)&255,b=(to>>shift)&255;
+        return int(a+(b-a)*fraction+.5f);
+    };
+    return IM_COL32(channel(0),channel(8),channel(16),255);
+}
 void style(){
+    if(!styleDirty)return;
+    styleDirty=false;
     const auto light=theme.light;
-    bg=color(theme.background);mint=color(theme.accent);
-    rail=color(light?"FFFFFF":"171C23");surface=color(light?"E2E8F0":"202730");
-    highlight=color(light?"C9DFE0":"213D3C");edge=color(light?"CCD5DF":"323C49");
-    white=color(light?"12212C":"F1F4F7");muted=color(light?"46596C":"ACB8C6");
-    amber=color(light?"8E3900":"FFBC7C");
+    bg=color(theme.background);accentInk=color(theme.accent);
+    // A neutral hierarchy leaves the actual car previews uncoloured.
+    rail=light?color("FFFFFF"):tint(bg,color("FFFFFF"),.037f);
+    white=color(light?"18191C":"F6F6F7");
+    surface=light?tint(bg,color("101114"),.052f):tint(bg,white,.079f);
+    edge=tint(surface,white,light?.087f:.083f);
+    muted=tint(surface,white,light?.71f:.66f);
+    highlight=tint(rail,accentInk,light?.115f:.146f);
+    hoverTint=tint(rail,accentInk,light?.16f:.205f);
+    primaryHover=tint(accentInk,white,.145f);
+    selectedText=tint(accentInk,white,light?.19f:.15f);
+    amber=color(light?"9A3819":"FFD375");
     auto& s=ui::GetStyle();
     s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=9;s.ScrollbarRounding=5;
     s.FrameRounding=5;s.PopupRounding=7;s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;
@@ -28,13 +46,22 @@ void style(){
     paint(ImGuiCol_Text,white);paint(ImGuiCol_TextDisabled,muted);
     paint(ImGuiCol_WindowBg,bg);paint(ImGuiCol_Header,highlight);paint(ImGuiCol_HeaderHovered,edge);
     paint(ImGuiCol_HeaderActive,highlight);paint(ImGuiCol_FrameBg,surface);paint(ImGuiCol_FrameBgHovered,edge);
-    paint(ImGuiCol_PopupBg,rail);paint(ImGuiCol_Border,edge);paint(ImGuiCol_NavCursor,mint);
-    paint(ImGuiCol_ScrollbarBg,rail);paint(ImGuiCol_ScrollbarGrab,edge);
-    paint(ImGuiCol_ScrollbarGrabHovered,muted);paint(ImGuiCol_ScrollbarGrabActive,mint);
+    paint(ImGuiCol_PopupBg,rail);paint(ImGuiCol_Border,edge);paint(ImGuiCol_NavCursor,accentInk);
+    paint(ImGuiCol_TextSelectedBg,tint(surface,accentInk,.28f));
+    paint(ImGuiCol_TextLink,selectedText);paint(ImGuiCol_CheckMark,accentInk);
+    paint(ImGuiCol_FrameBgActive,highlight);paint(ImGuiCol_Button,surface);
+    paint(ImGuiCol_ButtonHovered,edge);paint(ImGuiCol_ButtonActive,highlight);
+    paint(ImGuiCol_Separator,edge);paint(ImGuiCol_DragDropTarget,accentInk);
+    paint(ImGuiCol_SliderGrab,accentInk);paint(ImGuiCol_SliderGrabActive,primaryHover);
+    paint(ImGuiCol_ScrollbarBg,rail);paint(ImGuiCol_ScrollbarGrab,tint(surface,white,.25f));
+    s.HoverDelayShort=.075f;s.HoverDelayNormal=.125f;
+    paint(ImGuiCol_ScrollbarGrabHovered,muted);paint(ImGuiCol_ScrollbarGrabActive,accentInk);
 }
 void setTheme(const Theme& t) {
-    theme=Theme::parse(t.encode());
-    savePreference(lib,"appearance.rvtheme",theme.encode());
+    auto next=Theme::parse(t.encode());
+    savePreference(lib,"appearance.rvtheme",next.encode());
+    theme=std::move(next);
+    styleDirty=true;
 }
 void setup(){
     fonts["Barlow"]=regular;
@@ -60,25 +87,37 @@ void setup(){
 #endif
     try {
         if(plain(lib.home/"appearance.rvtheme"))theme=Theme::parse(read(lib.home/"appearance.rvtheme",4096));
+    }catch(const std::exception& e){notify(e.what());}
+    try {
         if(plain(lib.home/"browser.ini")){
             std::istringstream f(read(lib.home/"browser.ini",262144));
             for(std::string row;std::getline(f,row);){
+                if(!row.empty()&&row.back()=='\r')row.pop_back();
                 if(row=="list")browser.grid=false;
+                if(row=="sort=1"||row=="sort=2")browser.sort=row.back()-'0';
+                if(row=="enabled=1")onlyActive=true;
+                if(row.rfind("category=",0)==0)category=row.substr(9);
+                if(row.rfind("selected=",0)==0&&lib.items.count(row.substr(9)))selected=row.substr(9);
                 if(row.rfind("star=",0)==0)browser.stars.insert(row.substr(5));
                 if(row.rfind("slot=",0)==0)slot=row.substr(5);
             }
         }
     }catch(const std::exception& e){notify(e.what());}
     style();browser.rebuild(lib);reloadProfiles();
+    if(!browser.categories.count(category))category.clear();
 }
 void saveState(){
     std::string text=std::string(browser.grid?"grid\n":"list\n")+"slot="+slot+"\n";
+    text+="sort="+std::to_string(browser.sort)+"\nenabled="+(onlyActive?"1":"0")+"\n";
+    if(category.find_first_of("\r\n")==category.npos)text+="category="+category+"\n";
+    if(!selected.empty())text+="selected="+selected+"\n";
     for(auto& id:browser.stars)text+="star="+id+"\n";
+    require(text.size()<=262144,"Browser preferences are full.");
     savePreference(lib,"browser.ini",text);
 }
 void reloadProfiles(){
     sets=profiles.list();
-    if(std::none_of(sets.begin(),sets.end(),[&](auto& p){return p.name==slot&&p.problem.empty()&&p.ids==lib.active;}))slot.clear();
+    if(std::none_of(sets.begin(),sets.end(),[&](auto& p){return p.name==slot;}))slot.clear();
 }
 std::string current()const{return lib.active.empty()?"Vanilla":slot.empty()?"Custom selection":slot;}
 void activate(const std::string& name){
@@ -96,7 +135,10 @@ void toggle(const std::string& id){
 }
 void clearFilters(){category.clear();onlyActive=false;search[0]=0;browser.dirty=reveal=true;}
 void go(std::string tab){
-    if(tab!=section) {section=std::move(tab);clearFilters();}
+    if(tab!=section) {
+        if(tab=="Library"||tab=="Favorites"){search[0]=0;browser.dirty=reveal=true;}
+        section=std::move(tab);
+    }
 }
 void tooltip(const char* text) {
     if(ui::IsItemHovered(ImGuiHoveredFlags_DelayShort)){ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(9,6));ui::SetTooltip("%s",text);ui::PopStyleVar();}
@@ -154,22 +196,23 @@ void palette(float width,float height){
         ui::SetNextItemWidth(-1);
         bool changed=ui::InputTextWithHint("##command","Find content, profiles or actions",find,sizeof find);
         if(changed)command=0;
-        auto q=lower(find);
-        using Choice=std::pair<std::string,std::function<void()>>;
-        std::vector<Choice> choices;
-        auto add=[&](std::string title,std::function<void()> fn){
-            if(lower(title).find(q)!=std::string::npos)choices.emplace_back(title,std::move(fn));
-        };
-        add("Launch Revline",[&]{lib.launch(false,slot);});add("Play stock",[&]{lib.launch(true);});
-        add("Install files",[&]{pick(false);});add("Check library",[&]{checkHealth();});
-        for(auto tab:theme.tabs)add("Go to   /   "+tab,[this,tab]{go(tab);});
-        for(auto& p:sets)add("Apply profile   /   "+p.name,[this,n=p.name]{activate(n);});
-        for(auto& [id,keywords]:browser.index){
-            auto& p=lib.items.at(id);
-            if(keywords.find(q)!=std::string::npos){
-                choices.emplace_back(p.kind+"   /   "+p.title+"   /   "+id,[this,id]{go("Library");clearFilters();choose(id);});
+        if(resetScroll||changed||choices.empty()){
+            auto q=lower(find);
+            choices.clear();
+            auto add=[&](std::string title,std::function<void()> fn){
+                if(lower(title).find(q)!=std::string::npos)choices.emplace_back(title,std::move(fn));
+            };
+            add("Launch Revline",[&]{lib.launch(false,slot);});add("Play stock",[&]{lib.launch(true);});
+            add("Install files",[&]{pick(false);});add("Check library",[&]{checkHealth();});
+            for(auto tab:theme.tabs)add("Go to   /   "+tab,[this,tab]{go(tab);});
+            for(auto& p:sets)add("Apply profile   /   "+p.name,[this,n=p.name]{activate(n);});
+            for(auto& [id,keywords]:browser.index){
+                auto& p=lib.items.at(id);
+                if(keywords.find(q)!=std::string::npos){
+                    choices.emplace_back(p.kind+"   /   "+p.title+"   /   "+id,[this,id]{go("Library");clearFilters();choose(id);});
+                }
+                add((lib.enabled(id)?"Disable   /   ":"Enable   /   ")+p.title+"   /   "+id,[this,id]{toggle(id);});
             }
-            add((lib.enabled(id)?"Disable   /   ":"Enable   /   ")+p.title+"   /   "+id,[this,id]{toggle(id);});
         }
         int prev=command;
         if(ui::IsKeyPressed(ImGuiKey_UpArrow))--command;
@@ -183,7 +226,7 @@ void palette(float width,float height){
         while(clip.Step())for(int i=clip.DisplayStart;i<clip.DisplayEnd;++i){
             ui::PushID(i);auto p=ui::GetCursorScreenPos();
             if(ui::Selectable("##pick",i==command,0,pt(0,34)))execute=choices[i].second;
-            label(p.x/scale+10,p.y/scale+8,choices[i].first,16,i==command?mint:white,false,484);
+            label(p.x/scale+10,p.y/scale+8,choices[i].first,16,i==command?accentInk:white,false,484);
             ui::PopID();
         }
         ui::EndChild();
@@ -191,5 +234,6 @@ void palette(float width,float height){
         ui::EndPopup();
     }
     ui::PopStyleVar();
+    if(!ui::IsPopupOpen("Commands"))choices.clear();
     if(execute)execute();
 }

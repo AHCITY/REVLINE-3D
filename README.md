@@ -14,7 +14,9 @@ Dynamic audio blends real engine recordings with throttle, gear, weather and cam
 
 ## Mods
 
-Open **RevlineManager** to preview and enable mods, then select **Launch Revline**. Includes Amber instruments, Low overhead and Sprint GT. Opening **Revline** directly always starts the original game. Modded scores are saved separately.
+Open **RevlineManager** to preview and enable mods, then select **Play**. Seven examples include two cars, a highway, a weather variant, two instrument layouts and a performance preset. Opening **Revline** directly always starts the original game. Modded scores are saved separately.
+
+Windows saves scores, controls, settings and installed mods in `Documents\Revline`. Linux uses `$XDG_DATA_HOME/revline` (normally `~/.local/share/revline`). Keep this folder when replacing the game.
 
 [Controls](Multiplayer.md) · [Modding guide](Modding.md) · [Build guide](https://github.com/AHCITY/REVLINE-3D/blob/codex/native-2/docs/Build.md) · [Credits](Credits.md)
 

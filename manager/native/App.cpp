@@ -4,6 +4,8 @@
 #include "Workshop.h"
 #include <future>
 #include <functional>
+#include <iostream>
+#include <iostream>
 #include "Paths.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -59,10 +61,9 @@ void SDLCALL picked(void* ctx,const char* const* files,int) {
     d.done=true;
     SDL_Event ev{}; ev.type=SDL_EVENT_USER; SDL_PushEvent(&ev);
 }
-ImU32 bg=IM_COL32(16,21,28,255),rail=IM_COL32(23,30,39,255),
-    surface=IM_COL32(33,44,56,255),highlight=IM_COL32(38,58,66,255),edge=IM_COL32(48,64,76,255),
-    muted=IM_COL32(163,187,205,255),mint=IM_COL32(112,235,209,255),white=IM_COL32(238,245,252,255),
-    amber=IM_COL32(255,184,108,255),shade=IM_COL32(10,16,23,200);
+// Shared by the one native window. Installed by App::style before the first frame.
+ImU32 bg,rail,surface,highlight,edge,muted,accentInk,white,amber,selectedText,hoverTint,primaryHover;
+constexpr ImU32 shade=IM_COL32(10,16,23,200);
 struct Texture {
     GLuint id=0;
     int w=0,h=0;
@@ -93,6 +94,8 @@ struct App {
     int page=0;
     bool details=false,onlyActive=false,reveal=true;
     Uint64 expires=0;
+    bool styleDirty=true;
+    float custom[3]{};
     float scale=1;
     ImVec2 pt(float x,float y) const {return {roundf(x*scale),roundf(y*scale)};}
     App(Library& l,SDL_Window* w):lib(l),window(w) {
@@ -118,7 +121,7 @@ struct App {
     }
     void notify(std::string msg) {status=std::move(msg); expires=SDL_GetTicks()+5000;}
     void refresh() {
-        browser.rebuild(lib);reloadProfiles();
+        choices.clear();browser.rebuild(lib);reloadProfiles();
         gallery.reset(lib);
         images.clear(); hero.clear(); problem.clear();
         page=0; reveal=true;
@@ -236,9 +239,14 @@ struct App {
                 const std::string& glyph={},ImU32 fill=surface,ImU32 ink=white) {
         ui::SetCursorScreenPos(pt(x,y));
         bool clicked=ui::InvisibleButton(id,pt(w,h),ImGuiButtonFlags_EnableNav);
-        bool hover=ui::IsItemHovered()||ui::IsItemFocused();
+        bool hover=ui::IsItemHovered();
         if(ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        rect(x,y,w,h,hover?(fill==mint?white:edge):fill,6);
+        auto face=fill;
+        if(hover)face=fill==accentInk?primaryHover:fill==highlight?hoverTint:fill==shade?shade:edge;
+        rect(x,y,w,h,face,6);
+        if(ui::IsItemFocused()&&ui::GetIO().NavVisible)
+            ui::GetWindowDrawList()->AddRect(pt(x,y),pt(x+w,y+h),accentInk,6*scale,0,1.5f*scale);
+        if(ink==accentInk&&fill!=accentInk)ink=selectedText;
         auto width=std::min(w-6-(glyph.empty()?0:title.empty()?18:26),bold->CalcTextSizeA(15*scale,9999,0,title.c_str()).x/scale);
         float left=x+std::max(4.f,(w-width-(glyph.empty()?0:title.empty()?18:26))/2);
         if(!glyph.empty()) {image(icons.at(glyph),left,y+h/2-9,18,18,ink); left+=26;}
@@ -280,13 +288,31 @@ struct App {
 };
 
 
-int gui(Library& lib,const fs::path& capture,bool bench=false) {
+int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
     require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
-    auto window=SDL_CreateWindow("Revline Content Manager",1180,810,
+    int initialW=1180,initialH=810;bool maximized=false;
+    try {
+        if(plain(lib.home/"window.ini")){
+            std::istringstream placement(read(lib.home/"window.ini",1024));
+            int w,h; bool full;
+            if(placement>>w>>h>>full&&w>=800&&h>=520&&w<=16384&&h<=8640){
+                SDL_Rect usable{};
+                if(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable)){
+                    initialW=std::clamp(w,800,std::max(800,usable.w));
+                    initialH=std::clamp(h,520,std::max(520,usable.h-42));
+                }
+                maximized=full;
+            }
+        }
+    } catch(const std::exception&) {
+        // A damaged placement preference must not prevent access to the library.
+        initialW=1180;initialH=810;maximized=false;
+    }
+    auto window=SDL_CreateWindow("Revline Content Manager",initialW,initialH,
         SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIDDEN|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     require(window!=nullptr,SDL_GetError());
     SDL_SetWindowMinimumSize(window,800,520);
@@ -302,7 +328,17 @@ int gui(Library& lib,const fs::path& capture,bool bench=false) {
         int renders=0,scene=0;
         Uint64 idleStart=0;
         Names drops;
-        if(capture.empty()) SDL_ShowWindow(window);
+        if(capture.empty()){
+            SDL_ShowWindow(window);
+            if(maximized)SDL_MaximizeWindow(window);
+        }
+        if(reopen) {
+            require(app.theme.light&&app.theme.flip&&app.theme.compact&&app.theme.wide&&app.theme.font=="System"&&
+                    app.theme.accent=="006756"&&app.theme.tabs.front()=="Profiles","Appearance did not survive restart");
+            require(!app.browser.grid&&app.browser.stars.count("strata.rs")&&app.browser.sort==2&&
+                    app.slot=="Weekend"&&app.selected=="strata.rs","Library choices did not survive restart");
+            app.go("Settings");
+        }
         Uint64 activeUntil=SDL_GetTicks()+160;
         auto start=SDL_GetTicks();
         Uint64 frameNs=0;
@@ -318,6 +354,11 @@ int gui(Library& lib,const fs::path& capture,bool bench=false) {
                             if(stamp!=app.stamp){app.stamp=stamp;app.log="Project files changed. Validate before exporting.";app.notify("Project files changed");}
                         }catch(const std::exception& error){app.notify(error.what());}
                     }
+                    if(e.type==SDL_EVENT_WINDOW_MAXIMIZED)maximized=true;
+                    if(e.type==SDL_EVENT_WINDOW_RESTORED)maximized=false;
+                    if(e.type==SDL_EVENT_WINDOW_RESIZED&&!maximized&&e.window.data1>=800&&e.window.data2>=520){
+                        initialW=e.window.data1;initialH=e.window.data2;
+                    }
                     if(e.type==SDL_EVENT_QUIT||e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) run=false;
                     if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<=median::maxActivePackages) drops.emplace_back(e.drop.data);
                     if(e.type==SDL_EVENT_DROP_COMPLETE) {
@@ -326,7 +367,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false) {
                         drops.clear();
                     }
                 } while(SDL_PollEvent(&e));
-                activeUntil=SDL_GetTicks()+100;
+                activeUntil=SDL_GetTicks()+170;
             } else if(SDL_GetTicks()>=activeUntil&&(capture.empty()||idleStart)) {
                 if(!app.staging.valid()&&!app.job.valid()&&(app.status.empty()||SDL_GetTicks()<app.expires)) continue;
             }
@@ -358,31 +399,32 @@ int gui(Library& lib,const fs::path& capture,bool bench=false) {
                 if(SDL_GetTicks()-start>45000) throw std::runtime_error("Capture timed out.");
                 bool ready=app.images.size()>=4;
                 for(auto& kv:app.images) if(!kv.second.id) ready=false;
-                if((ready&&renders>=2)||(scene&&scene!=4)) {
+                if((reopen&&renders>=2)||(ready&&renders>=2)||(scene&&scene!=4)) {
                     if(scene==4) require(!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Escape did not close palette.");
                     if(scene==2) require(ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Ctrl+K failed.");
                     if(scene==1||scene==3){++scene;SDL_GL_SwapWindow(window);continue;}
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
-                    const char* file=scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":"Health.bmp";
+                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
                     require(ok&&glGetError()==GL_NO_ERROR,"Manager screenshot failed.");
+                    if(reopen)break;
                     if(scene==2) {
                         app.browser.grid=false;app.theme.compact=true;
                         app.favorite("strata.rs");app.choose("strata.rs");
                         SDL_SetWindowSize(window,832,540);
                     }
-                    if(scene==4){app.profiles.save("Weekend");app.reloadProfiles();app.go("Profiles");}
+                    if(scene==4){app.profiles.save("Weekend");app.reloadProfiles();app.activate("Weekend");app.go("Profiles");}
                     if(scene==5){
-                        app.setTheme(Theme::parse("format=1\nlight=1\naccent=006756\nbackground=F1F4F8\nfont=System\nright_rail=1\n"));
+                        app.setTheme(Theme::parse("format=1\nlight=1\naccent=006756\nbackground=F1F4F8\nfont=System\nright_rail=1\nwide_details=1\ncompact=1\ntabs=Profiles,Library,Favorites,Workshop,Health,Settings\n"));
                         app.go("Settings");
                     }
                     if(scene==6){SDL_SetWindowSize(window,1420,900);app.theme.font="Mono";app.go("Workshop");}
                     if(scene==7)app.go("Health");
-                    if(++scene>8)run=false;
+                    if(++scene>8){app.browser.sort=2;app.saveState();run=false;}
                 }
             }
             SDL_GL_SwapWindow(window);
@@ -391,6 +433,10 @@ int gui(Library& lib,const fs::path& capture,bool bench=false) {
             ++renders;
             if(renders==1&&!capture.empty()) std::ofstream(capture/"manager.txt",std::ios::app)
                 <<"First frame after UI setup "<<SDL_GetTicks()-start<<" ms\n";
+        }
+        if(capture.empty()){
+            app.saveState();
+            savePreference(lib,"window.ini",std::to_string(initialW)+" "+std::to_string(initialH)+" "+(maximized?"1\n":"0\n"));
         }
     }
     ImGui_ImplOpenGL2_Shutdown();ImGui_ImplSDL3_Shutdown();ui::DestroyContext();
@@ -411,6 +457,10 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
         game+=".exe";
 #endif
+        if(argc==2&&std::string(argv[1])=="--prepare-data") {
+            std::cout<<median::dataRoot().u8string()<<'\n';
+            return 0;
+        }
         if(auto result=workshopCLI(argc,argv,game);result>=0)return result;
         if(argc==3) {
             if(std::string(argv[1])=="--bench") {
@@ -443,8 +493,19 @@ int main(int argc,char** argv) {
                 test.init();
                 if(!snapshot) {
                     auto t=Theme::parse(Theme{}.encode());
-                    require(t.tabs.size()==6,"Theme defaults");
-                    for(auto bad:{"format=2","format=1\nfont=../../foreign","format=1\naccent=000000","format=1\ntabs=Library,Library","format=1\ncommand=test"}) {
+                    require(t.tabs.size()==6&&t.accent=="FFA34D"&&t.background=="111113","Theme defaults");
+                    for(const auto& a:accents) {
+                        t.accent=a.dark;
+                        for(bool day:{true,false}) {
+                            t.mode(day);
+                            require(t.accent==a.forMode(day)&&Theme::parse(t.encode()).encode()==t.encode(),
+                                    "Palette did not survive a mode change and restart.");
+                        }
+                    }
+                    t.selectAccent("F2D264");t.background="15181E";
+                    for(int i=0;i<4;++i){t.mode(!t.light);t=Theme::parse(t.encode());}
+                    require(t.accent=="F2D264"&&t.background=="15181E","Custom palette changed during mode switches.");
+                    for(auto bad:{"format=2","format=1\nalternate_accent=FFFFFF","format=1\nfont=../../foreign","format=1\naccent=000000","format=1\ntabs=Library,Library","format=1\ncommand=test"}) {
                         bool rejected=false;
                         try {Theme::parse(bad);} catch(const std::exception&){rejected=true;}
                         require(rejected,"Invalid theme accepted.");
@@ -455,7 +516,10 @@ int main(int argc,char** argv) {
                     workshopChecks(test);
                 }
                 verify(output,test,snapshot);
-                return snapshot?gui(test,output):0;
+                if(!snapshot)return 0;
+                if(auto rc=gui(test,output))return rc;
+                Library restarted(work.dir,game);restarted.init();
+                return gui(restarted,output,false,true);
             }
         }
         Library lib(median::dataRoot()/"Manager",game);
@@ -467,6 +531,8 @@ int main(int argc,char** argv) {
     } catch(const std::exception& e) {
         if(!output.empty()) {
             std::ofstream(output/"manager.txt",std::ios::app)<<"FAIL "<<e.what()<<'\n';
+            std::fprintf(stderr,"%s\n",e.what());
+        } else if(argc==2&&std::string(argv[1])=="--prepare-data") {
             std::fprintf(stderr,"%s\n",e.what());
         } else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Revline Content Manager",e.what(),nullptr);
         return 1;
