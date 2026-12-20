@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Gallery.h"
 #include "Content.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
@@ -13,6 +14,13 @@
 namespace manager {
 namespace {
 constexpr size_t MiB=1024*1024;
+constexpr size_t packageBytes=64*MiB, batchBytes=256*MiB, orderBytes=16384;
+bool existsEntry(const fs::path& path) {
+    std::error_code ec;
+    auto kind=fs::symlink_status(path,ec);
+    if(ec&&ec!=std::errc::no_such_file_or_directory) throw std::runtime_error("Cannot inspect "+path.u8string());
+    return fs::exists(kind);
+}
 std::string trim(const std::string& s) {
     auto a=s.find_first_not_of(" \t\r\n");
     return a==s.npos ? "" : s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);
@@ -46,41 +54,38 @@ Package parse(const fs::path& file) {
     Package p;
     p.folder=p.images=file.parent_path();
     std::map<std::string,std::string> fields;
-    const std::set<std::string> shared{"api","id","name","version","author","license","requires","car","widget","prop"};
     const std::set<std::string> details{"fps_limit","draw_scale","power","grip","rain","night","traffic_density"};
     unsigned stages=0, props=0;
     bool dial=false, traffic=false;
-    auto manifest=read(file,65536);
-    require(manifest.find('\0')==manifest.npos,"Invalid manifest encoding.");
-    for (auto& line:split(manifest,'\n')) {
-        auto sep=line.find('=');
-        if (line.empty()||line[0]=='#'||line[0]==';'||sep==line.npos) continue;
-        auto key=trim(line.substr(0,sep)), value=trim(line.substr(sep+1));
+    p.manifest=median::parseManifest(read(file,median::maxManifestBytes));
+    p.claims=p.manifest.claims;
+    for (const auto& row:p.manifest.entries) {
+        auto key=row.first;
+        const auto& value=row.second;
         fields[key]=value;
         stages+=key=="stage"; props+=key=="prop";
         dial|=key.rfind("dial_",0)==0; traffic|=key.rfind("traffic",0)==0;
-        if (key=="stage"||key=="route") p.claims.insert("map");
-        else if (!shared.count(key)&&key.rfind("x.",0)!=0) p.claims.insert(key);
         if (details.count(key)) {
             std::replace(key.begin(),key.end(),'_',' ');
             p.info.push_back(key+"  "+value);
         }
     }
-    p.id=fields["id"];
+    p.id=p.manifest.id;
     require(token(p.id),"Invalid package ID.");
     p.title=fields.count("name")?fields["name"]:p.id;
     p.author=fields.count("author")?fields["author"]:"Local package";
     p.version=fields["version"];
-    p.needs=split(fields["requires"],',');
-    for (auto& id:p.needs) require(token(id),"Invalid dependency name.");
+    for(const auto& dep:p.manifest.required) p.needs.push_back(dep.id);
     p.kind=fields["x.type"];
-    if (p.kind.empty()) p.kind=p.claims.count("map")?"Highway":fields.count("car")||fields.count("player")?"Car":
+    if (p.kind.empty()) p.kind=(p.claims.count("stage")||p.claims.count("route"))?"Highway":fields.count("car")||fields.count("player")?"Car":
         fields.count("widget")||fields.count("accent")||dial?"Instruments":
         fields.count("fps_limit")||fields.count("draw_scale")?"Performance":traffic?"Traffic":"Environment";
     p.summary=fields["x.summary"]; p.description=fields["x.description"]; p.license=fields["license"];
     require(p.kind.size()<=42&&p.summary.size()<=240&&p.description.size()<=4000,"Catalogue text is too long.");
     for (size_t pos=0;(pos=p.description.find("\\n",pos))!=std::string::npos;) p.description.replace(pos++,2,"\n");
-    if (!fields["x.min_version"].empty()) p.compatibility="Revline "+fields["x.min_version"]+"+";
+    p.compatibility="API "+std::to_string(p.manifest.api);
+    if(!p.manifest.game.empty()) p.compatibility+=" / Revline "+p.manifest.game;
+    else if (!fields["x.min_version"].empty()) p.compatibility+=" / Revline "+fields["x.min_version"]+"+";
     p.website=fields["x.website"];
     require(p.website.empty()||website(p.website),"Use an HTTPS website URL.");
     p.icon=fields["x.icon"];
@@ -99,11 +104,8 @@ Package parse(const fs::path& file) {
     return p;
 }
 void inspect(const fs::path& folder) {
-    // Use the game's actual validator. Content is never accessed from thumbnail jobs.
-    median::content=median::Content{};
     std::ostringstream log;
     bool valid=median::validatePackage(folder,log,true);
-    median::content=median::Content{};
     require(valid,trim(log.str()));
 }
 std::string nonce() {
@@ -111,7 +113,7 @@ std::string nonce() {
     return std::to_string(rd())+"-"+std::to_string(rd());
 }
 void mkdirSafe(const fs::path& dir) {
-    fs::create_directories(dir);
+    if(!existsEntry(dir)) fs::create_directories(dir);
     require(plain(dir,true),"Linked directories are unsupported.");
 }
 } // namespace
@@ -136,13 +138,14 @@ std::string read(const fs::path& file,size_t limit) {
     return data;
 }
 void write(const fs::path& file,const std::string& bytes) {
+    if(existsEntry(file)) require(plain(file)&&fs::hard_link_count(file)==1,"Cannot write a linked file.");
     std::ofstream stream(file,std::ios::binary|std::ios::trunc);
     stream.write(bytes.data(),bytes.size());
     stream.close();
     require(bool(stream),"Write failed: "+file.filename().u8string());
 }
 Temporary::Temporary(const fs::path& parent):dir(parent/("tmp-"+nonce())) {
-    require(fs::create_directory(dir),"Cannot create staging area.");
+    require(plain(parent,true)&&fs::create_directory(dir),"Cannot create staging area.");
 }
 Temporary::~Temporary() {
     std::error_code ec;
@@ -155,13 +158,13 @@ struct Zip {
     ~Zip() { mz_zip_reader_end(&archive); }
 };
 void extract(const fs::path& archive,const fs::path& target) {
-    auto data=read(archive,32*MiB);
+    auto data=read(archive,packageBytes);
     Zip zip;
     auto z=&zip.archive;
     require(mz_zip_reader_init_mem(z,data.data(),data.size(),0),"Invalid ZIP.");
     auto count=mz_zip_reader_get_num_files(z);
-    require(count<=512,"Too many files in ZIP.");
-    size_t budget=32*MiB;
+    require(count<=4096,"Too many files in ZIP.");
+    size_t budget=batchBytes;
     std::set<std::string> names;
     for (mz_uint i=0;i<count;++i) {
         mz_zip_archive_file_stat stat{};
@@ -172,7 +175,16 @@ void extract(const fs::path& archive,const fs::path& target) {
         std::replace(name.begin(),name.end(),'\\','/');
         require(names.insert(lower(name)).second&&name.front()!='/'&&name.find("//")==name.npos,"Unsafe or repeated ZIP path.");
         auto kind=(stat.m_external_attr>>16)&0170000;
-        require(!kind||kind==0100000||kind==0040000,"Linked ZIP entries are unsupported.");
+        require((!kind||kind==(stat.m_is_directory?0040000u:0100000u))&&!(stat.m_external_attr&0x400),
+                "Linked ZIP entries are unsupported.");
+        require(mz_zip_validate_file(z,i,MZ_ZIP_FLAG_VALIDATE_HEADERS_ONLY),"Mismatched ZIP headers.");
+        for(size_t start=0;start<name.size();) {
+            auto end=name.find('/',start);
+            auto part=name.substr(start,end-start);
+            require(part==trim(part),"Ambiguous whitespace in ZIP path.");
+            if(end==name.npos)break;
+            start=end+1;
+        }
         auto components=split(name,'/');
         require(!components.empty()&&components.size()<=8,"Too many ZIP subfolders.");
         fs::path out=target;
@@ -183,7 +195,9 @@ void extract(const fs::path& archive,const fs::path& target) {
         }
         if (stat.m_is_directory) { mkdirSafe(out); continue; }
         auto size=stat.m_uncomp_size;
-        require(size<=budget&&size<=(image(name)?12:2)*MiB,"ZIP exceeds safe expansion limits.");
+        auto ext=lower(out.extension().u8string());
+        size_t limit=image(name)?12*MiB:ext==".obj"?8*MiB:2*MiB;
+        require(size<=budget&&size<=limit,"ZIP exceeds safe expansion limits.");
         budget-=size;
         mkdirSafe(out.parent_path());
         require(!fs::exists(out),"Duplicate archive filename.");
@@ -194,14 +208,18 @@ void extract(const fs::path& archive,const fs::path& target) {
 }
 void findPackages(const fs::path& dir,std::vector<fs::path>& files,int depth,int& count) {
     require(depth<=7&&plain(dir,true),"Folder is linked or too deep.");
-    if (fs::exists(dir/"mod.ini")) { files.push_back(dir/"mod.ini"); return; }
+    if (existsEntry(dir/"mod.ini")) {
+        require(plain(dir/"mod.ini"),"Expected regular mod.ini.");
+        files.push_back(dir/"mod.ini"); return;
+    }
     for (const auto& child:fs::directory_iterator(dir)) {
-        require(++count<=350,"Select a smaller folder.");
+        require(++count<=4096,"Select a smaller folder.");
+        require(!median::isLink(child.path()),"Linked package paths are unsupported.");
         if (child.is_directory()) findPackages(child.path(),files,depth+1,count);
     }
 }
 fs::path wrapObject(const fs::path& file,const fs::path& dir) {
-    auto data=read(file,2*MiB);
+    auto data=read(file,8*MiB);
     std::istringstream rows(data);
     float half=0,front=0,rear=0;
     for (std::string line;std::getline(rows,line);) {
@@ -225,7 +243,7 @@ fs::path wrapObject(const fs::path& file,const fs::path& dir) {
 Library::Library(const fs::path& managerHome,const fs::path& executable):
     home(managerHome), game(executable), root(home/"Packages"), stock(game.parent_path()/"mods"), cache(home/"Previews") {}
 
-Names Library::stage(const fs::path& input,const Temporary& temp) const {
+Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedBytes) const {
     std::vector<fs::path> manifests;
     auto ext=lower(input.extension().u8string());
     bool single=false;
@@ -238,40 +256,76 @@ Names Library::stage(const fs::path& input,const Temporary& temp) const {
     } else if (ext==".ini") { manifests.push_back(input); single=true; }
     else if (ext==".obj") manifests.push_back(wrapObject(input,temp.dir/"object"));
     else throw std::runtime_error("Choose a ZIP, package folder, INI or vehicle OBJ.");
-    require(!manifests.empty()&&manifests.size()<=32,"Choose a folder or ZIP with 1-32 packages.");
+    require(!manifests.empty()&&manifests.size()<=median::maxActivePackages,"No packages or too many packages in one import.");
     Names ids;
-    size_t total=0;
+    size_t total=stagedBytes?*stagedBytes:0;
     mkdirSafe(temp.dir/"new");
     for (auto& file:manifests) {
         auto p=parse(file);
         auto out=temp.dir/"new"/p.id;
         require(fs::create_directory(out),"Repeated ID: "+p.id);
-        auto manifest=read(file,65536);
+        auto manifest=read(file,median::maxManifestBytes);
+        size_t size=0;
+        auto account=[&](size_t bytes){
+            require(total<=batchBytes&&bytes<=batchBytes-total,"Import exceeds 256 MiB.");
+            require(bytes<=packageBytes-size,"Package "+p.id+" exceeds 64 MiB.");
+            total+=bytes;
+            size+=bytes;
+        };
+        account(manifest.size());
         write(out/"mod.ini",manifest);
-        total+=manifest.size();
-        std::set<std::string> media;
-        for (auto& name:p.gallery) media.insert(lower(name));
-        if (!p.icon.empty()) media.insert(lower(p.icon));
+        std::map<std::string,std::string> needed;
+        auto expect=[&](const std::string& name) {
+            require(token(lower(name)),"Invalid asset name.");
+            auto [it,added]=needed.emplace(lower(name),name);
+            require(added||it->second==name,"Asset names differ only by case.");
+        };
+        for(auto& name:p.gallery) expect(name);
+        if(!p.icon.empty()) expect(p.icon);
+        for(auto& [key,value]:p.manifest.entries) {
+            if(key=="prop") expect(split(value,',').at(0));
+            if(key=="car"||key=="player"||key.rfind("traffic.",0)==0) {
+                auto parts=split(value,',');
+                require(parts.size()>=2,"Expected a vehicle filename.");
+                expect(parts[1]);
+            }
+        }
+        std::set<std::string> seen;
         size_t entries=0;
-        for (auto& child:fs::directory_iterator(p.folder)) {
-            require(++entries<=(single?16384:512),"Too many files in package.");
-            auto name=child.path().filename().u8string();
+        auto source=p.folder.empty()?fs::path("."):p.folder;
+        require(plain(source,true),"Select a regular package directory.");
+        for(auto& child:fs::directory_iterator(source)) {
+            require(++entries<=(single?16384:4096),"Too many files in package.");
+            auto name=child.path().filename().u8string(), folded=lower(name);
+            if(!single) {
+                require(!median::isLink(child.path()),"Linked package entry: "+name);
+                require(folded!="mod.ini"||name=="mod.ini","Use lowercase mod.ini.");
+            }
+            if(folded=="mod.ini"||!token(folded)) continue;
             auto suffix=lower(child.path().extension().u8string());
-            if (lower(name)=="mod.ini"||!token(lower(name))) continue;
-            bool picture=media.count(lower(name));
-            if (!picture&&!(suffix==".obj"&&(!single||manifest.find(name)!=manifest.npos))&&
-                !(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
-            auto data=read(child.path(),(picture?12:2)*MiB);
-            total+=data.size();
-            require(total<=32*MiB,"Package exceeds 32 MiB.");
+            auto ref=needed.find(folded);
+            if(ref!=needed.end()) require(ref->second==name,"Filename case mismatch: "+name);
+            bool picture=ref!=needed.end()&&image(name);
+            bool model=suffix==".obj"&&(!single||ref!=needed.end());
+            if(!picture&&!model&&!(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
+            require(seen.insert(folded).second,"Duplicate filename: "+name);
+            auto data=read(child.path(),(picture?12:model?8:2)*MiB);
+            account(data.size());
+            if(picture) decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1);
             write(out/fs::u8path(name),data);
         }
+        // Creator-provided previews are optional. Missing media falls back to
+        // a game render and is reported by health(). Models are mandatory.
+        for(auto& [key,name]:needed)
+            require(image(name)||seen.count(key),"Missing asset in "+p.id+": "+name);
         inspect(out);
         ids.push_back(p.id);
     }
+    if(stagedBytes)*stagedBytes=total;
     return ids;
 }
 void Library::load() {
+    require(plain(home,true)&&plain(root,true),"Invalid library location.");
     items.clear(); active.clear();
     for (auto& entry:fs::directory_iterator(root)) {
         auto dir=entry.path();
@@ -281,13 +335,15 @@ void Library::load() {
         try {
             p=parse(dir/"mod.ini");
             require(p.id==id,"Package ID and folder differ.");
-            inspect(dir);
+            // Resolution only needs graph metadata. Do not retain large route
+            // rows or decode assets during library indexing.
+            decltype(p.manifest.entries){}.swap(p.manifest.entries);
             // Supply missing gallery metadata for identical 1.x bundled packages in memory only.
             auto sample=stock/id/"mod.ini";
-            if (p.icon.empty()&&p.gallery.empty()&&p.summary.empty()&&p.website.empty()&&plain(sample)) {
+            if (p.icon.empty()&&p.gallery.empty()&&p.summary.empty()&&p.website.empty()&&plain(stock,true)&&plain(stock/id,true)&&plain(sample)) {
                 auto base=[](auto file) {
                     Names lines;
-                    for (auto& row:split(read(file,65536),'\n')) if (row.rfind("x.",0)!=0) lines.push_back(row);
+                    for (auto& row:split(read(file,median::maxManifestBytes),'\n')) if (row.rfind("x.",0)!=0) lines.push_back(row);
                     return lines;
                 };
                 if (base(dir/"mod.ini")==base(sample)) {
@@ -304,12 +360,42 @@ void Library::load() {
         }
         items.emplace(id,std::move(p));
     }
-    if (fs::exists(root/"enabled.txt")) for (auto& id:split(read(root/"enabled.txt",8192),'\n'))
-        if (items.count(id)&&!enabled(id)) active.push_back(id);
+    activationProblem.clear();
+    orderFile.clear();
+    hadOrderFile=false;
+    try {
+        hadOrderFile=existsEntry(root/"enabled.txt");
+        if(hadOrderFile)orderFile=read(root/"enabled.txt",orderBytes);
+        size_t line=0;
+        for(auto& id:split(orderFile,'\n')) {
+            ++line;
+            if(id.empty()||id.front()=='#') continue;
+            require(token(id)&&id!="enabled.txt","Invalid package ID at line "+std::to_string(line)+".");
+            require(!enabled(id),"Duplicate "+id+" at line "+std::to_string(line)+".");
+            require(active.size()<median::maxActivePackages,"Too many active packages.");
+            active.push_back(id);
+        }
+    } catch(const std::exception& e) {
+        active.clear();
+        activationProblem="Packages/enabled.txt: "+std::string(e.what())+" Restore or correct it, then reopen Manager.";
+    }
+    for(auto& id:active)if(!items.count(id)) {
+        auto& missing=items[id];
+        missing.id=missing.title=id; missing.kind="Unavailable"; missing.version="?";
+        missing.problem="Missing package: "+id+". Reinstall it or disable it.";
+    }
+}
+void Library::checkOrderFile() const {
+    require(activationProblem.empty(),activationProblem);
+    auto path=root/"enabled.txt";
+    require(plain(home,true)&&plain(root,true)&&existsEntry(path)==hadOrderFile&&
+            (!hadOrderFile||read(path,orderBytes)==orderFile),
+            "Packages/enabled.txt changed. Reopen Manager before saving.");
 }
 void Library::init() {
     mkdirSafe(home); mkdirSafe(root); mkdirSafe(cache); mkdirSafe(home/"Archive");
-    if (!fs::exists(home/"seeded")&&plain(stock,true)) {
+    recover();
+    if (!existsEntry(home/"seeded")&&plain(stock,true)) {
         for (auto id:{"sprint.gt","amber.dials","lightweight","northline","prism.bay"}) {
             if (!plain(stock/id,true)||fs::exists(root/id)) continue;
             Temporary temp(home);
@@ -325,28 +411,53 @@ bool Library::enabled(const std::string& id) const {
     return std::find(active.begin(),active.end(),id)!=active.end();
 }
 Names Library::resolve(const Names& ids) const {
-    Names order;
-    std::set<std::string> stack;
-    std::map<std::string,std::string> owners;
-    std::function<void(const std::string&)> visit=[&](const std::string& id) {
-        if (std::find(order.begin(),order.end(),id)!=order.end()) return;
-        require(stack.insert(id).second,"Circular dependency: "+id);
-        require(order.size()+stack.size()<=32,"At most 32 active packages.");
-        require(items.count(id),"Missing dependency: "+id);
-        auto& p=items.at(id);
-        require(p.problem.empty(),p.problem);
-        for (auto& dep:p.needs) visit(dep);
-        for (auto& key:p.claims) {
-            auto [it,inserted]=owners.emplace(key,id);
-            if (!inserted) throw std::runtime_error(p.title+" conflicts with "+items.at(it->second).title+" ("+key+").");
-        }
-        stack.erase(id);
-        order.push_back(id);
+    // Reference just the selected closure. Checking one card in a 1,000-package
+    // catalogue doesn't copy or iterate the entire library.
+    std::map<std::string,const median::Manifest*> available;
+    std::function<void(const std::string&)> include=[&](const std::string& id) {
+        if(available.count(id)) return;
+        auto it=items.find(id);
+        if(it==items.end()) return; // Resolver identifies the requesting edge.
+        auto& p=it->second;
+        require(p.problem.empty(),id+": "+p.problem);
+        require(available.size()<median::maxActivePackages,"Active package budget exceeded.");
+        available.emplace(id,&p.manifest);
+        for(auto& dep:p.manifest.required) include(dep.id);
     };
-    for (auto& id:ids) visit(id);
-    return order;
+    for(auto& id:ids) include(id);
+    return median::resolveManifestRefs(available,ids);
+}
+Names Library::health() const {
+    // Explicit, read-only audit. Startup only indexes manifests.
+    Library fresh(home,game);
+    Names issues;
+    try { fresh.load(); }
+    catch(const std::exception& e) {return {e.what()};}
+    for(auto& entry:fs::directory_iterator(root))
+        if(median::isLink(entry.path()))issues.push_back(entry.path().filename().u8string()+" / Linked paths cannot be used.");
+    for(auto& [id,p]:fresh.items) {
+        try {
+            fresh.resolve({id});
+            inspect(p.folder);
+            auto names=p.gallery;
+            if(!p.icon.empty())names.push_back(p.icon);
+            for(auto& name:names) {
+                auto bytes=read(p.images/fs::u8path(name),12*MiB);
+                decode(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),1);
+            }
+        } catch(const std::exception& e) {issues.push_back(id+" / "+e.what());}
+    }
+    try {
+        require(fresh.activationProblem.empty(),fresh.activationProblem);
+        fresh.resolve(fresh.active);
+        std::ostringstream log;
+        if(existsEntry(root/"enabled.txt")&&!median::validateSet(root,"enabled.txt",log))
+            issues.push_back("Enabled set / "+trim(log.str()));
+    } catch(const std::exception& e) {issues.push_back("Enabled set / "+std::string(e.what()));}
+    return issues;
 }
 void Library::save(const Names& ids) {
+    checkOrderFile();
     auto order=resolve(ids);
     auto name="order-"+nonce()+".txt";
     std::string text;
@@ -354,11 +465,12 @@ void Library::save(const Names& ids) {
     try {
         write(root/name,text);
         std::ostringstream errors;
-        bool ok=median::mountContent(root,name,errors);
-        median::content=median::Content{};
+        bool ok=median::validateSet(root,name,errors);
         require(ok,trim(errors.str()));
         require(median::replaceFile(root/name,root/"enabled.txt"),"Could not save the load order.");
         active.swap(order);
+        hadOrderFile=true;
+        orderFile.swap(text);
     } catch (...) {
         std::error_code ec;
         fs::remove(root/name,ec);
@@ -375,39 +487,105 @@ void Library::toggle(const std::string& id) {
     }
     save(ids);
 }
-void Library::commit(const Names& ids,const Temporary& temp) {
-    auto backup=home/"Archive"/nonce();
-    mkdirSafe(backup);
-    auto before=active;
-    Names moved, installed;
+// A transaction directory is published by rename before touching live data.
+// Its presence means roll back. The final rename to Archive is the commit
+// point. On restart even a partially completed rollback can be retried.
+void Library::recover() {
+    auto tx=home/"Transaction", previous=tx/"previous", rejected=tx/"rejected";
+    if(!existsEntry(tx)) return;
+    require(plain(tx,true)&&plain(previous,true)&&plain(rejected,true)&&
+            plain(root,true)&&plain(home/"Archive",true),"Cannot safely recover the interrupted install.");
+    auto rows=split(read(tx/"plan.txt",orderBytes),'\n');
+    require(rows.size()>=2&&rows.size()<=median::maxActivePackages+1&&
+            (rows.front()=="REV2 1"||rows.front()=="REV2 0"),"Invalid install recovery plan.");
+    bool hadOrder=rows.front()=="REV2 1";
+    auto order=hadOrder?read(tx/"order.txt",orderBytes):std::string();
+    std::set<std::string> seen;
+    for(size_t i=1;i<rows.size();++i) {
+        auto& row=rows[i];
+        require(row.size()>1&&(row[0]=='+'||row[0]=='='),"Malformed recovery entry.");
+        auto id=row.substr(1);
+        require(token(id)&&id!="enabled.txt"&&seen.insert(id).second,"Unsafe recovery entry.");
+        for(auto& dir:{root,previous,rejected})
+            require(!existsEntry(dir/id)||plain(dir/id,true),"Unexpected recovery path: "+id);
+        require(row[0]!='='||existsEntry(previous/id)||existsEntry(root/id),"Missing backup: "+id);
+    }
+    for(size_t i=1;i<rows.size();++i) {
+        auto id=rows[i].substr(1);
+        if(rows[i][0]=='='&&!existsEntry(previous/id)) continue; // untouched or restored
+        if(existsEntry(root/id)) {
+            require(!existsEntry(rejected/id),"Recovery conflict: "+id);
+            fs::rename(root/id,rejected/id);
+        }
+        if(rows[i][0]=='=')fs::rename(previous/id,root/id);
+    }
+    auto enabled=root/"enabled.txt";
+    if(existsEntry(enabled)) {
+        require(plain(enabled),"Cannot restore load order safely.");
+        if(!hadOrder||read(enabled,orderBytes)!=order)
+            fs::rename(enabled,tx/("rejected-order-"+nonce()+".txt"));
+    }
+    if(hadOrder&&!existsEntry(enabled)) {
+        Temporary temp(home);
+        write(temp.dir/"order.txt",order);
+        fs::rename(temp.dir/"order.txt",enabled);
+    }
+    fs::rename(tx,home/"Archive"/("recovered-"+nonce()));
+}
+void Library::transact(const Names& ids,const Temporary* incoming,const Names& selection) {
+    checkOrderFile();
+    auto tx=home/"Transaction",enabled=root/"enabled.txt";
+    require(plain(home,true)&&plain(root,true)&&plain(home/"Archive",true)&&!existsEntry(tx),
+            "Restart Manager to recover the previous operation.");
+    require(!ids.empty()&&ids.size()<=median::maxActivePackages,"Invalid number of packages.");
+    Temporary work(home);
+    auto prepared=work.dir/"plan";
+    mkdirSafe(prepared/"previous"); mkdirSafe(prepared/"rejected");
+    bool hadOrder=existsEntry(enabled);
+    if(hadOrder) write(prepared/"order.txt",read(enabled,orderBytes));
+    std::string plan=hadOrder?"REV2 1\n":"REV2 0\n";
+    std::set<std::string> seen;
+    for(auto& id:ids) {
+        require(token(id)&&id!="enabled.txt"&&seen.insert(id).second,"Invalid transaction ID.");
+        bool exists=existsEntry(root/id);
+        require(!exists||plain(root/id,true),"Cannot replace a linked package.");
+        if(incoming) {
+            auto dir=incoming->dir/"new"/id;
+            require(plain(dir,true),"Missing staged package: "+id);
+            inspect(dir);
+        } else require(exists,"Package missing. Disable it instead.");
+        plan+=(exists?"=":"+")+id+"\n";
+    }
+    write(prepared/"plan.txt",plan);
+    fs::rename(prepared,tx);
     try {
-        for (auto& id:ids) {
-            require(token(id)&&plain(temp.dir/"new"/id,true),"Invalid staged package.");
-            if (fs::exists(root/id)) {
-                fs::rename(root/id,backup/id);
-                moved.push_back(id);
-            }
-            fs::rename(temp.dir/"new"/id,root/id);
-            installed.push_back(id);
+        for(auto& id:ids) {
+            if(existsEntry(root/id))fs::rename(root/id,tx/"previous"/id);
+            if(incoming)fs::rename(incoming->dir/"new"/id,root/id);
         }
         load();
-        for (auto& id:ids) require(items.at(id).problem.empty(),items.at(id).problem);
-        save(before);
-    } catch (...) {
-        for (auto& id:installed) fs::rename(root/id,temp.dir/"new"/id);
-        for (auto& id:moved) fs::rename(backup/id,root/id);
+        if(incoming)for(auto& id:ids) require(items.at(id).problem.empty(),items.at(id).problem);
+        save(selection);
+        if(!incoming)for(auto& id:ids)items.erase(id);
+        fs::rename(tx,home/"Archive"/nonce());
+    } catch(...) {
+        recover();
         load();
         throw;
     }
-    if (moved.empty()) { std::error_code ec; fs::remove(backup,ec); }
+}
+void Library::commit(const Names& ids,const Temporary& temp) {
+    auto before=active;
+    transact(ids,&temp,before);
 }
 void Library::remove(const std::string& id) {
-    auto& p=items.at(id);
     auto before=active;
-    if (enabled(id)) toggle(id);
-    try { fs::rename(p.folder,home/"Archive"/(id+"-"+nonce())); }
-    catch (...) { save(before); throw; }
-    items.erase(id);
+    if(enabled(id)) {
+        before.erase(std::find(before.begin(),before.end(),id));
+        auto remaining=resolve(before);
+        require(std::find(remaining.begin(),remaining.end(),id)==remaining.end(),"Disable dependent packages first.");
+    }
+    transact({id},nullptr,before);
 }
 void Library::launch(bool stockOnly) {
     require(plain(game),"Keep Revline and its Manager together in the same directory.");

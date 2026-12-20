@@ -147,15 +147,16 @@ struct App {
     }
     void install(const Names& files,const std::string& expected) {
         if(files.empty()) return;
-        require(files.size()<=32,"Install at most 32 packages at once.");
+        require(files.size()<=median::maxActivePackages,"Too many packages in one operation.");
+        size_t stagedBytes=0;
         Temporary t(lib.home);
         fs::create_directory(t.dir/"new");
         Names ids;
         std::string changed;
         for(auto& file:files) {
             Temporary batch(t.dir);
-            for(auto& id:lib.stage(fs::u8path(file),batch)) {
-                require(ids.size()<32&&!fs::exists(t.dir/"new"/id),"Duplicate ID or too many packages.");
+            for(auto& id:lib.stage(fs::u8path(file),batch,&stagedBytes)) {
+                require(ids.size()<median::maxActivePackages&&!fs::exists(t.dir/"new"/id),"Duplicate ID or too many packages.");
                 fs::rename(batch.dir/"new"/id,t.dir/"new"/id);
                 if(lib.items.count(id)) changed+="\n"+lib.items.at(id).title+"   v"+lib.items.at(id).version;
                 ids.push_back(id);
@@ -333,7 +334,7 @@ struct App {
         }
         auto& p=lib.items.at(selected);
         auto active=lib.enabled(selected);
-        try {auto ids=lib.active;ids.push_back(selected);lib.resolve(ids);}
+        try {auto ids=lib.active;if(!active)ids.push_back(selected);lib.resolve(ids);}
         catch(const std::exception& e) {reason=e.what();}
         auto kind=p.kind;
         for(char& c:kind) if(c>='a'&&c<='z') c-=32;
@@ -412,7 +413,7 @@ struct App {
             if(action("launch",width-195,height-50,175,38,"Launch Revline","player_play",mint,bg)) lib.launch(false);
         } catch(const std::exception& e) { notify(e.what()); }
         if(SDL_GetTicks()>=expires) status.clear();
-        std::string hint=!status.empty()?status:!reason.empty()?reason:"Drop a ZIP, folder, INI or vehicle OBJ to install";
+        std::string hint=!status.empty()?status:!lib.activationProblem.empty()?lib.activationProblem:!reason.empty()?reason:"Drop a ZIP, folder, INI or vehicle OBJ to install";
         label(25,height-39,hint,15,!status.empty()||!reason.empty()?amber:muted,false,width-363);
         if(ui::IsMouseHoveringRect(pt(22,height-52),pt(width-344,height-12))) ui::SetTooltip("%s",hint.c_str());
         ui::End();ui::PopFont();
@@ -450,7 +451,7 @@ int gui(Library& lib,const fs::path& capture) {
                 do {
                     ImGui_ImplSDL3_ProcessEvent(&e);
                     if(e.type==SDL_EVENT_QUIT||e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) run=false;
-                    if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<33) drops.emplace_back(e.drop.data);
+                    if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<=median::maxActivePackages) drops.emplace_back(e.drop.data);
                     if(e.type==SDL_EVENT_DROP_COMPLETE) {
                         try {app.install(drops,{});}
                         catch(const std::exception& error) {app.notify(error.what());}

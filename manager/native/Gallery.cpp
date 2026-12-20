@@ -4,6 +4,35 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <cstddef>
+
+// Limit decoder allocations including intermediate PNG inflation. Image
+// dimensions alone cannot bound compressed input's temporary memory.
+namespace {
+struct alignas(std::max_align_t) DecodeBlock { size_t bytes; };
+thread_local size_t decoding=0;
+void releasePixels(void* data) {
+    if(!data) return;
+    auto* header=static_cast<DecodeBlock*>(data)-1;
+    decoding-=header->bytes;
+    std::free(header);
+}
+void* allocatePixels(void* data,size_t bytes) {
+    constexpr size_t limit=224u*1024*1024;
+    auto* header=data?static_cast<DecodeBlock*>(data)-1:nullptr;
+    auto old=header?header->bytes:0;
+    if(bytes>limit-(decoding-old)) return nullptr;
+    auto* next=static_cast<DecodeBlock*>(std::realloc(header,sizeof(DecodeBlock)+bytes));
+    if(!next) return nullptr;
+    decoding=decoding-old+bytes;
+    next->bytes=bytes;
+    return next+1;
+}
+}
+#define STBI_MALLOC(n) allocatePixels(nullptr,n)
+#define STBI_FREE(p) releasePixels(p)
+#define STBI_REALLOC(p,n) allocatePixels(p,n)
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_BMP
@@ -86,6 +115,7 @@ fs::path key(const Library& library,const std::string& value) {
 }
 Image render(const Library& library,const Package& p,const std::string& order,const std::function<bool()>& cancelled) {
     require(plain(library.game),"Install the game beside the Manager to generate previews.");
+    require(plain(library.home,true)&&plain(library.root,true),"Invalid library location.");
     Temporary temp(library.home);
     auto filename=temp.dir.filename().u8string()+".txt";
     struct Order {
@@ -117,11 +147,12 @@ Image render(const Library& library,const Package& p,const std::string& order,co
 
 Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
     int w,h,n;
+    require(bytes&&count&&count<=32*1024*1024&&maxEdge>0&&maxEdge<=8192,"Invalid image size.");
     require(stbi_info_from_memory(bytes,int(count),&w,&h,&n)&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16777216,
             "Image too large or unreadable.");
     auto pixels=std::unique_ptr<unsigned char,decltype(&stbi_image_free)>(
         stbi_load_from_memory(bytes,int(count),&w,&h,&n,4),stbi_image_free);
-    require(bool(pixels),"Unsupported or corrupt image.");
+    require(pixels&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16777216,"Unsupported or corrupt image.");
     auto orient=rotation(bytes,count);
     bool flip=orient==6||orient==8;
     double ratio=std::min(1.,double(maxEdge)/std::max(w,h));
@@ -149,8 +180,10 @@ Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
     return out;
 }
 Image preview(const Library& lib,const std::string& id,int page,const std::function<bool()>& cancelled) {
+    require(plain(lib.home,true)&&plain(lib.cache,true)&&plain(lib.root,true),"Invalid library path.");
     auto& p=lib.items.at(id);
     require(p.problem.empty(),p.problem);
+    require(plain(p.images,true),"Missing or linked preview directory.");
     bool small=page<0;
     int limit=small?192:1600;
     Names candidates;
@@ -172,6 +205,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
         Names files;
+        require(plain(lib.items.at(dep).folder,true),"Invalid preview package.");
         for (auto& f:fs::directory_iterator(lib.items.at(dep).folder))
             if (plain(f.path())&&(f.path().extension()==".ini"||f.path().extension()==".obj")) files.push_back(stamp(f.path()));
         std::sort(files.begin(),files.end());

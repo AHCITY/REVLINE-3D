@@ -70,6 +70,82 @@ void verify(const fs::path& out,Library& lib,bool display) {
     }
     zip(archive,"mod.ini",std::string(2100000,'x'));
     rejects([&]{install(archive);});
+    zip(archive,"aliases /mod.ini",basic);
+    rejects([&]{install(archive);});
+    write(manifest,"api=1\nversion=1.0\nid=enabled.txt\n"); // reserved library path
+    rejects([&]{install(manifest);});
+    write(manifest,basic+"x.icon=broken.png\n");
+    write(lib.home/"broken.png","not a png");
+    rejects([&]{install(manifest);});
+    write(manifest,basic+"x.icon=ICON.png\n");
+    rejects([&]{install(manifest);}); // identical handling for case-sensitive and insensitive hosts
+    write(manifest,basic+"x.icon=absent.png\n");
+    install(manifest);
+    require(!lib.health().empty(),"Missing optional media reported without blocking fallback.");
+    lib.remove("check.mods");
+    write(manifest,"api=9\nversion=1.0.0\nid=future\n");
+    rejects([&]{install(manifest);});
+    const auto original=lib.active;
+    std::string plugin="api=2\nversion=1.1.0\nid=check.v2\ncapabilities=hud\n"
+        "requires=amber.dials@>=1.0.0 <2.0.0\noverrides=amber.dials\naccent=ff5500\n";
+    write(manifest,plugin);
+    install(manifest);
+    lib.toggle("check.v2");
+    require(lib.enabled("check.v2")&&lib.items.at("check.v2").manifest.api==2,"API 2 recognition");
+    require(lib.resolve({"check.v2","sprint.gt"})==lib.resolve({"sprint.gt","check.v2"}),"Canonical order");
+    require(lib.health().empty(),"Healthy resolved library");
+    auto enabled=lib.root/"enabled.txt";
+    auto previousOrder=read(enabled,16384);
+    auto basePath=lib.root/"check.v2";
+    auto installPath=lib.root/"added";
+    auto txn=lib.home/"Transaction";
+    fs::create_directories(txn/"previous");
+    fs::create_directory(txn/"rejected");
+    write(txn/"plan.txt","REV2 1\n=check.v2\n+added\n");
+    write(txn/"order.txt",previousOrder);
+    fs::rename(basePath,txn/"previous"/"check.v2");
+    fs::create_directory(basePath);
+    write(basePath/"mod.ini","invalid interrupted replacement");
+    fs::create_directory(installPath);
+    write(installPath/"mod.ini","api=1\nversion=1\nid=added\n");
+    write(enabled,"added\n");
+    lib.init();
+    require(!fs::exists(txn)&&!fs::exists(installPath)&&read(enabled,16384)==previousOrder&&
+            read(basePath/"mod.ini",16384)==plugin,"Interrupted batch recovered files and active order");
+    lib.remove("check.v2");
+    require(lib.active==original,"Removing API 2 restores prior load order");
+    auto sprint=lib.root/"sprint.gt"/"sprint.obj",absent=lib.home/"absent";
+    fs::rename(sprint,absent);
+    require(!lib.health().empty(),"Health reports missing asset");
+    rejects([&]{lib.save(lib.active);});
+    fs::rename(absent,sprint);
+    require(lib.health().empty(),"Restored asset clears diagnostic");
+    write(enabled,"missing.mod\n");
+    lib.load();
+    require(lib.enabled("missing.mod")&&!lib.health().empty(),"Missing enabled packages stay visible");
+    rejects([&]{lib.save(lib.active);});
+    write(manifest,"api=2\nid=missing.mod\nversion=1.2.0\n");
+    install(manifest);
+    require(lib.enabled("missing.mod")&&lib.health().empty(),"Installing missing active package repairs library");
+    lib.remove("missing.mod");
+    write(enabled,"invalid/entry\n");
+    rejects([&]{lib.save(original);});
+    lib.load();
+    require(!lib.activationProblem.empty()&&!lib.health().empty(),"Corrupt active set is reported.");
+    rejects([&]{lib.save(original);});
+    require(read(enabled,16384)=="invalid/entry\n","Invalid order is preserved.");
+    write(enabled,"");
+    lib.load();
+    lib.save(original);
+    lib.load();
+#ifndef _WIN32
+    auto linked=lib.home/"linked";
+    fs::create_directory(linked);
+    write(linked/"mod.ini",basic);
+    fs::create_symlink(enabled,linked/"unsafe.txt");
+    rejects([&]{install(linked);});
+#endif
+    log<<"PASS API 2 override, canonical order, activation validation, health, crash recovery, media and paths"<<std::endl;
     install(lib.stock/"lightweight");
     install(lib.stock/"sprint.gt"/"sprint.obj");
     lib.remove("local.sprint");

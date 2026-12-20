@@ -1,4 +1,5 @@
 #pragma once
+#include "Manifest.h"
 #include <filesystem>
 #include <map>
 #include <set>
@@ -24,6 +25,7 @@ struct Temporary {
     ~Temporary();
 };
 struct Package {
+    median::Manifest manifest;
     fs::path folder, images;
     std::string id, title, version, author, kind, problem, summary, description, license, website, icon;
     std::string compatibility="API 1";
@@ -35,17 +37,25 @@ struct Library {
     fs::path home, game, root, stock, cache;
     Catalog items;
     Names active;
+    std::string activationProblem;
     Library(const fs::path& managerHome, const fs::path& executable);
     void init();
     void load();
     bool enabled(const std::string& id) const;
     Names resolve(const Names& ids) const;
-    Names stage(const fs::path& input, const Temporary& temp) const;
+    Names stage(const fs::path& input, const Temporary& temp, size_t* stagedBytes=nullptr) const;
+    Names health() const;
     void commit(const Names& ids, const Temporary& temp);
     void toggle(const std::string& id);
     void remove(const std::string& id);
     void launch(bool stockOnly);
     void save(const Names& ids);
+private:
+    bool hadOrderFile=false;
+    std::string orderFile;
+    void checkOrderFile() const;
+    void recover();
+    void transact(const Names& ids,const Temporary* incoming,const Names& selection);
 };
 void verify(const fs::path& output, Library& library, bool display);
 } // namespace manager
