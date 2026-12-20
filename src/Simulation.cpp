@@ -27,6 +27,7 @@ float smooth(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
 } // namespace
 
 void Sim::reset(Mode selectedMode, std::uint32_t selectedSeed) {
+    tuning_=content.player.tuning.resolve(content.tune);
     halfWidth_=content.player.halfWidth;
     halfLength_=content.player.halfLength;
     trafficLimit_=trafficPerSeat;
@@ -189,7 +190,7 @@ void Sim::classicPlayer(const DriveInput& input) {
 // Road-relative handling. The assist asks for a rate across the road, not a
 // lane destination. Front/rear grip and yaw remain free to lag that request.
 void Sim::sportPlayer(const DriveInput& input) {
-    const auto& tune=content.tune;
+    const auto& tune=tuning_;
     const float speed=player.speed, pace=unit(speed/75.f);
     const float wet=weather_?content.condition(player.s,true):0.f;
     const float surface=(1-tune.wetLoss*wet)*(player.offRoad?.69f:1.f);

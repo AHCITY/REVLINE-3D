@@ -46,12 +46,12 @@ endif()
 install(FILES "${sdlsdk_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME SDL3.txt COMPONENT Player)
 
 add_library(rev_core STATIC src/Simulation.cpp src/Team.cpp src/Snapshot.cpp
-  src/Route.cpp src/Content.cpp src/Profile.cpp src/Paths.cpp)
+  src/Route.cpp src/Content.cpp src/ContentSync.cpp src/Manifest.cpp src/Profile.cpp src/Paths.cpp)
 target_include_directories(rev_core PUBLIC src)
 target_compile_definitions(rev_core PRIVATE REV_MAJOR=${PROJECT_VERSION_MAJOR}
     REV_MINOR=${PROJECT_VERSION_MINOR} REV_PATCH=${PROJECT_VERSION_PATCH})
 if(BUILD_TESTING)
-  foreach(test SnapshotTest Refresh PathsTest)
+  foreach(test SnapshotTest Refresh PathsTest ManifestTest ContentTest)
     add_executable(${test} tests/${test}.cpp)
     target_link_libraries(${test} PRIVATE rev_core)
     target_compile_options(${test} PRIVATE -UNDEBUG)
@@ -59,9 +59,8 @@ if(BUILD_TESTING)
   endforeach()
 endif()
 
-if(REV_NETWORK)
-  include(cmake/Network.cmake)
-endif()
+# The content verifier shares the pinned Mbed TLS SHA-256 implementation.
+include(cmake/Network.cmake)
 if(REV_GAME OR BUILD_TESTING)
   add_library(rev_desktop STATIC src/Desktop.cpp src/Controls.cpp src/Sound.cpp src/Crew.cpp)
   target_link_libraries(rev_desktop PUBLIC rev_core SDL3::SDL3 OpenGL::GL Threads::Threads)

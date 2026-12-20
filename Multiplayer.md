@@ -6,8 +6,14 @@ Choose **Multiplayer** to set a driver name, car and paint. Each PC controls one
 
 - **Local network** lists public hosts nearby. A private host shares an eight-character code. Join by IP is available for public hosts if discovery fails. LAN needs a trusted IPv4 network that allows peer traffic on UDP 42352. Guest Wi-Fi can isolate devices.
 - **Online** defaults to a public room. Select Private for an invitation-only drive. Wait for the host's code, then enter it under **Join room**. For an open session, both sides choose Public and the same channel from 1 to 99. Only one host can occupy a channel.
-- Everyone needs the same build and active mod files in the same order. For stock rooms, launch Revline directly. The game exchanges car choices, never mod files.
+- Use the same game build and gameplay packages. Library order, HUD colors and local performance presets can differ. Launch Revline directly for a stock room. Players never receive files from the host.
 - Guests select **Ready**. The host sets the mode and player collisions. Changing the rules resets readiness. The host starts the countdown once everyone is ready.
+
+## When a modded room refuses a join
+
+Match the package ID and version shown in the message. Enable a missing package or disable an extra one. For modified content, restore the same release from a trusted source. If the gameplay settings differ, compare the selected variants, required components and override declarations. Changing the display order cannot resolve a conflicting setup.
+
+Both LAN and Online compare the resolved gameplay configuration before assigning a car. Vehicles, traffic, physics, road geometry, stages, props, weather and referenced models are shared. HUD, scenery tints and rendering performance settings stay local. A mixed package still needs the same ID and version. The check establishes compatibility between cooperating players. It does not authenticate a publisher or detect a modified game executable.
 
 ## Scoring and controls
 

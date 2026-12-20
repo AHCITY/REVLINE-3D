@@ -102,7 +102,7 @@ void inspect(const fs::path& folder) {
     // Use the game's actual validator. Content is never accessed from thumbnail jobs.
     median::content=median::Content{};
     std::ostringstream log;
-    bool valid=median::checkPackage(folder,log,true);
+    bool valid=median::validatePackage(folder,log,true);
     median::content=median::Content{};
     require(valid,trim(log.str()));
 }

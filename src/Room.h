@@ -61,6 +61,11 @@ private:
     std::array<Pilot,4> pendingLights{};
     std::string pending;
     Identity identity;
+    // Freeze the mounted set before opening a transport. No file I/O during negotiation.
+    Digest fingerprint{};
+    std::vector<ModIdentity> sharedMods;
+    uint32_t inviteWindow{};
+    unsigned invites{};
     void parse(uint64_t from,const std::string& packet,Team& world);
     void send(uint64_t to,const std::string& data);
     void drop(int i,Team& world);

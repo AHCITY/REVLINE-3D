@@ -1,4 +1,5 @@
 #include "Room.h"
+#include <fstream>
 #include <rtc/rtc.hpp>
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -66,9 +67,28 @@ struct Fixture {
 };
 
 int run(std::string role,const std::string& code,const std::string& ip){
-    const bool loop=role=="loop",host=loop||role=="host"||role=="host-lan";
+    const bool modded=role=="loop-mods",loop=role=="loop"||modded,host=loop||role=="host"||role=="host-lan";
     const bool guest=loop||role=="guest"||role=="guest-lan",lan=role.find("-lan")!=role.npos;
     if(!host&&!guest)return 2;
+    Content guestProfile;
+    if(modded) {
+        namespace fs=std::filesystem;
+        const auto root=fs::temp_directory_path()/("revline-rtc-"+std::to_string(Time::now().time_since_epoch().count()));
+        if(!fs::create_directory(root)) return 1;
+        for(auto id:{"sprint.gt","amber.dials","lightweight"})
+            fs::copy(fs::path("mods")/id,root/id,fs::copy_options::recursive);
+        fs::create_directory(root/"touring");
+        std::ofstream(root/"touring"/"mod.ini")<<"api=2\nid=touring\nversion=1.0.0\ncapabilities=physics\nrequires=sprint.gt\noverrides=sprint.gt\npower=1.1\n";
+        auto load=[&](const char* selection) {
+            std::ofstream(root/"set.txt")<<selection;
+            return mountContent(root,"set.txt",std::cout)&&content.sharedMods.size()==2;
+        };
+        bool guestOK=load("amber.dials\ntouring\nsprint.gt\n");
+        guestProfile=content;
+        bool hostOK=load("sprint.gt\nlightweight\ntouring\n");
+        fs::remove_all(root);
+        if(!guestOK||!hostOK) return 1;
+    }
     std::unique_ptr<Fixture> signal;
     if(loop)signal=std::make_unique<Fixture>();
     const uint16_t port=signal?signal->server.port():0;
@@ -118,6 +138,7 @@ int run(std::string role,const std::string& code,const std::string& ip){
         }
         if(guest&&(!loop||ready)){
             if(!joined){
+                if(modded) content=guestProfile;
                 g.open(!lan,false,code,{"Guest",1,6},3,lan?lanAddress(ip):0,port);
                 joined=true;
             }

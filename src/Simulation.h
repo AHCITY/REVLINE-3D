@@ -80,6 +80,7 @@ private:
     float spawnTime_ = 0;
     float rearSpawnTime_ = 0;
 
+    Tuning tuning_;
     float halfWidth_ = .92f, halfLength_ = 2.22f;
     static constexpr std::size_t trafficPerSeat = 44;
     std::size_t trafficLimit_ = trafficPerSeat;

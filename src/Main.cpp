@@ -1284,7 +1284,7 @@ int main(int count,char** args) {
     std::ostringstream log;
     bool valid=true;
     // There is deliberately no implicit load order on a normal game launch.
-    if(check||inspect) valid=!path.empty()&&median::checkPackage(path,log,inspect);
+    if(check||inspect) valid=!path.empty()&&median::validatePackage(path,log,inspect);
     else if(managed) {
         std::error_code err;
         if(!path.is_absolute()||!std::filesystem::is_regular_file(path,err)) return 2;
@@ -1298,7 +1298,8 @@ int main(int count,char** args) {
             if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")!=name.npos) return 2;
             list.assign(name.begin(),name.end());
         }
-        valid=median::mountContent(root,list,log);
+        valid=preview?median::previewContent(root,list,log):median::mountContent(root,list,log);
+        if(!valid&&!preview) return 3;
     }
     if(check||inspect||validate) {
         if(!diagnostics.empty()) std::ofstream(diagnostics)<<log.str();

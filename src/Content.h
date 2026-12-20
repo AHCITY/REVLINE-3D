@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -18,12 +19,26 @@ struct Tuning {
 struct Vertex { float x,y,z; };
 struct Triangle { Vertex v[3]; unsigned rgb; float shade; };
 using Mesh = std::shared_ptr<const std::vector<Triangle>>;
+// Unspecified per-model values inherit the final global Sport settings.
+struct CarTuning {
+    float drive=-1, brake=-1, grip=-1, steering=-1, drag=-1, wetLoss=-1;
+    Tuning resolve(Tuning t) const {
+        if(drive>=0) t.drive=drive;
+        if(brake>=0) t.brake=brake;
+        if(grip>=0) t.grip=grip;
+        if(steering>=0) t.steering=steering;
+        if(drag>=0) t.drag=drag;
+        if(wetLoss>=0) t.wetLoss=wetLoss;
+        return t;
+    }
+};
 struct CarModel {
     Mesh body;
     float halfWidth=.92f, halfLength=2.22f, tire=.335f, front=1.31f, rear=1.45f;
     float frontZ=2.229f, rearZ=2.194f;
     float beamHeight=.53f, tailHeight=.56f, track=.823f;
     std::string name="Coupe";
+    CarTuning tuning;
 };
 struct Prop {
     Mesh mesh;
@@ -39,8 +54,15 @@ struct Widget {
     float x,y,size;
     unsigned color;
 };
+using Digest = std::array<std::uint8_t,32>;
+struct ModIdentity {
+    std::string id,version;
+    Digest digest{};
+};
 struct Content {
-    std::uint64_t fingerprint=14695981039346656037ULL;
+    Digest fingerprint{};
+    std::vector<ModIdentity> sharedMods;
+    std::map<std::string,std::string> sharedOwners;
     Tuning tune;
     CarModel player;
     struct Entry { std::string id; CarModel car; };
@@ -64,6 +86,9 @@ struct Content {
     float condition(double s,bool wet) const;
 };
 inline Content content;
+// Validation is side-effect free. Only the game's successful mount publishes content.
+bool validateSet(const std::filesystem::path& root,const std::string& order,std::ostream& log);
+bool validatePackage(const std::filesystem::path& folder,std::ostream& log,bool inspect=false);
 bool mountContent(const std::filesystem::path& root,const std::string& order,std::ostream& log);
-bool checkPackage(const std::filesystem::path& folder,std::ostream& log,bool inspect=false);
+bool previewContent(const std::filesystem::path& root,const std::string& order,std::ostream& log);
 } // namespace median

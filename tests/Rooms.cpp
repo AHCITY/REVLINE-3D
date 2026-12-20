@@ -1,6 +1,9 @@
 #include "Room.h"
 #include <chrono>
 #include <thread>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 using namespace std::chrono_literals;
 #include <iostream>
 using namespace median;
@@ -59,11 +62,87 @@ int main(){
     host.close();
     check(wait([&]{return !guest.error.empty();}),"Host disconnect message");
     guest.close();browser.close();
+
+    // Two real UDP endpoints in one process. Each room freezes the mounted
+    // profile, allowing the next mount to represent an independent machine.
+    namespace fs=std::filesystem;
+    const auto dir=fs::temp_directory_path()/("revline-room-"+Room::generate());
+    check(fs::create_directory(dir),"Isolated mod library");
+    auto manifest=[&](const std::string& name,const std::string& version,const std::string& keys,bool api2=false){
+        fs::create_directories(dir/name);
+        std::ofstream file(dir/name/"mod.ini");
+        file<<"id="<<name<<"\nversion="<<version<<"\napi="<<(api2?"2":"1")<<"\n"<<keys<<"\n";
+    };
+    auto profile=[&](const std::string& list) {
+        std::ofstream(dir/"selection.txt")<<list;
+        std::ostringstream report;
+        if(!mountContent(dir,"selection.txt",report)){
+            std::cerr<<report.str();check(false,"Mount multiplayer content");
+        }
+        return content;
+    };
+    manifest("engine","1.0.0","capabilities=physics\npower=1.1",true);
+    manifest("rubber","1.0","grip=1.05");
+    manifest("panel","1.0","dial_scale=1.1");
+    const auto shared=profile("engine\nrubber\n");
+    const auto reversed=profile("rubber\npanel\nengine\n");
+    const auto hud=profile("panel\n");
+    const auto partial=profile("rubber\n");
+    manifest("engine","1.0.1","capabilities=physics\npower=1.1",true);
+    const auto updated=profile("engine\nrubber\n");
+    manifest("engine","1.0.0","capabilities=physics\npower=1.2",true);
+    const auto changed=profile("engine\nrubber\n");
+    auto connect=[&](const Content& a,const Content& b,const std::string& detail,const char* label,int car=1){
+        content=a;
+        host.open(false,true,"",{"River",0,0},3);
+        content=b;
+        guest.open(false,false,"",{"Ash",car,1},car>2?car+1:3,lanAddress("127.0.0.1"));
+        const bool reply=wait([&]{return guest.connected()||!guest.error.empty();});
+        const bool accepted=guest.connected()&&host.count==2&&guest.error.empty();
+        const bool rejected=!guest.connected()&&host.count==1&&guest.error.find(detail)!=std::string::npos;
+        if(!reply||!(detail.empty()?accepted:rejected))std::cerr<<"Host "<<host.error<<" Guest "<<guest.error<<'\n';
+        check(reply&&(detail.empty()?accepted:rejected),label);
+        host.close();guest.close();
+    };
+    connect(shared,reversed,"","Mixed API load order and guest HUD do not block play");
+    connect(Content{},hud,"","A stock host accepts a local-only HUD");
+    connect(shared,partial,"Missing mod    /    engine","First missing synchronized package identified");
+    connect(partial,shared,"Extra mod    /    engine","Extra synchronized package identified");
+    connect(shared,updated,"Different version    /    engine","Version diagnosed separately from edits");
+    connect(shared,changed,"Modified content    /    engine","Changed gameplay file detected at same version");
+    // Identical content declarations, different override graph and actual winner.
+    manifest("first","1.0.0","capabilities=physics\npower=1.2",true);
+    manifest("second","1.0.0","capabilities=physics\npower=0.9\nrequires=first\noverrides=first",true);
+    const auto lower=profile("first\nsecond\n");
+    manifest("first","1.0.0","capabilities=physics\npower=1.2\nrequires=second\noverrides=second",true);
+    manifest("second","1.0.0","capabilities=physics\npower=0.9",true);
+    const auto higher=profile("first\nsecond\n");
+    check(lower.tune.drive<higher.tune.drive,"Changing the override graph changes the effective tune");
+    connect(lower,higher,"Different gameplay","Effective settings checked even when all package hints agree");
+    fs::copy(fs::path("mods")/"sprint.gt",dir/"sprint.gt",fs::copy_options::recursive);
+    const auto car=profile("sprint.gt\n");
+    connect(Content{},car,"Extra mod    /    sprint.gt","Guest-only car diagnosed before checking its model slot",3);
+    fs::remove_all(dir);
+
+    Content many;
+    for(int i=0;i<128;++i){
+        ModIdentity mod{"item"+std::to_string(100+i),"1.0.0",{}};
+        mod.digest[0]=uint8_t(i+1);many.sharedMods.push_back(mod);
+    }
+    connect(many,many,"","Maximum synchronized set fits one datagram");
+    auto last=many;
+    last.sharedMods.back().digest[0]^=1;
+    last.fingerprint[0]^=1;
+    connect(many,last,"Modified content    /    item227","Last synchronized package diagnosed");
+    content={};
     host.open(false,true,"",{"River",0,0},3);
-    guest.open(false,false,"",{"Ash",1,1},3,lanAddress("127.0.0.1"));
-    content.fingerprint++;
-    guest.poll(replica);
-    content.fingerprint--;
-    check(wait([&]{return !guest.error.empty();})&&host.count==1,"Mismatched mods rejected");
-    host.close();guest.close();
+    auto raw=lan(false);
+    auto loop=lanAddress("127.0.0.1");
+    // Valid envelope and revision with a truncated or oversized digest list.
+    std::string packet="RV17";
+    packet+=char(2);packet.append(8,'x');packet+=char(0);packet+=char(2);packet.append(32,'\0');
+    for(int count:{1,129,255})raw->send(loop,packet+char(count));
+    wait([]{return false;},100);
+    check(host.count==1&&host.error.empty(),"Malformed join tables do not allocate a driver");
+    host.close();
 }

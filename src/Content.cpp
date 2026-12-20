@@ -1,5 +1,6 @@
 #include "Paths.h"
-#include "Content.h"
+#include "ContentSync.h"
+#include <charconv>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -26,9 +27,13 @@ Lines split(const std::string& text,char sep) {
     std::istringstream input(text);
     std::string part;
     while(std::getline(input,part,sep)) result.push_back(trim(part));
+    if(!text.empty()&&text.back()==sep) result.emplace_back();
     return result;
 }
 bool token(const std::string& s) {
+    const auto base=s.substr(0,s.find('.'));
+    if(base=="nul"||base=="con"||base=="prn"||base=="aux"||
+       (base.size()==4&&(base.substr(0,3)=="com"||base.substr(0,3)=="lpt")&&std::isdigit(base[3]))) return false;
     return s.size()<=64&&!s.empty()&&std::isalnum(static_cast<unsigned char>(s.front()))&&
         s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==s.npos&&s.back()!='.';
 }
@@ -36,14 +41,18 @@ void regular(const fs::path& path,bool directory) {
     require(!isLink(path)&&(directory?fs::is_directory(path):fs::is_regular_file(path)),
             "missing or linked file/directory");
 }
-std::ifstream openFile(const fs::path& dir,const std::string& name,size_t limit) {
+// Read exactly one bounded buffer. Hash and parse the same bytes on both platforms.
+std::string readFile(const fs::path& dir,const std::string& name,size_t limit) {
     require(token(name),"invalid local filename");
     auto file=dir/name;
     regular(file,false);
-    require(fs::is_regular_file(file)&&fs::file_size(file)<=limit,"invalid or oversized file");
-    std::ifstream in(file);
-    require(in.good(),"cannot open "+name);
-    return in;
+    const auto length=fs::file_size(file);
+    require(length<=limit,name+" exceeds its byte budget");
+    std::ifstream in(file,std::ios::binary);
+    std::string data(static_cast<size_t>(length),'\0');
+    require(in.read(data.data(),data.size())&&in.peek()==std::char_traits<char>::eof()
+            &&!in.bad()&&data.find('\0')==data.npos,"unreadable or invalid "+name);
+    return data;
 }
 float value(const std::string& s,float lo,float hi) {
     std::istringstream stream(s);
@@ -64,15 +73,51 @@ void label(const std::string& s,size_t n) {
     require(!s.empty()&&s.size()<=n&&std::all_of(s.begin(),s.end(),[](unsigned char c){return c>=32&&c<127;}),"bad label");
 }
 
+struct Usage {
+    size_t bytes=0, triangles=0;
+    // Bound memory across packages, including repeated load attempts in preview mode.
+    static constexpr size_t maxBytes=128u<<20, maxTriangles=300000;
+};
+
+size_t budget(const std::string& text,size_t limit) {
+    size_t number=0;
+    const auto end=text.data()+text.size();
+    const auto parsed=std::from_chars(text.data(),end,number);
+    require(parsed.ec==std::errc{}&&parsed.ptr==end&&number>0&&number<=limit,
+            "invalid resource budget (maximum "+std::to_string(limit)+")");
+    return number;
+}
+
+template<class Tune>
+bool setTune(Tune& tune,const std::string& k,const std::string& v) {
+    if(k=="power") tune.drive=value(v,.5f,1.6f);
+    else if(k=="brakes") tune.brake=value(v,.6f,1.3f);
+    else if(k=="grip") tune.grip=value(v,.65f,1.4f);
+    else if(k=="steering") tune.steering=value(v,.65f,1.3f);
+    else if(k=="drag") tune.drag=value(v,.6f,1.6f);
+    else if(k=="wet_loss") tune.wetLoss=value(v,0,.4f);
+    else return false;
+    return true;
+}
+
 struct Loader {
     fs::path folder;
+    Usage& usage;
     std::map<std::string,Mesh> meshes;
-    size_t faces=0;
-    bool inspect=false;
+    std::map<std::string,Digest> hashes;
+    size_t faces=0,bytes=0,faceLimit=40000,byteLimit=16u<<20;
+    bool modern=false;
+    Loader(fs::path path,Usage& shared):folder(std::move(path)),usage(shared) {}
+
     Mesh mesh(const std::string& name) {
         if(meshes.count(name)) return meshes.at(name);
         require(name.size()>4&&name.substr(name.size()-4)==".obj","expected .obj");
-        auto in=openFile(folder,name,2097152);
+        const auto remaining=std::min(byteLimit-bytes,Usage::maxBytes-usage.bytes);
+        const auto raw=readFile(folder,name,std::min<size_t>(modern?8u<<20:2u<<20,remaining));
+        bytes+=raw.size(); usage.bytes+=raw.size();
+        hashes.emplace(name,meshDigest(raw));
+        std::istringstream in(raw);
+        const int pointLimit=modern?120000:40000;
         std::vector<Vertex> points;
         auto data=std::make_shared<std::vector<Triangle>>();
         unsigned material=0x1000000;
@@ -85,7 +130,7 @@ struct Loader {
             if(op=="v") {
                 Vertex v;
                 require((row>>v.x>>v.y>>v.z)&&std::abs(v.x)<=60&&std::abs(v.y)<=80&&std::abs(v.z)<=60&&
-                        points.size()<40000,"bad OBJ vertex or limit");
+                        points.size()<static_cast<size_t>(pointLimit),"bad OBJ vertex or limit");
                 points.push_back(v);
             } else if(op=="usemtl") {
                 std::string tag; row>>tag;
@@ -95,14 +140,20 @@ struct Loader {
                 std::vector<Vertex> face;
                 std::string part;
                 while(row>>part) {
-                    int i=integer(part.substr(0,part.find('/')),-40000,40000);
+                    auto index=std::string_view(part).substr(0,part.find('/'));
+                    if(!index.empty()&&index.front()=='+') index.remove_prefix(1);
+                    int i{};
+                    auto number=std::from_chars(index.data(),index.data()+index.size(),i);
+                    require(number.ec==std::errc{}&&number.ptr==index.data()+index.size()&&
+                            i>=-pointLimit&&i<=pointLimit,"invalid OBJ index");
                     i=i<0?static_cast<int>(points.size())+i:i-1;
                     require(i>=0&&i<static_cast<int>(points.size())&&face.size()<32,"bad OBJ face");
                     face.push_back(points[i]);
                 }
                 require(face.size()>=3,"incomplete OBJ face");
                 for(size_t i=2;i<face.size();++i) {
-                    require(++faces<=40000&&data->size()<16000,"triangle budget exceeded");
+                    require(++faces<=faceLimit&&++usage.triangles<=Usage::maxTriangles&&
+                            (modern||data->size()<16000),"triangle budget exceeded");
                     const auto a=face[0], b=face[i-1], c=face[i];
                     const float nx=(b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y);
                     const float ny=(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z);
@@ -142,51 +193,30 @@ struct Loader {
         return m;
     }
 
-    void load(Content& next,const std::string& expected) {
-        regular(folder,true);
-        auto file=openFile(folder,"mod.ini",65536);
-        std::string line,id,version,api;
-        std::set<std::string> keys;
+    void load(Content& next,const Manifest& m) {
+        modern=m.api==2;
+        CarTuning local;
+        for(auto& [k,v]:m.entries) {
+            if(k=="budget.triangles") faceLimit=budget(v,120000);
+            if(k=="budget.mesh_bytes") byteLimit=budget(v,32u<<20);
+            if(k.rfind("vehicle.",0)==0)
+                require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
+        }
         bool resetStages=false;
-        while(std::getline(file,line)) {
-            line=trim(line);
-            if(line.empty()||line[0]=='#'||line[0]==';') continue;
-            const auto sep=line.find('=');
-            require(sep!=line.npos&&line.size()<=4096,"malformed key/value");
-            const auto k=trim(line.substr(0,sep)),v=trim(line.substr(sep+1));
-            require(!v.empty()&&(k=="stage"||k=="prop"||k=="widget"||keys.insert(k).second),"empty/duplicate key "+k);
-            auto& tune=next.tune;
-            if(k=="id") id=v;
-            else if(k=="api") api=v;
-            else if(k=="version") version=v;
-            else if(k=="x.min_version") {
-                const auto parts=split(v,'.');
-                require(parts.size()==3&&v.back()!='.',"x.min_version must be major.minor.patch");
-                std::array<int,3> minimum{};
-                for(size_t i=0;i<3;++i) {
-                    require(parts[i].size()<=5&&parts[i].find_first_not_of("0123456789")==std::string::npos,
-                        "invalid x.min_version");
-                    minimum[i]=integer(parts[i],0,65535);
-                }
-                require(minimum<=std::array<int,3>{REV_MAJOR,REV_MINOR,REV_PATCH},"requires Revline "+v+" or later");
+        for(const auto& [k,v]:m.entries) {
+            if(k=="name"||k=="author"||k=="license") label(v,100);
+            else if(k=="player") {next.player=model(v);next.player.tuning=local;}
+            else if(k=="car") {
+                auto car=model(v);
+                car.tuning=local;
+                next.garage.push_back({m.id,std::move(car)});
             }
-            else if(k=="name"||k=="author"||k=="license") label(v,100);
-            else if(k=="requires") {
-                for(const auto& dep:split(v,',')) require(token(dep)&&(inspect||std::find(next.packages.begin(),next.packages.end(),dep)!=next.packages.end()),"load dependency first: "+dep);
-            }
-            else if(k=="player") next.player=model(v);
-            else if(k=="car") next.garage.push_back({expected,model(v)});
             else if(k.rfind("traffic.",0)==0) {
                 auto m=model(v);
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
-            else if(k=="power") tune.drive=value(v,.5f,1.6f);
-            else if(k=="brakes") tune.brake=value(v,.6f,1.3f);
-            else if(k=="grip") tune.grip=value(v,.65f,1.4f);
-            else if(k=="steering") tune.steering=value(v,.65f,1.3f);
-            else if(k=="drag") tune.drag=value(v,.6f,1.6f);
-            else if(k=="wet_loss") tune.wetLoss=value(v,0,.4f);
+            else if(setTune(next.tune,k,v)) continue;
             else if(k=="traffic_density") next.density=value(v,.3f,1.5f);
             else if(k=="traffic_speed") next.cruise=value(v,.7f,1.2f);
             else if(k=="route") {
@@ -234,82 +264,146 @@ struct Loader {
                 require(a.size()==5&&fields.count(a[0])&&next.widgets.size()<24,"bad widget");
                 next.widgets.push_back({a[0],value(a[1],0,1260),value(a[2],0,700),value(a[3],12,90),(color(a[4])<<8)|255});
             }
-            else if(k.rfind("x.",0)!=0) throw std::runtime_error("unknown key "+k);
+            // Other keys have already been checked by the shared schema.
         }
-        require(id!="-"&&file.eof()&&api=="1"&&token(id)&&id==expected&&token(version),"invalid api, id or version");
-        require(std::find(next.packages.begin(),next.packages.end(),id)==next.packages.end(),"duplicate package");
-        for(size_t i=0;i<next.knots.size();++i) {
-            const auto n=next.knots.size();
-            const float delta=next.knots[(i+1)%n]-next.knots[i];
-            const float previous=next.knots[i]-next.knots[(i+n-1)%n];
-            require(std::abs(delta)<=.47*next.spacing&&std::abs(delta-previous)<=.0023*next.spacing*next.spacing,
-                "route has an excessive slope or curvature, increase spacing");
+        if(m.gameplay) {
+            next.sharedMods.push_back(sharedIdentity(m,hashes));
+            for(const auto& key:m.claims)
+                if(synchronizedKey(key)) next.sharedOwners[key]=m.id;
         }
-        size_t budget=0;
-        for(auto& prop:next.props) {
-            require(prop.at<(next.stages.empty()?9240.:next.stages.size()*next.stageLength),"prop outside map");
-            budget+=prop.mesh->size();
-        }
-        require(budget<=50000,"prop budget exceeded");
-        for(auto& key:keys) if(key=="player"||key=="car"||key.rfind("traffic",0)==0||key=="power"||key=="brakes"||
-            key=="grip"||key=="steering"||key=="drag"||key=="wet_loss"||key=="rain"||key=="route"||
-            key=="spacing"||key=="stage_length") next.gameplay=true;
-        next.gameplay|=resetStages;
-        // Hash parsed package order and referenced assets, normalizing CRLF.
-        auto hashFile=[&](const std::string& name,size_t limit){
-            auto stream=openFile(folder,name,limit);
-            std::string row;
-            while(std::getline(stream,row)){
-                if(!row.empty()&&row.back()=='\r')row.pop_back();
-                // Catalogue text, cover and gallery are never simulated.
-                if(name=="mod.ini") {
-                    const auto key=trim(row.substr(0,row.find('=')));
-                    if(key=="name"||key=="author"||key=="license"||key.rfind("x.",0)==0)continue;
-                }
-                for(unsigned char c:row)next.fingerprint=(next.fingerprint^c)*1099511628211ULL;
-                next.fingerprint=(next.fingerprint^10)*1099511628211ULL;
-            }
-        };
-        hashFile("mod.ini",65536);
-        for(const auto& entry:meshes)hashFile(entry.first,16777216);
-        next.packages.push_back(id);
+        next.packages.push_back(m.id);
     }
 };
 
-void apply(const fs::path& path,const std::string& id,std::ostream& log,bool inspect=false) {
-    auto next=content;
-    Loader loader{path,{},0,inspect};
-    loader.load(next,id);
-    content=std::move(next);
-    log<<"OK "<<id<<" triangles="<<loader.faces<<'\n';
+// Validate combinations after resolving all owners. A component may rely on
+// a map length or spacing provided by its parent.
+void validateWorld(const Content& next) {
+    for(size_t i=0;i<next.knots.size();++i) {
+        const auto n=next.knots.size();
+        const float delta=next.knots[(i+1)%n]-next.knots[i];
+        const float previous=next.knots[i]-next.knots[(i+n-1)%n];
+        require(std::abs(delta)<=.47*next.spacing&&std::abs(delta-previous)<=.0023*next.spacing*next.spacing,
+            "route has an excessive slope or curvature, increase spacing");
+    }
+    size_t budget=0;
+    for(auto& prop:next.props) {
+        require(prop.at<(next.stages.empty()?9240.:next.stages.size()*next.stageLength),"prop outside map");
+        budget+=prop.mesh->size();
+    }
+    require(budget<=50000,"prop budget exceeded");
+}
+
+Manifest readManifest(const fs::path& folder,const std::string& id,size_t& bytes) {
+    regular(folder,true);
+    auto raw=readFile(folder,"mod.ini",maxManifestBytes);
+    bytes+=raw.size();
+    require(bytes<=8u<<20,"Active manifests exceed 8 MiB.");
+    auto result=parseManifest(raw);
+    require(id==result.id,"Folder name must match package ID "+result.id);
+    return result;
+}
+
+void apply(Content& target,const fs::path& folder,const Manifest& manifest,Usage& usage,std::ostream& log) {
+    Loader loader(folder,usage);
+    loader.load(target,manifest);
+    log<<"OK "<<manifest.id<<" api="<<manifest.api<<" version="<<manifest.version
+       <<" triangles="<<loader.faces<<"/"<<loader.faceLimit<<" mesh_bytes="<<loader.bytes<<"/"<<loader.byteLimit
+       <<(manifest.gameplay?" shared":" local")<<'\n';
+}
+
+bool loadSet(const fs::path& root,const std::string& order,std::ostream& log,Content* result,bool preview) {
+    try {
+        Content built;
+        if(order=="loadorder.txt"&&!fs::exists(root/order)) {
+            if(result) *result=std::move(built);
+            return true;
+        }
+        regular(root,true);
+        std::istringstream file(readFile(root,order,16384));
+        std::map<std::string,Manifest> catalog;
+        Lines ids;
+        size_t bytes=0,count=0;
+        bool ok=true;
+        for(std::string id;std::getline(file,id);) {
+            id=trim(id);
+            if(id.empty()||id.front()=='#') continue;
+            require(++count<=maxActivePackages,"Too many packages.");
+            try {
+                require(token(id)&&!catalog.count(id),"Invalid or duplicate package ID.");
+                auto manifest=readManifest(root/id,id,bytes);
+                catalog.emplace(id,std::move(manifest));
+                ids.push_back(id);
+            } catch(const std::exception& e) {
+                ok=false;
+                log<<"SKIP "<<id<<" "<<e.what()<<'\n';
+            }
+        }
+        if(!ok&&!preview) return false;
+        // Only the legacy offline preview command may show a partial library.
+        // An invalid selection can never be committed by Manager or start a game.
+        if(preview) {
+            Lines valid;
+            for(auto& id:ids) {
+                try {
+                    resolveManifests(catalog,{id});
+                    valid.push_back(id);
+                } catch(const std::exception& e) {
+                    ok=false;
+                    log<<"SKIP "<<id<<" "<<e.what()<<'\n';
+                }
+            }
+            ids=std::move(valid);
+        }
+        const auto resolved=resolveManifests(catalog,ids);
+        Usage usage;
+        for(const auto& id:resolved) {
+            const auto& m=catalog.at(id);
+            try {
+                if(preview) {
+                    for(auto& r:m.required)
+                        require(std::find(built.packages.begin(),built.packages.end(),r.id)!=built.packages.end(),
+                                "Unavailable dependency "+r.id);
+                    Content candidate=built;
+                    apply(candidate,root/id,m,usage,log);
+                    built=std::move(candidate);
+                } else apply(built,root/id,m,usage,log);
+            } catch(const std::exception& e) {
+                log<<"SKIP "<<id<<" "<<e.what()<<'\n';
+                if(!preview) return false;
+                ok=false;
+            }
+        }
+        validateWorld(built);
+        finalizeContent(built);
+        log<<"SET packages="<<built.packages.size()<<" triangles="<<usage.triangles
+           <<" mesh_bytes="<<usage.bytes<<" shared="<<built.sharedMods.size()
+           <<" fingerprint="<<digestHex(built.fingerprint)<<'\n';
+        if(result) *result=std::move(built);
+        return ok;
+    } catch(const std::exception& e) {log<<"ERROR "<<e.what()<<'\n';return false;}
 }
 } // namespace
 
-bool checkPackage(const fs::path& folder,std::ostream& log,bool inspect) {
-    try { apply(folder,folder.filename().string(),log,inspect); return true; }
-    catch(const std::exception& e) { log<<"ERROR "<<e.what()<<'\n'; return false; }
+bool validatePackage(const fs::path& folder,std::ostream& log,bool inspect) {
+    try {
+        Content scratch;
+        Usage usage;
+        size_t bytes=0;
+        auto manifest=readManifest(folder,folder.filename().u8string(),bytes);
+        if(!inspect) resolveManifests({{manifest.id,manifest}},{manifest.id});
+        apply(scratch,folder,manifest,usage,log);
+        if(!inspect||manifest.required.empty()) validateWorld(scratch);
+        return true;
+    } catch(const std::exception& e) {log<<"ERROR "<<e.what()<<'\n';return false;}
 }
 
+bool validateSet(const fs::path& root,const std::string& order,std::ostream& log) {
+    return loadSet(root,order,log,nullptr,false);
+}
 bool mountContent(const fs::path& root,const std::string& order,std::ostream& log) {
-    content=Content{};
-    bool ok=true;
-    try {
-        if(order=="loadorder.txt"&&!fs::exists(root/order)) return true;
-        regular(root,true);
-        auto file=openFile(root,order,8192);
-        std::string id;
-        int count=0;
-        while(std::getline(file,id)) {
-            id=trim(id);
-            if(id.empty()||id.front()=='#') continue;
-            require(++count<=32,"too many packages");
-            try {
-                require(token(id),"invalid package ID");
-                apply(root/id,id,log);
-            } catch(const std::exception& e) { log<<"SKIP "<<id<<" "<<e.what()<<'\n'; ok=false; }
-        }
-    } catch(const std::exception& e) { log<<"ERROR "<<e.what()<<'\n'; ok=false; }
-    if(!content.garage.empty()) content.garage.insert(content.garage.begin(),{"-",content.player});
-    return ok;
+    return loadSet(root,order,log,&content,false);
+}
+bool previewContent(const fs::path& root,const std::string& order,std::ostream& log) {
+    return loadSet(root,order,log,&content,true);
 }
 } // namespace median

@@ -76,6 +76,13 @@ void Game::networkMenu(MenuView& v) const {
         v.tip=web_?(private_?"Hosts receive a code. Enter a friend's code to join.":"Choose the same public channel, 1 to 99."):
             "Join room searches the local network automatically.";
     }
+    // Reuse the two existing menu lines to keep long package IDs and the
+    // recommended action separate. The peer cannot supply formatted text.
+    const auto split=v.notice.find('\n');
+    if(split!=std::string::npos){
+        v.tip=v.notice.substr(0,split);
+        v.notice.erase(0,split+1);
+    }
 }
 void Game::connectRoom(bool host,uint64_t address,std::string code){
     net_.open(web_,host,code,driver_,int(crew_.roster.size()),address);

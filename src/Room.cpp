@@ -1,4 +1,5 @@
 #include "Room.h"
+#include "Manifest.h"
 #include <mbedtls/entropy.h>
 #include <mbedtls/sha256.h>
 #include <cmath>
@@ -35,9 +36,15 @@ uint64_t proof(const std::string& code,uint64_t challenge) {
     std::memcpy(&result,digest,sizeof result);
     return result;
 }
-// RV17 is the shipped v1.7/v1.8 wire format. Keep existing LAN compatibility.
+// Keep the RV17 discovery and driving frames. Version the join payload separately
+// so a legacy FNV-only client can never be admitted to an API 2 room.
 constexpr char protocol[]="RV17";
+constexpr int joinRevision=2, maxShared=maxActivePackages;
+// At most 128 diagnostic prefixes fit in one small message, including driver,
+// code, full SHA-256 profile digest and timestamp. No package fragmentation.
+static_assert(13+13+1+32+1+8*maxShared+16+4<=1200);
 enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed };
+enum Refusal { WrongBuild=1, InProgress, Full, DifferentMod, DifferentSetup };
 struct Packet : std::string {
     template<class T> void put(T v){append(reinterpret_cast<const char*>(&v),sizeof v);}
     void byte(int v){push_back(static_cast<char>(v));}
@@ -59,15 +66,34 @@ struct Reader {
         if(x>maximum) ok=false;
         return x;
     }
-    std::string str(int max){
+    std::string str(int max,bool package=false){
         int n=byte(max);
         if(!ok || size_t(n)>bytes.size()-pos){ok=false;return {};}
         auto out=bytes.substr(pos,n);pos+=n;
-        if(out.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_. ")!=out.npos) ok=false;
+        const char* allowed=package?"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.+":
+                                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_. ";
+        if(out.find_first_not_of(allowed)!=out.npos) ok=false;
         return out;
     }
     bool done()const{return ok&&pos==bytes.size();}
 };
+// Prefixes identify the first differing package for feedback only. Admission
+// always requires a matching full digest of the resolved gameplay configuration.
+uint64_t hint(const ModIdentity& mod) {
+    uint64_t result;
+    std::memcpy(&result,mod.digest.data(),sizeof result);
+    return result;
+}
+std::string modNotice(const std::vector<ModIdentity>& local,size_t index,
+                      const std::string& required,const std::string& version) {
+    if(index<local.size()&&(required.empty()||local[index].id<required))
+        return "Extra mod    /    "+local[index].id+"\nDisable this mod in Manager and relaunch.";
+    if(index==local.size()||local[index].id!=required)
+        return "Missing mod    /    "+required+"\nInstall and enable version "+version+".";
+    if(local[index].version!=version)
+        return "Different version    /    "+required+"\nSwitch to version "+version+" in Manager.";
+    return "Modified content    /    "+required+"\nReinstall the host's copy and match its settings.";
+}
 void identify(Packet& b,const Identity& id) {b.str(id.name);b.put(uint16_t(id.car));b.byte(id.paint);}
 Identity readId(Reader& r,int models) {
     Identity id{r.str(12),r.get<uint16_t>(),r.byte(kPaintCount-1)};
@@ -95,6 +121,20 @@ void Room::open(bool web,bool server,std::string channel,const Identity& self,in
     stage=host?Lobby:Joining;
     privateRoom=web?code.size()>3:!code.empty();
     if(!key||(host&&!room)){error="Cannot create a secure session.";return;}
+    if(choices<1||choices>65536||self.car<0||self.car>=choices||channel.size()>12||
+       self.name.empty()||self.name.size()>12||self.paint<0||self.paint>=kPaintCount){
+        error="Check your driver and car selection.";return;
+    }
+    if(content.sharedMods.size()>maxShared){error="Too many synchronized mods.";return;}
+    for(size_t i=0;i<content.sharedMods.size();++i) {
+        const auto& m=content.sharedMods[i];
+        if(m.id.empty()||m.version.empty()||m.id.size()>64||m.version.size()>64||
+           (i&&content.sharedMods[i-1].id>=m.id)){
+            error="Invalid mod list. Check your profile in Manager.";return;
+        }
+    }
+    fingerprint=content.fingerprint;
+    sharedMods=content.sharedMods;
     if(host){count=1;players[0].id=self;players[0].ready=true;}
     link=web?internet(host,code,fixturePort):lan(host);
     if(!link)error="Transport unavailable.";
@@ -161,6 +201,12 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     int type=r.byte(Closed);uint64_t token=r.get<uint64_t>();
     if(!token||!r.ok)return;
     if(host){
+        if(type==Join||type==Find){
+            // Leave driving packets unaffected even during busy LAN discovery.
+            if(now-inviteWindow>=1000){inviteWindow=now;invites=0;}
+            if(invites>=48)return;
+            ++invites;
+        }
         if(type==Find&&!online&&stage==Lobby){
             if(privateRoom){
                 auto digest=r.get<uint64_t>();
@@ -171,20 +217,47 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         int i=1;
         while(i<count&&players[i].key!=token)++i;
         if(type==Join){
-            auto name=r.str(12);auto hash=r.get<uint64_t>();auto id=readId(r,models);
-            auto stamp=r.get<uint32_t>();
-            if(!r.done()||name!=code)return;
+            auto name=r.str(12);
+            if(!r.ok||name!=code)return;
             auto deny=[&](int reason){Packet b(Denied,token);b.byte(reason);send(from,b);};
-            if(hash!=content.fingerprint){deny(1);return;}
+            if(data.size()-r.pos<=28){
+                // A legacy Join has a 64-bit hash, driver and timestamp.
+                r.get<uint64_t>();readId(r,65536);r.get<uint32_t>();
+                if(r.done())deny(WrongBuild);
+                return;
+            }
+            if(r.byte()!=joinRevision){deny(WrongBuild);return;}
+            const auto hash=r.get<Digest>();
+            const size_t n=r.byte(maxShared);
+            if(!r.ok)return;
+            size_t diff=std::min(n,sharedMods.size());
+            for(size_t j=0;j<n;++j) {
+                const auto remote=r.get<uint64_t>();
+                if(!r.ok)return;
+                if(j<diff&&hint(sharedMods[j])!=remote)diff=j;
+            }
+            // An extra vehicle must result in mod feedback, not a dropped
+            // packet because its index is outside the host's garage.
+            auto id=readId(r,65536);
+            auto stamp=r.get<uint32_t>();
             if(!r.done())return;
+            if(diff<n||diff<sharedMods.size()){
+                Packet b(Denied,token);b.byte(DifferentMod);b.byte(int(diff));
+                if(diff<sharedMods.size()){
+                    b.str(sharedMods[diff].id);b.str(sharedMods[diff].version);
+                }else{b.byte(0);b.byte(0);}
+                send(from,b);
+                return;
+            }
+            if(hash!=fingerprint||id.car>=models){deny(DifferentSetup);return;}
             if(i<count){
                 if(players[i].gone)return;
                 if(players[i].endpoint!=from&&now-players[i].last>1000)players[i].endpoint=from;
                 return;
             }
             for(int j=1;j<count;++j)if(players[j].endpoint==from)return;
-            if(stage!=Lobby){deny(2);return;}
-            if(count==4){deny(3);return;}
+            if(stage!=Lobby){deny(InProgress);return;}
+            if(count==4){deny(Full);return;}
             auto& p=players[count++];p={};p.key=token;p.id=id;p.endpoint=from;p.last=now;p.echo=stamp;
             lastSend=0;
             return;
@@ -221,8 +294,20 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     }
     if(stage==Search||(serverAddr&&from!=serverAddr))return;
     if(type==Denied&&stage==Joining){
-        int why=r.byte(3);if(!r.done())return;
-        error=why==1?"Different content. Use the same mods in the same order.":why==2?"Drive already in progress.":"Room full.";
+        int why=r.byte(DifferentSetup);
+        if(why==DifferentMod) {
+            const size_t index=r.byte(maxShared-1);
+            auto required=r.str(64,true),version=r.str(64,true);
+            if(!r.done()||index>sharedMods.size()||required.empty()!=version.empty()||
+               (required.empty()&&index==sharedMods.size()))return;
+            error=modNotice(sharedMods,index,required,version);
+            return;
+        }
+        if(!r.done())return;
+        if(why==WrongBuild)error="Different multiplayer versions. Update both games.";
+        if(why==InProgress)error="Drive already in progress.";
+        if(why==Full)error="Room full.";
+        if(why==DifferentSetup)error="Different gameplay settings.\nUse the host's mod profile and relaunch.";
         return;
     }
     if(type==Closed&&r.done()&&connected()){error="The host closed the room.";return;}
@@ -299,7 +384,7 @@ void Room::poll(Team& world){
             error="Drive data interrupted. Rejoin the next lobby.";return;
         }
         if(now-lastHost>(stage==Joining?22000u:14000u)){
-            error=online?"Connection timed out. Check the code or try LAN.":"No response. Check the local network and room code.";
+            error=online?"Timed out. Check the code and game version or try LAN.":"No reply. Check the network, code and game version.";
             return;
         }
         if(stage==Joining||now-lastHost>1000){
@@ -309,7 +394,12 @@ void Room::poll(Team& world){
                     Packet ask(Find,room);ask.put(proof(code,room));
                     send(0,ask);startAt=now;return;
                 }
-                Packet b(Join,key);b.str(code);b.put(content.fingerprint);identify(b,identity);b.put(now);
+                Packet b(Join,key);
+                b.reserve(80+8*sharedMods.size());
+                b.str(code);b.byte(joinRevision);b.put(fingerprint);
+                b.byte(int(sharedMods.size()));
+                for(const auto& mod:sharedMods)b.put(hint(mod));
+                identify(b,identity);b.put(now);
                 send(serverAddr,b);startAt=now;
             }
         }

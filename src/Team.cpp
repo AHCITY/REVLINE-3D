@@ -21,6 +21,7 @@ void Team::start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::a
     for(int i=0;i<count;++i) {
         Sim& r=racers[i];
         if(i) r.reset(mode,seed);
+        r.tuning_=models[i].tuning.resolve(content.tune);
         r.halfWidth_=models[i].halfWidth;
         r.halfLength_=models[i].halfLength;
         r.player.x=laneX(grid[i]);
