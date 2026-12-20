@@ -1,8 +1,12 @@
 #include "Paths.h"
 #include <cstdlib>
+#include <chrono>
+#include <vector>
+#include <stdexcept>
 #include <fstream>
 #ifdef _WIN32
 #include <windows.h>
+#include <SDL3/SDL_filesystem.h>
 #else
 #include <unistd.h>
 #include <pwd.h>
@@ -22,7 +26,8 @@ bool replaceFile(const fs::path& src,const fs::path& dest) {
 
 bool isLink(const fs::path& file) {
 #ifdef _WIN32
-    return (GetFileAttributesW(file.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)!=0;
+    auto attrs=GetFileAttributesW(file.c_str());
+    return attrs!=INVALID_FILE_ATTRIBUTES&&(attrs&FILE_ATTRIBUTE_REPARSE_POINT)!=0;
 #else
     return fs::is_symlink(fs::symlink_status(file));
 #endif
@@ -81,11 +86,87 @@ static void importWine(const fs::path& root) {
 }
 #endif
 
+namespace {
+bool present(const fs::path& p) {
+    return fs::exists(fs::symlink_status(p));
+}
+void copyLibrary(const fs::path& src,const fs::path& dest) {
+    fs::create_directory(dest);
+    for(fs::recursive_directory_iterator it(src),end;it!=end;++it) {
+        const auto& e=*it;
+        const auto path=e.path();
+        auto local=path.lexically_relative(src);
+        if(*local.begin()=="Previews"){it.disable_recursion_pending();continue;}
+        if(isLink(path)||e.is_symlink())
+            throw std::runtime_error("Remove linked files from the old Manager library before migration.");
+        if(e.is_directory())fs::create_directory(dest/local);
+        else if(e.is_regular_file())fs::copy_file(path,dest/local);
+    }
+}
+}
+void importPlayerData(const fs::path& root,const fs::path& oldRoot) {
+    if(!root.is_absolute()||isLink(root))throw std::runtime_error("Invalid player data directory.");
+    fs::create_directories(root);
+    auto marker=root/".imported-local-v2";
+    if(present(marker))return;
+    auto stage=root/(".import-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if(!fs::create_directory(stage))throw std::runtime_error("Cannot stage save migration.");
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
+    } cleanup{stage};
+    if(!oldRoot.empty()&&fs::is_directory(oldRoot)&&!isLink(oldRoot)&&!fs::equivalent(root,oldRoot)){
+        for(auto& entry:fs::directory_iterator(oldRoot)){
+            auto src=entry.path(),file=src.filename();
+            if(present(root/file)||isLink(src))continue;
+            if(file=="Manager"&&entry.is_directory()){
+                copyLibrary(src,stage/file);
+            }else if(entry.is_regular_file()&&
+                  (file=="profile.txt"||file=="modded-profile.txt"||file=="crew.txt"||file=="modded-crew.txt"||
+                   (file.extension()==".txt"&&file.native().find(fs::path("managed-").native())==0))){
+                fs::copy_file(src,stage/file);
+            }
+        }
+    }
+    // Stage before publication. A retry after interruption only fills missing paths.
+    std::vector<fs::path> entries;
+    for(auto& e:fs::directory_iterator(stage)) entries.push_back(e.path());
+    for(auto& path:entries){
+        auto dest=root/path.filename();
+        if(!present(dest)) {
+            std::error_code ec;
+            fs::rename(path,dest,ec);
+            if(ec&&!present(dest))throw fs::filesystem_error("Import",dest,ec);
+        }
+    }
+    std::ofstream done(stage/"done");
+    done<<"2\n";done.close();
+    if(!done) throw std::runtime_error("Could not save migration status.");
+    if(!present(marker)&&!replaceFile(stage/"done",marker))
+        throw std::runtime_error("Could not finalize migration.");
+}
+
 fs::path dataRoot() {
 #ifdef _WIN32
-    if(auto local=_wgetenv(L"LOCALAPPDATA");local&&*local) return fs::path(local)/"Revline";
-    if(auto home=_wgetenv(L"USERPROFILE");home&&*home) return fs::path(home)/"AppData"/"Local"/"Revline";
-    return fs::current_path();
+    fs::path docs;
+    if(const auto* path=SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS))docs=fs::u8path(path);
+    auto home=_wgetenv(L"USERPROFILE");
+    if(docs.empty()&&home&&*home)docs=fs::path(home)/"Documents";
+    if(!docs.is_absolute())throw std::runtime_error("Cannot locate Documents.");
+    fs::path old;
+    if(auto local=_wgetenv(L"LOCALAPPDATA");local&&*local)old=local;
+    else if(home&&*home)old=fs::path(home)/"AppData"/"Local";
+    auto root=docs/"Revline";
+    importPlayerData(root,old.is_absolute()?old/"Revline":fs::path{});
+    if(old.is_absolute()) {
+        auto legacy=old/"MedianShift";
+        for(auto name:{"profile.txt","modded-profile.txt"}){
+            auto src=legacy/name;
+            if(!present(root/name)&&!isLink(legacy)&&!isLink(src)&&fs::is_regular_file(src))
+                fs::copy_file(src,root/name,fs::copy_options::skip_existing);
+        }
+    }
+    return root;
 #else
     fs::path data;
     if(auto x=std::getenv("XDG_DATA_HOME");x&&fs::path(x).is_absolute()) data=x;

@@ -48,6 +48,9 @@ install(FILES "${sdlsdk_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME SDL
 add_library(rev_core STATIC src/Simulation.cpp src/Team.cpp src/Snapshot.cpp
   src/Route.cpp src/Content.cpp src/ContentSync.cpp src/Manifest.cpp src/Profile.cpp src/Paths.cpp)
 target_include_directories(rev_core PUBLIC src)
+if(WIN32)
+  target_link_libraries(rev_core PRIVATE SDL3::SDL3)
+endif()
 target_compile_definitions(rev_core PRIVATE REV_MAJOR=${PROJECT_VERSION_MAJOR}
     REV_MINOR=${PROJECT_VERSION_MINOR} REV_PATCH=${PROJECT_VERSION_PATCH})
 if(BUILD_TESTING)
