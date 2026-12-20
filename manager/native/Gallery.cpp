@@ -113,7 +113,7 @@ fs::path key(const Library& library,const std::string& value) {
     for (unsigned char c:value) hash=(hash^c)*1099511628211ULL;
     return library.cache/(std::to_string(hash)+".rgba");
 }
-Image render(const Library& library,const Package& p,const std::string& order,const std::function<bool()>& cancelled) {
+Image render(const Library& library,const Package& p,const std::string& order,bool alternate,const fs::path& companion,const std::function<bool()>& cancelled) {
     require(plain(library.game),"Install the game beside the Manager to generate previews.");
     require(plain(library.home,true)&&plain(library.root,true),"Invalid library location.");
     Temporary temp(library.home);
@@ -140,10 +140,49 @@ Image render(const Library& library,const Package& p,const std::string& order,co
     }
     SDL_DestroyProcess(proc);
     require(status==0,"Game preview unavailable.");
-    auto data=read(temp.dir/(p.vehiclePreview?"garage.bmp":"route.bmp"),32*1024*1024);
-    return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
+    auto load=[&](bool other) {
+        const char* name=p.vehiclePreview?(other?"route.bmp":"garage.bmp"):(other?"cockpit.bmp":"route.bmp");
+        auto data=read(temp.dir/name,32*1024*1024);
+        return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
+    };
+    // One hidden game run supplies both views, including after a cold cache.
+    auto result=load(alternate);
+    if(p.gallery.empty()&&!cancelled())cache(companion,load(!alternate));
+    return result;
 }
 } // namespace
+
+static Image resizeRGBA(const unsigned char* pixels,int w,int h,int maxEdge,int orient) {
+    bool flip=orient==6||orient==8;
+    double ratio=std::min(1.,double(maxEdge)/std::max(w,h));
+    int dw=std::max(1,int(std::round(w*ratio))),dh=std::max(1,int(std::round(h*ratio)));
+    Image out;
+    out.width=flip?dh:dw; out.height=flip?dw:dh;
+    out.rgba.resize(dw*dh*4);
+    if (dw==w&&dh==h&&!flip&&orient!=3) {
+        std::memcpy(out.rgba.data(),pixels,out.rgba.size());
+        return out;
+    }
+    // Box filter for thumbnails. Weight by alpha so transparent edges don't darken.
+    for (int y=0;y<dh;++y) for (int x=0;x<dw;++x) {
+        uint64_t r=0,g=0,b=0,a=0,samples=0;
+        // Exact pixel-area weights avoid uneven rows at non-integer ratios.
+        int x0=x*w,x1=x0+w,y0=y*h,y1=y0+h;
+        for (int j=y0/dh;j<(y1+dh-1)/dh;++j) for(int i=x0/dw;i<(x1+dw-1)/dw;++i) {
+            auto pixel=pixels+4*(j*w+i);
+            uint64_t weight=(std::min(x1,(i+1)*dw)-std::max(x0,i*dw))*
+                            (std::min(y1,(j+1)*dh)-std::max(y0,j*dh));
+            auto alpha=weight*pixel[3];
+            r+=pixel[0]*alpha;g+=pixel[1]*alpha;b+=pixel[2]*alpha;
+            a+=alpha;samples+=weight;
+        }
+        int dx=orient==6?dh-1-y:orient==8?y:orient==3?dw-1-x:x;
+        int dy=orient==6?x:orient==8?dw-1-x:orient==3?dh-1-y:y;
+        auto dest=out.rgba.data()+4*(dx+out.width*dy);
+        if (a) { dest[0]=(r+a/2)/a; dest[1]=(g+a/2)/a; dest[2]=(b+a/2)/a; dest[3]=(a+samples/2)/samples; }
+    }
+    return out;
+}
 
 Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
     int w,h,n;
@@ -154,30 +193,7 @@ Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
         stbi_load_from_memory(bytes,int(count),&w,&h,&n,4),stbi_image_free);
     require(pixels&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16777216,"Unsupported or corrupt image.");
     auto orient=rotation(bytes,count);
-    bool flip=orient==6||orient==8;
-    double ratio=std::min(1.,double(maxEdge)/std::max(w,h));
-    int dw=std::max(1,int(std::round(w*ratio))),dh=std::max(1,int(std::round(h*ratio)));
-    Image out;
-    out.width=flip?dh:dw; out.height=flip?dw:dh;
-    out.rgba.resize(dw*dh*4);
-    if (dw==w&&dh==h&&!flip&&orient!=3) {
-        std::memcpy(out.rgba.data(),pixels.get(),out.rgba.size());
-        return out;
-    }
-    // Box filter for thumbnails. Weight by alpha so transparent edges don't darken.
-    for (int y=0;y<dh;++y) for (int x=0;x<dw;++x) {
-        uint64_t r=0,g=0,b=0,a=0,samples=0;
-        for (int j=y*h/dh;j<(y+1)*h/dh;++j) for (int i=x*w/dw;i<(x+1)*w/dw;++i) {
-            auto pixel=pixels.get()+4*(j*w+i);
-            r+=pixel[0]*pixel[3]; g+=pixel[1]*pixel[3]; b+=pixel[2]*pixel[3];
-            a+=pixel[3]; ++samples;
-        }
-        int dx=orient==6?dh-1-y:orient==8?y:orient==3?dw-1-x:x;
-        int dy=orient==6?x:orient==8?dw-1-x:orient==3?dh-1-y:y;
-        auto dest=out.rgba.data()+4*(dx+out.width*dy);
-        if (a) { dest[0]=r/a; dest[1]=g/a; dest[2]=b/a; dest[3]=a/samples; }
-    }
-    return out;
+    return resizeRGBA(pixels.get(),w,h,maxEdge,orient);
 }
 Image preview(const Library& lib,const std::string& id,int page,const std::function<bool()>& cancelled) {
     require(plain(lib.home,true)&&plain(lib.cache,true)&&plain(lib.root,true),"Invalid library path.");
@@ -185,7 +201,8 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
     require(p.problem.empty(),p.problem);
     require(plain(p.images,true),"Missing or linked preview directory.");
     bool small=page<0;
-    int limit=small?192:1600;
+    const int limit=page==-1?192:page==-2?384:page==-3?640:1600;
+    const auto suffix="|area2:"+std::to_string(limit);
     Names candidates;
     if (page==-1&&!p.icon.empty()) candidates.push_back(p.icon);
     if (std::max(0,page)<int(p.gallery.size())) candidates.push_back(p.gallery[std::max(0,page)]);
@@ -193,15 +210,15 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
         auto source=p.images/fs::u8path(name);
         if (!plain(source)) continue;
         try {
-            auto file=key(lib,id+"|"+stamp(source)+"|thumbnail");
-            if (small&&plain(file)) try { return cached(file,192); } catch (...) {}
+            auto file=key(lib,id+"|"+stamp(source)+suffix);
+            if (small&&plain(file)) try { return cached(file,limit); } catch (...) {}
             auto data=read(source,12*1024*1024);
             auto img=decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),limit);
             if (small) cache(file,img);
             return img;
         } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
     }
-    std::string order, signature="v3|"+id+"|"+stamp(lib.game);
+    std::string order, signature="v4|"+id+"|"+stamp(lib.game);
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
         Names files;
@@ -211,24 +228,17 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
         std::sort(files.begin(),files.end());
         for (auto& value:files) signature+="|"+value;
     }
-    auto file=key(lib,signature), thumb=key(lib,signature+"|thumbnail");
-    if (small&&plain(thumb)) try { return cached(thumb,192); } catch (...) {}
+    bool alternate=page==1&&p.gallery.size()<2;
+    auto file=key(lib,signature+(alternate?"|second":"|first")), thumb=key(lib,signature+suffix);
+    if (small&&plain(thumb)) try { return cached(thumb,limit); } catch (...) {}
     Image full;
     if (plain(file)) try { full=cached(file,1600); } catch (...) {}
     if (!full.width) {
-        full=render(lib,p,order,cancelled);
+        full=render(lib,p,order,alternate,key(lib,signature+(alternate?"|first":"|second")),cancelled);
         if (!cancelled()) cache(file,full);
     }
     if (!small) return full;
-    // SDL scales already decoded RGBA pixels; no second image decode.
-    double ratio=std::min(1.,192./std::max(full.width,full.height));
-    int w=std::max(1,int(std::round(full.width*ratio))),h=std::max(1,int(std::round(full.height*ratio)));
-    Image out{w,h,std::vector<unsigned char>(4*w*h)};
-    auto src=SDL_CreateSurfaceFrom(full.width,full.height,SDL_PIXELFORMAT_RGBA32,full.rgba.data(),4*full.width);
-    auto dst=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,out.rgba.data(),4*w);
-    bool ok=src&&dst&&SDL_SetSurfaceBlendMode(src,SDL_BLENDMODE_NONE)&&SDL_BlitSurfaceScaled(src,nullptr,dst,nullptr,SDL_SCALEMODE_LINEAR);
-    SDL_DestroySurface(src); SDL_DestroySurface(dst);
-    require(ok,"Cannot resize preview.");
+    auto out=resizeRGBA(full.rgba.data(),full.width,full.height,limit,1);
     cache(thumb,out);
     return out;
 }

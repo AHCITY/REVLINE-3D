@@ -176,6 +176,12 @@ void verify(const fs::path& out,Library& lib,bool display) {
             auto image=preview(lib,id,0,[]{return false;});
             auto thumb=preview(lib,id,-1,[]{return false;});
             require(image.width>=640&&thumb.width==192,"Preview/thumbnail dimensions");
+            auto alternate=preview(lib,id,1,[]{return false;});
+            require(alternate.width==image.width&&alternate.rgba!=image.rgba,"Second generated gallery view");
+            auto grid=preview(lib,id,-2,[]{return false;});
+            auto dense=preview(lib,id,-3,[]{return false;});
+            require(grid.width==384&&dense.width==640&&grid.width*image.height==image.width*grid.height&&
+                    preview(lib,id,-2,[]{return false;}).rgba==grid.rgba,"Wrong grid cache variant or aspect ratio");
             log<<"PASS preview "<<id<<" "<<image.width<<"x"<<image.height<<std::endl;
         }
     }

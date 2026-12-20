@@ -1000,6 +1000,13 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         if(i==20) ok&=desktop_.capture(path/L"route.bmp");
         if(i==135) ok&=desktop_.capture(path/L"turn.bmp");
     }
+    if(thumbnail) {
+        // Only the hidden Manager preview uses this isolated camera and profile.
+        profile_.settings.camera=1;
+        world_.resetCamera();
+        render(1.f/60);
+        ok&=desktop_.capture(path/L"cockpit.bmp");
+    }
     if(!thumbnail&&!content.stages.empty()) {
         for(size_t i=0;i<content.stages.size();++i) {
             sim_.player.s=(i+.15)*content.stageLength;
