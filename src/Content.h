@@ -87,6 +87,7 @@ struct Content {
 };
 inline Content content;
 // Validation is side-effect free. Only the game's successful mount publishes content.
+bool validateSelection(const std::filesystem::path& root,const std::vector<std::string>& ids,std::ostream& log);
 bool validateSet(const std::filesystem::path& root,const std::string& order,std::ostream& log);
 bool validatePackage(const std::filesystem::path& folder,std::ostream& log,bool inspect=false);
 bool mountContent(const std::filesystem::path& root,const std::string& order,std::ostream& log);

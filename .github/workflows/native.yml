@@ -33,7 +33,7 @@ jobs:
       - run: cmake --build build --parallel 4
       - name: Windows tests on headless runner
         if: runner.os == 'Windows'
-        run: ctest --test-dir build --output-on-failure -E 'SDLDesktop|VerifyGame|Gallery'
+        run: ctest --test-dir build --output-on-failure -E 'SDLDesktop|VerifyGame|GarageReturn|Gallery'
       - name: X11 and software OpenGL
         if: runner.os == 'Linux'
         run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }

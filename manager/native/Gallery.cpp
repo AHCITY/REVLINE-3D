@@ -124,7 +124,7 @@ Image render(const Library& library,const Package& p,const std::string& order,co
     } list{library.root/filename};
     write(list.file,order);
     auto game=library.game.u8string(), items=list.file.u8string(), out=temp.dir.u8string();
-    const char* args[]={game.c_str(),"--preview-set",items.c_str(),out.c_str(),nullptr};
+    const char* args[]={game.c_str(),"--preview-set",items.c_str(),out.c_str(),p.id.c_str(),nullptr};
     auto proc=SDL_CreateProcess(args,false);
     if (!proc) throw std::runtime_error(SDL_GetError());
     auto start=SDL_GetTicks();
@@ -140,7 +140,7 @@ Image render(const Library& library,const Package& p,const std::string& order,co
     }
     SDL_DestroyProcess(proc);
     require(status==0,"Game preview unavailable.");
-    auto data=read(temp.dir/(p.kind=="Car"?"garage.bmp":"route.bmp"),32*1024*1024);
+    auto data=read(temp.dir/(p.vehiclePreview?"garage.bmp":"route.bmp"),32*1024*1024);
     return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
 }
 } // namespace
@@ -201,7 +201,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
             return img;
         } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
     }
-    std::string order, signature="v2|"+stamp(lib.game);
+    std::string order, signature="v3|"+id+"|"+stamp(lib.game);
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
         Names files;

@@ -58,8 +58,10 @@ void verifyProfiles(Library& lib) {
     auto all=profile.list();
     require(std::count_if(all.begin(),all.end(),[](auto& p){return !p.problem.empty();})==2,
             "Missing profile diagnostics.");
+    profile.verifyActive(copy);
     auto ini=source.root/"sprint.gt"/"mod.ini";
     write(ini,read(ini,median::maxManifestBytes)+"\nx.test=changed\n");
+    rejects([&]{profile.verifyActive(copy);});
     rejects([&]{profile.apply(copy);});
     source.load();
     require(source.active==selected,"Profile error changed activation.");

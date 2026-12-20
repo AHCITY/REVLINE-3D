@@ -50,7 +50,7 @@ public:
         profile_(std::move(path)) {}
     bool open(bool hidden);
     void loop();
-    bool preview(const std::filesystem::path& path,bool thumbnail);
+    bool preview(const std::filesystem::path& path,bool thumbnail,const std::string& target);
     bool verifyGarage(const std::filesystem::path& path);
     bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly,bool smoke);
 
@@ -978,12 +978,13 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
     shutdown();return ok;
 }
 
-bool Game::preview(const std::filesystem::path& path,bool thumbnail) {
+bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::string& target) {
     showroom_=thumbnail;
     go(Screen::Garage);
-    if(!garage_.empty()&&garageIndex_==0) {
-        // Preview cycles the player mesh in memory, without touching user saves.
-        garageIndex_=static_cast<int>(garage_.size())-1;
+    if(!garage_.empty()&&(garageIndex_==0||!target.empty())) {
+        // A dependency can add a later-sorting car. Resolve the requested package by ID.
+        garageIndex_=target.empty()?static_cast<int>(garage_.size())-1:0;
+        for(size_t i=1;i<garage_.size();++i) if(garage_[i].id==target)garageIndex_=int(i);
         content.player=garage_[garageIndex_].car;
         vehicles_.selectPlayer();
     }
@@ -1385,14 +1386,20 @@ int main(int count,char** args) {
         std::ofstream(outputPath/L"mods.log")<<log.str();
         median::Game demo(outputPath/L"preview-profile.txt");
         if(!demo.open(true)) return 2;
-        return demo.preview(outputPath,showcase)&&valid?0:3;
+        return demo.preview(outputPath,showcase,showcase&&count==5?args[4]:"")&&valid?0:3;
     }
-    auto profile=median::localProfile();
+    std::filesystem::path profile;
+    try {profile=median::localProfile();}
+    catch(const std::exception& error) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Cannot open Revline player data",error.what(),nullptr);
+        return 2;
+    }
     if(!log.str().empty()) {
         std::error_code error;
         std::filesystem::create_directories(profile.parent_path(),error);
         std::ofstream(profile.parent_path()/L"mods.log")<<log.str();
     }
+#ifndef _WIN32
     // Import existing scores once, leaving the old game's saves untouched.
     if(profile.has_parent_path()) {
         std::error_code ec;
@@ -1405,6 +1412,7 @@ int main(int count,char** args) {
             }
         }
     }
+#endif
     if(median::content.gameplay||(managed&&!median::content.packages.empty())) {
         auto modded=profile.parent_path()/L"modded-profile.txt";
         if(action=="--managed"&&count==5&&std::string(args[3])=="--slot") {

@@ -169,6 +169,11 @@ std::string Profiles::snapshot() const {
     store(dir,capture(name));
     return name;
 }
+void Profiles::verifyActive(const std::string& name) const {
+    auto p=get(name);
+    check(library,p,true);
+    require(library.resolve(p.ids)==library.active,"Active selection changed. Reapply the profile.");
+}
 void Profiles::apply(const std::string& name) const {
     auto p=get(name);
     check(library,p,true);

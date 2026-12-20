@@ -311,7 +311,7 @@ void apply(Content& target,const fs::path& folder,const Manifest& manifest,Usage
        <<(manifest.gameplay?" shared":" local")<<'\n';
 }
 
-bool loadSet(const fs::path& root,const std::string& order,std::ostream& log,Content* result,bool preview) {
+bool loadSet(const fs::path& root,const std::string& order,std::ostream& log,Content* result,bool preview,const Lines* selected=nullptr) {
     try {
         Content built;
         if(order=="loadorder.txt"&&!fs::exists(root/order)) {
@@ -319,7 +319,15 @@ bool loadSet(const fs::path& root,const std::string& order,std::ostream& log,Con
             return true;
         }
         regular(root,true);
-        std::istringstream file(readFile(root,order,16384));
+        std::string list;
+        if(selected){
+            require(selected->size()<=maxActivePackages,"Too many packages.");
+            for(auto& id:*selected){
+                require(token(id),"Invalid package ID.");
+                list+=id+"\n";
+            }
+        }else list=readFile(root,order,16384);
+        std::istringstream file(list);
         std::map<std::string,Manifest> catalog;
         Lines ids;
         size_t bytes=0,count=0;
@@ -397,6 +405,9 @@ bool validatePackage(const fs::path& folder,std::ostream& log,bool inspect) {
     } catch(const std::exception& e) {log<<"ERROR "<<e.what()<<'\n';return false;}
 }
 
+bool validateSelection(const fs::path& root,const std::vector<std::string>& ids,std::ostream& log) {
+    return loadSet(root,"",log,nullptr,false,&ids);
+}
 bool validateSet(const fs::path& root,const std::string& order,std::ostream& log) {
     return loadSet(root,order,log,nullptr,false);
 }

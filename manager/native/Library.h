@@ -26,6 +26,7 @@ struct Temporary {
 };
 struct Package {
     median::Manifest manifest;
+    bool vehiclePreview{};
     fs::path folder, images;
     std::string id, title, version, author, kind, problem, summary, description, license, website, icon, tags, sourceDigest;
     std::string compatibility="API 1";
@@ -48,6 +49,7 @@ struct Library {
     void commit(const Names& ids, const Temporary& temp);
     void toggle(const std::string& id);
     void remove(const std::string& id);
+    fs::path archiveSelection();
     void launch(bool stockOnly,const std::string& profile={});
     void save(const Names& ids);
 private:

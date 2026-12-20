@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Profiles.h"
 #include "ContentSync.h"
 #include "Gallery.h"
 #include "Content.h"
@@ -15,7 +16,7 @@
 namespace manager {
 namespace {
 constexpr size_t MiB=1024*1024;
-constexpr size_t packageBytes=64*MiB, batchBytes=256*MiB, orderBytes=16384;
+constexpr size_t packageBytes=64*MiB, batchBytes=256*MiB, orderBytes=16384, recoveryBytes=MiB;
 bool existsEntry(const fs::path& path) {
     std::error_code ec;
     auto kind=fs::symlink_status(path,ec);
@@ -73,6 +74,7 @@ Package parse(const fs::path& file) {
             p.info.push_back(key+"  "+value);
         }
     }
+    p.vehiclePreview=fields.count("car")||fields.count("player");
     p.id=p.manifest.id;
     require(token(p.id),"Invalid package ID.");
     p.title=fields.count("name")?fields["name"]:p.id;
@@ -370,7 +372,8 @@ void Library::load() {
     hadOrderFile=false;
     try {
         hadOrderFile=existsEntry(root/"enabled.txt");
-        if(hadOrderFile)orderFile=read(root/"enabled.txt",orderBytes);
+        if(hadOrderFile)orderFile=read(root/"enabled.txt",recoveryBytes);
+        require(orderFile.size()<=orderBytes,"Selection exceeds the active size limit.");
         size_t line=0;
         for(auto& id:split(orderFile,'\n')) {
             ++line;
@@ -382,7 +385,8 @@ void Library::load() {
         }
     } catch(const std::exception& e) {
         active.clear();
-        activationProblem="Packages/enabled.txt: "+std::string(e.what())+" Restore or correct it, then reopen Manager.";
+        activationProblem="Packages/enabled.txt: "+std::string(e.what())+
+            (hadOrderFile&&orderFile.empty()?" Check this file and refresh.":" Use Health to archive the selection.");
     }
     for(auto& id:active)if(!items.count(id)) {
         auto& missing=items[id];
@@ -446,8 +450,13 @@ Names Library::health() const {
         if(median::isLink(entry.path()))issues.push_back(entry.path().filename().u8string()+" / Linked paths cannot be used.");
     for(auto& [id,p]:fresh.items) {
         try {
-            fresh.resolve({id});
-            inspect(p.folder);
+            const auto selection=fresh.resolve({id});
+            if(selection.size()==1)inspect(p.folder);
+            else {
+                std::ostringstream report;
+                bool valid=median::validateSelection(root,selection,report);
+                require(valid,trim(report.str()));
+            }
             auto names=p.gallery;
             if(!p.icon.empty())names.push_back(p.icon);
             for(auto& name:names) {
@@ -464,6 +473,21 @@ Names Library::health() const {
             issues.push_back("Enabled set / "+trim(log.str()));
     } catch(const std::exception& e) {issues.push_back("Enabled set / "+std::string(e.what()));}
     return issues;
+}
+fs::path Library::archiveSelection() {
+    const auto enabled=root/"enabled.txt";
+    require(plain(home,true)&&plain(root,true)&&plain(home/"Archive",true)&&hadOrderFile&&
+        !existsEntry(home/"Transaction")&&plain(enabled)&&read(enabled,recoveryBytes)==orderFile,
+        "The selection changed or cannot be read safely. Refresh the library.");
+    Temporary tmp(home);
+    const auto backup=home/"Archive"/("selection-"+nonce()+".txt");
+    write(tmp.dir/"backup",orderFile);
+    fs::rename(tmp.dir/"backup",backup);
+    write(tmp.dir/"empty","");
+    require(read(enabled,recoveryBytes)==orderFile&&median::replaceFile(tmp.dir/"empty",enabled),
+        "Could not reset selection. Refresh the library.");
+    load();
+    return backup;
 }
 void Library::save(const Names& ids) {
     checkOrderFile();
@@ -598,7 +622,10 @@ void Library::remove(const std::string& id) {
 }
 void Library::launch(bool stockOnly,const std::string& profile) {
     require(plain(game),"Keep Revline and its Manager together in the same directory.");
-    if (!stockOnly) save(active);
+    if (!stockOnly) {
+        if(!profile.empty())Profiles(*this).verifyActive(profile);
+        save(active);
+    }
     auto exe=game.u8string(), order=(root/"enabled.txt").u8string();
     const auto slot=profile.empty()?"":median::digestHex(median::meshDigest(lower(profile))).substr(0,24);
     const char* args[]={exe.c_str(),stockOnly||active.empty()?nullptr:"--managed",order.c_str(),

@@ -20,6 +20,7 @@ public:
     std::vector<Profile> list() const;
     std::string save(const std::string& name) const;
     std::string snapshot() const;
+    void verifyActive(const std::string& name) const;
     void apply(const std::string& name) const;
     std::string importFile(const fs::path& path) const;
     fs::path exportFile(const std::string& name) const;

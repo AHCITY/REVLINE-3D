@@ -134,8 +134,28 @@ void verify(const fs::path& out,Library& lib,bool display) {
     require(!lib.activationProblem.empty()&&!lib.health().empty(),"Corrupt active set is reported.");
     rejects([&]{lib.save(original);});
     require(read(enabled,16384)=="invalid/entry\n","Invalid order is preserved.");
-    write(enabled,"");
+    auto saved=lib.archiveSelection();
+    require(read(saved,16384)=="invalid/entry\n"&&lib.active.empty()&&lib.activationProblem.empty(),"Archive invalid selection");
+    auto oversized=std::string(17000,'#');
+    write(enabled,oversized);lib.load();
+    require(!lib.activationProblem.empty(),"Oversized order incorrectly loaded");
+    require(read(lib.archiveSelection(),oversized.size())==oversized&&lib.activationProblem.empty(),"Oversized selection recovery");
+    write(enabled,"gone.car\ngone.route\n");lib.load();
+    write(enabled,"changed\n");rejects([&]{lib.archiveSelection();});
+    require(read(enabled,16384)=="changed\n","External selection edit protected");
+    write(enabled,"gone.car\ngone.route\n");lib.load();
+    saved=lib.archiveSelection();
+    require(read(saved,16384)=="gone.car\ngone.route\n"&&lib.active.empty()&&lib.items.count("sprint.gt"),"Recover missing set without deleting installed mods");
+    // A disabled child can be valid alone but invalid on its required short route.
+    fs::create_directory(lib.root/"short.route");
+    write(lib.root/"short.route"/"mod.ini","api=1\nid=short.route\nversion=1\nstage=Short,TEST,1,0,0\nstage_length=500\n");
+    fs::create_directory(lib.root/"late.prop");
+    write(lib.root/"late.prop"/"mod.ini","api=1\nid=late.prop\nversion=1\nrequires=short.route\nprop=late.obj,600,50,0,0,1\n");
+    write(lib.root/"late.prop"/"late.obj","v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n");
     lib.load();
+    auto issues=lib.health();
+    require(std::any_of(issues.begin(),issues.end(),[](auto& msg){return msg.find("prop outside map")!=msg.npos;}),"Health checks combined disabled dependencies");
+    lib.remove("late.prop");lib.remove("short.route");
     lib.save(original);
     lib.load();
 #ifndef _WIN32
