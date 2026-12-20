@@ -139,35 +139,4 @@ inline void savePreference(const Library& lib,const std::string& name,const std:
     require(median::replaceFile(temp.dir/"save",dest),"Could not save preferences.");
 }
 
-struct Browser {
-    Names ids;
-    std::map<std::string,std::string> index;
-    std::set<std::string> categories,stars;
-    std::string previous;
-    int sort=0;
-    bool grid=true,dirty=true;
-    void rebuild(const Library& lib) {
-        index.clear();categories.clear();dirty=true;
-        for(auto& [id,p]:lib.items) {
-            index.emplace(id,lower(p.title+" "+id+" "+p.kind+" "+p.author+" "+p.tags+" "+p.summary));
-            categories.insert(p.kind);
-        }
-    }
-    void filter(const Library& lib,std::string query,const std::string& category,bool favorites,bool active) {
-        query=lower(query);
-        if(query==previous&&!dirty)return;
-        previous=query;dirty=false;ids.clear();
-        for(auto& [id,keywords]:index) {
-            if((favorites&&!stars.count(id))||(active&&!lib.enabled(id))) continue;
-            if(!category.empty()&&lib.items.at(id).kind!=category)continue;
-            if(keywords.find(query)!=std::string::npos)ids.push_back(id);
-        }
-        std::stable_sort(ids.begin(),ids.end(),[&](auto& a,auto& b){
-            auto& x=lib.items.at(a);auto& y=lib.items.at(b);
-            if(sort==1&&x.kind!=y.kind)return x.kind<y.kind;
-            if(sort==2)return x.title>y.title;
-            return x.title<y.title;
-        });
-    }
-};
 } // namespace manager

@@ -1,11 +1,12 @@
 #include "Gallery.h"
 #include "Appearance.h"
+#include "Search.h"
 #include "Profiles.h"
 #include "Workshop.h"
 #include <future>
 #include <functional>
 #include <iostream>
-#include <iostream>
+#include <unordered_map>
 #include "Paths.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -67,12 +68,13 @@ constexpr ImU32 shade=IM_COL32(10,16,23,200);
 struct Texture {
     GLuint id=0;
     int w=0,h=0;
+    Uint64 loaded=0;bool failed=false;
     Texture()=default;
     Texture(const Texture&)=delete;
     ~Texture() {if(id) glDeleteTextures(1,&id);}
     void set(const Image& img) {
         if(!img.width) return;
-        w=img.width; h=img.height;
+        w=img.width; h=img.height;loaded=SDL_GetTicks();failed=false;
         if(!id) glGenTextures(1,&id);
         glBindTexture(GL_TEXTURE_2D,id);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -92,6 +94,7 @@ struct App {
     std::string selected,category,status,hero,problem,reason;
     char search[128]{};
     int page=0;
+    bool overPreview=false;
     bool details=false,onlyActive=false,reveal=true;
     Uint64 expires=0;
     bool styleDirty=true;
@@ -112,6 +115,7 @@ struct App {
         bold=font("Barlow-Bold.ttf");
         require(regular&&bold,"Cannot read Manager fonts.");
         setup();
+        if(!lib.activationProblem.empty())fail(lib.activationProblem,"Selection unavailable");
 #define LOAD(k) icons[#k].set(decode(icon::k,sizeof(icon::k),80))
         LOAD(logo);LOAD(chevron_left);LOAD(chevron_right);LOAD(photo);LOAD(download);LOAD(folder_plus);
         LOAD(player_play);LOAD(refresh);LOAD(search);LOAD(trash);LOAD(filter);LOAD(external_link);
@@ -141,13 +145,7 @@ struct App {
         else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
         else SDL_ShowOpenFileDialog(picked,ctx,window,filters,1,nullptr,expected.empty());
     }
-    bool confirm(const std::string& msg) {
-        SDL_MessageBoxButtonData buttons[]={{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT,0,"Cancel"},
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT,1,"Continue"}};
-        SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING,window,"Revline Content Manager",msg.c_str(),2,buttons,nullptr};
-        int answer=0;
-        return SDL_ShowMessageBox(&box,&answer)&&answer==1;
-    }
+#include "Feedback.inl"
     struct Pending {
         Temporary temp;
         Names ids;
@@ -158,6 +156,7 @@ struct App {
     ~App(){cancel=true;if(staging.valid())staging.wait();if(job.valid())job.wait();}
     void install(const Names& files,const std::string& expected) {
         if(files.empty()) return;
+        require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
         if(expected=="@project"){setProject(path);return;}
         if(expected=="@profile"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvprofile")){
@@ -192,21 +191,25 @@ struct App {
         });
         notify("Checking packages...");
     }
+    void commitInstall(const std::shared_ptr<Pending>& result) {
+        lib.commit(result->ids,result->temp);
+        go("Library");clearFilters();
+        choose(result->ids.front());refresh();
+        notify("Installed "+std::to_string(result->ids.size())+(result->ids.size()==1?" package":" packages"));
+    }
     void publish() {
         auto result=staging.get();
         if(cancel){notify("Installation cancelled");return;}
         auto& ids=result->ids;
-        auto& t=result->temp;
         std::string changed;
         for(auto& id:ids)if(lib.items.count(id))changed+="\n"+lib.items.at(id).title+"   v"+lib.items.at(id).version;
-        if(!changed.empty()&&!confirm("Replace these packages? Previous versions stay in Archive.\n"+changed)) return;
-        lib.commit(ids,t);
-        go("Library");clearFilters();
-        choose(ids.front());refresh();
-        notify("Installed "+std::to_string(ids.size())+(ids.size()==1?" package":" packages"));
+        if(!changed.empty()) {
+            confirm("Update packages?","Previous versions will stay in Archive.\n"+changed,"Update",
+                    [this,result]{commitInstall(result);});
+        }else commitInstall(result);
     }
     void consume() {
-        if(staging.valid()&&staging.wait_for(std::chrono::seconds(0))==std::future_status::ready)publish();
+        if(prompts.empty()&&!inspecting&&staging.valid()&&staging.wait_for(std::chrono::seconds(0))==std::future_status::ready)publish();
         if(dialog) {
             auto state=dialog;
             std::lock_guard guard(state->lock);
@@ -218,7 +221,10 @@ struct App {
         }
         for(auto& result:gallery.consume()) {
             if(result.key==hero) problem=result.error;
-            if(images.count(result.key)) images.at(result.key).set(result.image);
+            if(auto item=images.find(result.key);item!=images.end()){
+                item->second.failed=!result.error.empty();
+                item->second.set(result.image);
+            }
         }
     }
     void rect(float x,float y,float w,float h,ImU32 color,float r=0) {
@@ -241,9 +247,12 @@ struct App {
         bool clicked=ui::InvisibleButton(id,pt(w,h),ImGuiButtonFlags_EnableNav);
         bool hover=ui::IsItemHovered();
         if(ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        auto face=fill;
-        if(hover)face=fill==accentInk?primaryHover:fill==highlight?hoverTint:fill==shade?shade:edge;
-        rect(x,y,w,h,face,6);
+        auto m=feedback(hover,ui::IsItemActive()||clicked);
+        ImU32 over=fill==accentInk?primaryHover:fill==highlight?hoverTint:fill==shade?IM_COL32(20,25,30,239):edge;
+        auto face=fill==shade?(hover?over:shade):tint(tint(fill,over,m.hover),ink,.10f*m.press);
+        float inset=m.press*1.35f;
+        rect(x+inset,y+inset,w-2*inset,h-2*inset,face,6);
+        y+=m.press;
         if(ui::IsItemFocused()&&ui::GetIO().NavVisible)
             ui::GetWindowDrawList()->AddRect(pt(x,y),pt(x+w,y+h),accentInk,6*scale,0,1.5f*scale);
         if(ink==accentInk&&fill!=accentInk)ink=selectedText;
@@ -254,9 +263,11 @@ struct App {
         return clicked;
     }
 #include "Workspace.inl"
-    void previewPane(const Package& p,float x,float y,float w,float h) {
-        auto total=int(p.gallery.size());
-        if(!browser.grid&&!ui::GetIO().WantTextInput&&total>1) {
+    void previewPane(const Package& p,float x,float y,float w,float h,bool large=false) {
+        if(!large&&inspecting)return;
+        const int total=p.problem.empty()?std::max(2,int(p.gallery.size())):1;
+        page=std::clamp(page,0,total-1);
+        if((large||((!browser.grid||overPreview)&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)))&&!ui::GetIO().WantTextInput&&total>1) {
             if(ui::IsKeyPressed(ImGuiKey_LeftArrow)) page=(page+total-1)%total;
             if(ui::IsKeyPressed(ImGuiKey_RightArrow)) page=(page+1)%total;
         }
@@ -267,19 +278,53 @@ struct App {
             gallery.request(hero,selected,page);
         }
         auto& pic=images[hero];
-        if(pic.id) image(pic,x,y,w,h);
-        else {
+        if(pic.id){
+            auto shadeIn=entrance(pic.loaded);
+            image(pic,x,y,w,h,IM_COL32(255,255,255,int(150+105*shadeIn)));
+            if(!large&&!inspecting&&prompts.empty()&&ui::IsWindowHovered()){
+                float span=std::min(w,h*pic.w/pic.h),high=std::min(h,w*pic.h/pic.w);
+                float dx=(w-span)*.5f,dy=(h-high)*.5f;
+                if(ui::IsMouseHoveringRect(pt(x+dx,y+dy),pt(x+w-dx,y+h-dy))){
+                    ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    if(ui::IsMouseClicked(0)){
+                        auto m=ui::GetMousePos();
+                        bool arrow=total>1&&std::abs(m.y/scale-y-h/2)<=20&&std::abs(m.x/scale-x-w/2)>std::max(0.f,span/2-48);
+                        if(!arrow){inspecting=true;modalAt=SDL_GetTicks();}
+                    }
+                }
+            }
+        }else {
             rect(x,y,w,h,rail);
-            image(icons.at("photo"),x+w/2-15,y+h/2-27,30,30,muted);
+            if(problem.empty())spinner(x+w/2,y+h/2-10,11,accentInk);
+            else image(icons.at("photo"),x+w/2-15,y+h/2-27,30,30,muted);
             label(x+w/2-62,y+h/2+14,problem.empty()?"Loading preview...":"Preview unavailable",15,muted);
         }
-        if(total>1) {
+        if(total>1&&(!inspecting||large)) {
             auto span=pic.id?std::min(w,h*pic.w/pic.h):w;
             auto dx=std::min((w-102)/2,(w-span)/2+10);
             if(action("prev",x+dx,y+h/2-19,36,38,"","chevron_left",shade,IM_COL32_WHITE)) page=(page+total-1)%total;
             if(action("next",x+w-dx-36,y+h/2-19,36,38,"","chevron_right",shade,IM_COL32_WHITE)) page=(page+1)%total;
-            rect(x+w/2-28,y+h-32,56,23,shade,3);
-            label(x+w/2-18,y+h-28,std::to_string(page+1)+" / "+std::to_string(total),14,white,true);
+            auto count=std::to_string(page+1)+" / "+std::to_string(total);
+            float textWidth=bold->CalcTextSizeA(14*scale,9999,0,count.c_str()).x/scale;
+            float bottom=pic.id?y+(h+std::min(h,w*pic.h/pic.w))/2:y+h;
+            rect(x+w/2-textWidth/2-10,bottom-32,textWidth+20,23,shade,5);
+            label(x+w/2-textWidth/2,bottom-28,count,14,IM_COL32_WHITE,true);
+        }
+    }
+    void expandedPreview(float w,float h) {
+        if(!inspecting)return;
+        if(!lib.items.count(selected)){inspecting=false;return;}
+        if(!ui::IsPopupOpen("##expanded"))ui::OpenPopup("##expanded");
+        float rise=(1-entrance(modalAt))*12;
+        ui::SetNextWindowPos(pt(26,26+rise));
+        ui::SetNextWindowSize(pt(w-52,h-52));
+        if(ui::BeginPopupModal("##expanded",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove)){
+            auto& item=lib.items.at(selected);
+            label(46,45+rise,item.title,21,white,true,w-140);
+            bool close=action("close",w-78,37+rise,36,36,"","x")||ui::IsKeyPressed(ImGuiKey_Escape,false);
+            previewPane(item,44,83+rise,w-88,h-127,true);
+            if(close){inspecting=false;ui::CloseCurrentPopup();}
+            ui::EndPopup();
         }
     }
 #include "Browse.inl"
@@ -287,6 +332,8 @@ struct App {
 #include "Shell.inl"
 };
 
+
+#include "../../tests/ManagerUI.inl"
 
 int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
@@ -345,14 +392,17 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
         while(run) {
             if(idleStart&&SDL_GetTicks()-idleStart>=3500)break;
             SDL_Event e;
-            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil?0:(app.job.valid()||app.staging.valid()?50:500))) {
+            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil||app.animating?0:(app.job.valid()||app.staging.valid()?50:500))) {
                 do {
                     ImGui_ImplSDL3_ProcessEvent(&e);
+                    if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&app.section=="Workshop"&&app.project.empty()){
+                        try {app.listProjects();}catch(const std::exception& e){app.fail(e.what(),"Project folders");}
+                    }
                     if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&!app.project.empty()) {
                         try {
                             auto stamp=projectStamp(app.project);
                             if(stamp!=app.stamp){app.stamp=stamp;app.log="Project files changed. Validate before exporting.";app.notify("Project files changed");}
-                        }catch(const std::exception& error){app.notify(error.what());}
+                        }catch(const std::exception& error){app.fail(error.what());}
                     }
                     if(e.type==SDL_EVENT_WINDOW_MAXIMIZED)maximized=true;
                     if(e.type==SDL_EVENT_WINDOW_RESTORED)maximized=false;
@@ -363,19 +413,19 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
                     if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<=median::maxActivePackages) drops.emplace_back(e.drop.data);
                     if(e.type==SDL_EVENT_DROP_COMPLETE) {
                         try {app.install(drops,{});}
-                        catch(const std::exception& error) {app.notify(error.what());}
+                        catch(const std::exception& error) {app.fail(error.what());}
                         drops.clear();
                     }
                 } while(SDL_PollEvent(&e));
                 activeUntil=SDL_GetTicks()+170;
-            } else if(SDL_GetTicks()>=activeUntil&&(capture.empty()||idleStart)) {
+            } else if(!app.animating&&SDL_GetTicks()>=activeUntil&&(capture.empty()||idleStart)) {
                 if(!app.staging.valid()&&!app.job.valid()&&(app.status.empty()||SDL_GetTicks()<app.expires)) continue;
             }
             if(!run) break;
             auto frameStart=SDL_GetTicks();
             int w,h;
             SDL_GetWindowSizeInPixels(window,&w,&h);
-            if(w<1||h<1||(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)){activeUntil=0;continue;}
+            if(w<1||h<1||(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)){activeUntil=0;app.animating=false;continue;}
             ImGui_ImplOpenGL2_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             if(scene==1){ui::GetIO().AddKeyEvent(ImGuiMod_Ctrl,true);ui::GetIO().AddKeyEvent(ImGuiKey_K,true);}
@@ -383,7 +433,9 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
             if(scene==3)ui::GetIO().AddKeyEvent(ImGuiKey_Escape,true);
             if(scene==4)ui::GetIO().AddKeyEvent(ImGuiKey_Escape,false);
             ui::NewFrame();
-            if(bench&&renders%10==0) SDL_snprintf(app.search,sizeof app.search,"%s",renders%20?"road":"");
+            // A fading thumbnail can request another frame after the timed pass.
+            // Never inject more search events during idle CPU measurement.
+            if(bench&&!idleStart&&renders%10==0) SDL_snprintf(app.search,sizeof app.search,"%s",renders%20?"road":"");
             auto tick=SDL_GetTicksNS();
             app.frame();
             frameNs+=SDL_GetTicksNS()-tick;
@@ -411,7 +463,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
                     require(ok&&glGetError()==GL_NO_ERROR,"Manager screenshot failed.");
-                    if(reopen)break;
+                    if(reopen){verifyUI(app,capture);break;}
                     if(scene==2) {
                         app.browser.grid=false;app.theme.compact=true;
                         app.favorite("strata.rs");app.choose("strata.rs");
@@ -462,7 +514,7 @@ int main(int argc,char** argv) {
             return 0;
         }
         if(auto result=workshopCLI(argc,argv,game);result>=0)return result;
-        if(argc==3) {
+        if(argc==3||(argc==4&&std::string(argv[1])=="--snapshot")) {
             if(std::string(argv[1])=="--bench") {
                 output=fs::absolute(fs::u8path(argv[2]));
                 fs::create_directories(output);
@@ -512,6 +564,14 @@ int main(int argc,char** argv) {
                     }
                     Browser index;index.rebuild(test);index.filter(test,"fastback","Car",false,false);
                     require(index.ids==Names{"strata.rs"},"Car tag filter");
+                    index.filter(test,"  GT.sprint  ","",false,false);
+                    require(index.ids==Names{"sprint.gt"},"Name normalization and order");
+                    index.filter(test,"GT sprint","Highway",false,false);
+                    require(index.ids.empty(),"Category filter stale");
+                    index.filter(test,"GT sprint","",false,false);
+                    require(index.ids==Names{"sprint.gt"},"Clearing category");
+                    index.filter(test,"sundial","",false,false);
+                    require(index.ids.size()==2&&index.ids.front()=="sundial","Exact ID must rank first");
                     verifyProfiles(test);
                     workshopChecks(test);
                 }
@@ -519,6 +579,12 @@ int main(int argc,char** argv) {
                 if(!snapshot)return 0;
                 if(auto rc=gui(test,output))return rc;
                 Library restarted(work.dir,game);restarted.init();
+                if(argc==4){
+                    Temporary stage(restarted.home);
+                    auto ids=restarted.stage(fs::absolute(fs::u8path(argv[3])),stage);
+                    restarted.commit(ids,stage);
+                    require(ids.size()==1&&restarted.items.at(ids[0]).gallery.size()>=2,"Choose a multi-image test package.");
+                }
                 return gui(restarted,output,false,true);
             }
         }

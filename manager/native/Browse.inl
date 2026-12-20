@@ -9,11 +9,17 @@ void browse(float x,float w,float h) {
     rect(x,133,w,38,surface,6);
     image(icons.at("search"),x+12,144,16,16,muted);
     ui::SetCursorScreenPos(pt(x+32,133));
-    ui::SetNextItemWidth((w-39)*scale);
+    ui::SetNextItemWidth((w-75)*scale);
     if(ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_F,ImGuiInputFlags_RouteGlobal))ui::SetKeyboardFocusHere();
     ui::PushStyleVar(ImGuiStyleVar_FramePadding,pt(6,11));
-    if(ui::InputTextWithHint("##search","Search names, authors or tags",search,sizeof(search))) reveal=true;
+    bool queryChanged=ui::InputTextWithHint("##search","Search names, authors or tags",search,sizeof(search),
+                                              ImGuiInputTextFlags_EscapeClearsAll);
+    bool enterSearch=(ui::IsItemActive()||ui::IsItemDeactivated())&&ui::IsKeyPressed(ImGuiKey_Enter,false);
     ui::PopStyleVar();
+    if(*search&&action("clear-search",x+w-36,136,32,32,"","x",surface,muted)){
+        search[0]=0;queryChanged=true;
+    }
+    if(queryChanged||enterSearch)reveal=true;
     float cat=std::min(w-217,167.f);
     if(action("category",x,183,cat,32,category.empty()?"All types":category,"filter"))ui::OpenPopup("types");
     ui::SetNextWindowSizeConstraints(pt(160,0),pt(310,300));
@@ -46,6 +52,7 @@ void browse(float x,float w,float h) {
         tooltip(i?"List":"Grid");
     }
     browser.filter(lib,search,category,section=="Favorites",onlyActive);
+    if(*search)label(x+116,91,std::to_string(ids.size())+(ids.size()==1?" match":" matches"),15,muted,false,w-316);
     float gap=theme.compact?8:13;
     int cols=grid?std::max(2,int((w-7)/(theme.compact?154:188))):1;
     float cell=(w-12+gap)/cols, cw=cell-gap;
@@ -53,10 +60,11 @@ void browse(float x,float w,float h) {
     float step=grid?ph+(theme.compact?58:69)+gap:ph+(theme.compact?14:23);
     auto found=std::find(ids.begin(),ids.end(),selected);
     int idx=found==ids.end()?0:int(found-ids.begin());
-    auto keys=!ui::GetIO().WantTextInput&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup);
+    if(queryChanged||enterSearch)idx=0;
+    auto keys=prompts.empty()&&!inspecting&&!ui::GetIO().WantTextInput&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup);
     if(!ids.empty()&&keys) {
         int delta=ui::IsKeyPressed(ImGuiKey_UpArrow)?-cols:ui::IsKeyPressed(ImGuiKey_DownArrow)?cols:
-            grid&&ui::IsKeyPressed(ImGuiKey_LeftArrow)?-1:grid&&ui::IsKeyPressed(ImGuiKey_RightArrow)?1:0;
+            grid&&!overPreview&&ui::IsKeyPressed(ImGuiKey_LeftArrow)?-1:grid&&!overPreview&&ui::IsKeyPressed(ImGuiKey_RightArrow)?1:0;
         if(delta){idx=std::clamp(idx+delta,0,int(ids.size()-1));reveal=true;}
     }
     choose(ids.empty()?"":ids[idx]);
@@ -76,6 +84,7 @@ void browse(float x,float w,float h) {
         int col=int(dx/cell),i=int(dy/step)*cols+col;
         if(dx>=0&&dy>=0&&col<cols&&dx-col*cell<cw&&std::fmod(dy,step)<step-(grid?gap:4)&&i<int(ids.size()))choose(ids[i]);
     }
+    int gallerySize=grid?(cw*scale*SDL_GetWindowPixelDensity(window)>375?-3:-2):-1;
     ImGuiListClipper clip;
     clip.Begin((int(ids.size())+cols-1)/cols,step*scale);
     std::string change,star;
@@ -86,23 +95,26 @@ void browse(float x,float w,float h) {
             if(i>=int(ids.size())) break;
             float left=x+cell*col, bottom=y+step-(grid?gap:4);
             auto& id=ids[i];auto& p=lib.items.at(id);
-            auto key=std::string(grid?"g:":"t:")+id;
+            auto key=std::string(grid?(gallerySize==-3?"hd:":"g:"):"t:")+id;
             visible.insert(key);
-            if(images.try_emplace(key).second)gallery.request(key,id,grid?-2:-1);
+            if(images.try_emplace(key).second)gallery.request(key,id,gallerySize);
             ui::PushID(id.c_str());ui::SetCursorScreenPos(pt(left,y));
             ui::InvisibleButton("tile",pt(cw,bottom-y));
             bool hover=ui::IsItemHovered(),enabled=lib.enabled(id),isStar=browser.stars.count(id);
             if(hover)ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            rect(left,y,cw,bottom-y,id==selected?highlight:hover?edge:surface,6);
+            auto motion=feedback(hover,ui::IsItemActive());
+            auto base=id==selected?highlight:surface;
+            rect(left,y,cw,bottom-y,tint(base,id==selected?hoverTint:edge,motion.hover),6);
             float inset=grid?2:9,iy=grid?y+2:y+(bottom-y-ph)/2,iw=grid?cw-4:ph*1.7f;
             auto& texture=images.at(key);
-            if(texture.id)image(texture,left+inset,iy,iw,ph);
+            if(texture.id)image(texture,left+inset,iy,iw,ph,IM_COL32(255,255,255,int(160+95*entrance(texture.loaded))));
+            else if(!texture.failed)spinner(left+inset+iw/2,iy+ph/2,9,accentInk);
             else image(icons.at("package"),left+inset+iw/2-12,iy+ph/2-12,24,24,muted);
             float tx=grid?left+12:left+iw+21,ty=grid?iy+ph+(theme.compact?7:12):y+(bottom-y-38)/2;
-            label(tx,ty,p.title,16,white,true,left+cw-tx-31);
-            label(tx,ty+21,p.problem.empty()?p.kind+"  /  "+p.version:"Check package",14,p.problem.empty()?muted:amber,false,left+cw-tx-11);
+            label(tx,ty,p.title,17,white,true,left+cw-tx-(isStar?58:31));
+            label(tx,ty+21,p.problem.empty()?p.kind+"  /  "+p.version:"Check package",15,p.problem.empty()?muted:amber,false,left+cw-tx-11);
             if(id==selected)ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),accentInk,6*scale,0,1.6f*scale);
-            if(isStar)image(icons.at("star"),grid?tx-1:left+cw-48,grid?ty-23:ty+1,16,16,amber);
+            if(isStar)image(icons.at("star"),left+cw-48,ty+1,16,16,accentInk);
             auto pos=pt(left+cw-18,ty+9);
             if(enabled)ui::GetWindowDrawList()->AddCircleFilled(pos,4*scale,accentInk);
             else ui::GetWindowDrawList()->AddCircle(pos,4*scale,muted);
@@ -150,12 +162,14 @@ void inspector(float x,float w,float h) {
     tooltip(active?"Disable this package":"Enable with required packages");
     if(action("update",x+w-82,line+9,37,38,"","refresh"))pick(false,selected);
     tooltip("Update from file");
-    if(action("remove",x+w-37,line+9,37,38,"","trash",surface,muted)&&confirm("Move "+p.title+" to Archive?")) {
-        auto id=selected;
-        lib.remove(id);
-        if(active)slot.clear();
-        choose("");refresh();saveState();
-        notify("Moved to Archive");return;
+    if(action("remove",x+w-37,line+9,37,38,"","trash",surface,muted)) {
+        confirm("Archive package?","Move "+p.title+" to Archive? You can reinstall it later.","Archive",[this,id=selected]{
+            bool wasActive=lib.enabled(id);
+            lib.remove(id);
+            if(wasActive)slot.clear();
+            choose("");refresh();saveState();
+            notify("Moved to Archive");
+        });
     }
     tooltip("Move to Archive");
     line+=62;
@@ -165,10 +179,11 @@ void inspector(float x,float w,float h) {
     ui::SetCursorScreenPos(pt(x,line+50));
     ui::PushID(selected.c_str());
     ui::BeginChild(details?"info":"summary",pt(w,h-line-95));
+    ui::PushFont(regular,17*scale);
     ui::PushTextWrapPos((w-14)*scale);
     const auto lineOf=[&](const std::string& text,ImU32 color) {
         if(text.empty()) return;
-        ui::PushStyleColor(ImGuiCol_Text,color);ui::TextUnformatted(text.c_str());ui::PopStyleColor();ui::Dummy(pt(0,8));
+        ui::PushStyleColor(ImGuiCol_Text,color);ui::TextUnformatted(text.c_str());ui::PopStyleColor();ui::Dummy(pt(0,11));
     };
     if(details) {
         lineOf(p.id+"   /   "+p.compatibility,white);
@@ -191,5 +206,5 @@ void inspector(float x,float w,float h) {
     ui::PushStyleColor(ImGuiCol_TextLink,accentInk);
     if(!p.website.empty()&&ui::TextLink("Website"))SDL_OpenURL(p.website.c_str());
     ui::PopStyleColor();
-    ui::PopTextWrapPos();ui::EndChild();ui::PopID();
+    ui::PopTextWrapPos();ui::PopFont();ui::EndChild();ui::PopID();
 }

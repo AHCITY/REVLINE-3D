@@ -4,10 +4,26 @@ std::vector<Profile> sets;
 Theme theme;
 std::string section="Library",slot,log="Ready",kind="hud",stamp;
 fs::path project;
+Names projects;
+void listProjects(){
+    Names found;
+    size_t scanned=0;
+    for(auto& entry:fs::directory_iterator(projectRoot(lib))){
+        require(++scanned<=4096,"Too many workspace entries. Open a project directly.");
+        if(plain(entry.path(),true)&&plain(entry.path()/"mod.ini"))
+            found.push_back(entry.path().filename().u8string());
+    }
+    std::sort(found.begin(),found.end());
+    projects.swap(found);
+}
 char title[64]{},projectId[65]{},find[128]{};
 int command=0;
 bool focusFind=false,requestFind=false;
-using Choice=std::pair<std::string,std::function<void()>>;
+struct Choice {
+    std::string title,caption,icon,id;
+    int score;
+    std::function<void()> run;
+};
 std::vector<Choice> choices;
 std::future<std::string> job;
 std::map<std::string,ImFont*> fonts;
@@ -33,7 +49,7 @@ void style(){
     white=color(light?"18191C":"F6F6F7");
     surface=light?tint(bg,color("101114"),.052f):tint(bg,white,.079f);
     edge=tint(surface,white,light?.087f:.083f);
-    muted=tint(surface,white,light?.71f:.66f);
+    muted=tint(surface,white,light?.79f:.76f);
     highlight=tint(rail,accentInk,light?.115f:.146f);
     hoverTint=tint(rail,accentInk,light?.16f:.205f);
     primaryHover=tint(accentInk,white,.145f);
@@ -43,6 +59,7 @@ void style(){
     s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=9;s.ScrollbarRounding=5;
     s.FrameRounding=5;s.PopupRounding=7;s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;
     auto paint=[&](ImGuiCol col,ImU32 tone){s.Colors[col]=ui::ColorConvertU32ToFloat4(tone);};
+    paint(ImGuiCol_ModalWindowDimBg,IM_COL32(0,0,0,155));
     paint(ImGuiCol_Text,white);paint(ImGuiCol_TextDisabled,muted);
     paint(ImGuiCol_WindowBg,bg);paint(ImGuiCol_Header,highlight);paint(ImGuiCol_HeaderHovered,edge);
     paint(ImGuiCol_HeaderActive,highlight);paint(ImGuiCol_FrameBg,surface);paint(ImGuiCol_FrameBgHovered,edge);
@@ -87,7 +104,7 @@ void setup(){
 #endif
     try {
         if(plain(lib.home/"appearance.rvtheme"))theme=Theme::parse(read(lib.home/"appearance.rvtheme",4096));
-    }catch(const std::exception& e){notify(e.what());}
+    }catch(const std::exception& e){fail(e.what(),"Saved setting unavailable");}
     try {
         if(plain(lib.home/"browser.ini")){
             std::istringstream f(read(lib.home/"browser.ini",262144));
@@ -102,7 +119,7 @@ void setup(){
                 if(row.rfind("slot=",0)==0)slot=row.substr(5);
             }
         }
-    }catch(const std::exception& e){notify(e.what());}
+    }catch(const std::exception& e){fail(e.what(),"Saved setting unavailable");}
     style();browser.rebuild(lib);reloadProfiles();
     if(!browser.categories.count(category))category.clear();
 }
@@ -137,7 +154,8 @@ void clearFilters(){category.clear();onlyActive=false;search[0]=0;browser.dirty=
 void go(std::string tab){
     if(tab!=section) {
         if(tab=="Library"||tab=="Favorites"){search[0]=0;browser.dirty=reveal=true;}
-        section=std::move(tab);
+        section=std::move(tab);sectionAt=SDL_GetTicks();
+        if(section=="Workshop"&&project.empty())listProjects();
     }
 }
 void tooltip(const char* text) {
@@ -161,79 +179,29 @@ void openPath(const fs::path& path) {
 }
 void openFolder(const fs::path& dir){require(plain(dir,true),"Folder unavailable.");openPath(dir);}
 void setProject(const fs::path& dir){
-    auto next=projectStamp(dir);project=dir;stamp=next;go("Workshop");log="Project opened. Validate to inspect assets and budgets.";
+    require(!job.valid()&&!staging.valid(),"Finish the current operation before switching projects.");
+    require(plain(dir,true)&&plain(dir/"mod.ini"),"Choose the project folder containing mod.ini.");
+    auto next=projectStamp(dir);project=dir;stamp=next;go("Workshop");
+    log="Project opened. Validate to inspect its files and dependencies.";
 }
-void runJob(std::function<std::string()> work) {
+std::string taskName,healthLog="Ready to check installed packages.";
+void runJob(std::string name,std::function<std::string()> work) {
     require(!job.valid()&&!staging.valid(),"Wait for the current operation.");
+    taskName=std::move(name);
     job=std::async(std::launch::async,[task=std::move(work)]{
         std::string result;
-        try{result=task();}catch(const std::exception& e){result=e.what();}
+        result=task();
         SDL_Event ev{};ev.type=SDL_EVENT_USER;SDL_PushEvent(&ev);
         return result;
     });
 }
 void checkHealth(){
     go("Health");
-    runJob([library=lib]{
+    runJob("Check library",[library=lib]{
         auto issues=library.health();
         std::string result=issues.empty()?"No issues found.":std::to_string(issues.size())+" issues";
         for(auto& row:issues)result+="\n\n"+row;
         return result;
     });
 }
-void palette(float width,float height){
-    if(requestFind||ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_K,ImGuiInputFlags_RouteGlobal)){
-        ui::OpenPopup("Commands");requestFind=false;focusFind=true;command=0;find[0]=0;
-    }
-    ui::SetNextWindowPos(pt((width-566)/2,height*.15f));
-    ui::SetNextWindowSize(pt(566,std::min(420.f,height*.72f)));
-    ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(17,17));
-    std::function<void()> execute;
-    if(ui::BeginPopup("Commands",ImGuiWindowFlags_NoScrollbar)){
-        bool resetScroll=focusFind;
-        if(focusFind){ui::SetKeyboardFocusHere();focusFind=false;}
-        if(ui::IsKeyPressed(ImGuiKey_Escape,false))ui::CloseCurrentPopup();
-        ui::SetNextItemWidth(-1);
-        bool changed=ui::InputTextWithHint("##command","Find content, profiles or actions",find,sizeof find);
-        if(changed)command=0;
-        if(resetScroll||changed||choices.empty()){
-            auto q=lower(find);
-            choices.clear();
-            auto add=[&](std::string title,std::function<void()> fn){
-                if(lower(title).find(q)!=std::string::npos)choices.emplace_back(title,std::move(fn));
-            };
-            add("Launch Revline",[&]{lib.launch(false,slot);});add("Play stock",[&]{lib.launch(true);});
-            add("Install files",[&]{pick(false);});add("Check library",[&]{checkHealth();});
-            for(auto tab:theme.tabs)add("Go to   /   "+tab,[this,tab]{go(tab);});
-            for(auto& p:sets)add("Apply profile   /   "+p.name,[this,n=p.name]{activate(n);});
-            for(auto& [id,keywords]:browser.index){
-                auto& p=lib.items.at(id);
-                if(keywords.find(q)!=std::string::npos){
-                    choices.emplace_back(p.kind+"   /   "+p.title+"   /   "+id,[this,id]{go("Library");clearFilters();choose(id);});
-                }
-                add((lib.enabled(id)?"Disable   /   ":"Enable   /   ")+p.title+"   /   "+id,[this,id]{toggle(id);});
-            }
-        }
-        int prev=command;
-        if(ui::IsKeyPressed(ImGuiKey_UpArrow))--command;
-        if(ui::IsKeyPressed(ImGuiKey_DownArrow))++command;
-        command=std::clamp(command,0,std::max(0,int(choices.size())-1));
-        if(!choices.empty()&&ui::IsKeyPressed(ImGuiKey_Enter,false))execute=choices[command].second;
-        ui::Dummy(pt(1,12));ui::BeginChild("results");
-        if(choices.empty())ui::TextUnformatted("No matches");
-        if(command!=prev||changed||resetScroll)ui::SetScrollFromPosY((command+.5f)*34*scale,.5f);
-        ImGuiListClipper clip;clip.Begin(int(choices.size()),34*scale);
-        while(clip.Step())for(int i=clip.DisplayStart;i<clip.DisplayEnd;++i){
-            ui::PushID(i);auto p=ui::GetCursorScreenPos();
-            if(ui::Selectable("##pick",i==command,0,pt(0,34)))execute=choices[i].second;
-            label(p.x/scale+10,p.y/scale+8,choices[i].first,16,i==command?accentInk:white,false,484);
-            ui::PopID();
-        }
-        ui::EndChild();
-        if(execute)ui::CloseCurrentPopup();
-        ui::EndPopup();
-    }
-    ui::PopStyleVar();
-    if(!ui::IsPopupOpen("Commands"))choices.clear();
-    if(execute)execute();
-}
+#include "Palette.inl"

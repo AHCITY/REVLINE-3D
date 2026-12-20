@@ -20,13 +20,13 @@ A ZIP can contain up to 128 complete packages within 256 MiB expanded and 64 MiB
 | sundial.squall | Optional weather and district override requiring Sundial Coast |
 | copper.dials | Copper Rally instruments, exclusive with amber.dials |
 
-Select the car in Garage after activation. Find mods with Ctrl+K or Ctrl+F. Use x.tags for searchable keywords.
+Select the car in Garage after activation. Use Ctrl+F to filter the library by name, package ID, author, category or x.tags. Words can appear in any order. Ctrl+K also finds commands and profiles. Enter opens the selected result. Ctrl+Enter toggles a package. Type `enable` or `disable` followed by a name to narrow the list.
 
 ## Manager V2
 
 Profiles save enabled IDs, order and versions. Apply checks local files and saves a restore point before changing the selection. Export and import .rvprofile files without copying assets. Named modded selections get their own local game settings and scores. Exports exclude those saves. Use Stock for a direct launch.
 
-Workshop creates a project in Manager/Projects. Edit the files externally, return to validate them and export a ZIP into Manager/Exports. Install for testing uses the ordinary installer. Health checks the library without changing it. Command-line equivalents follow.
+Workshop lists local projects in Manager/Projects. Create a project or open an existing folder containing mod.ini. Use **Project files** to edit the source externally. **Validate** checks the project and its dependencies, then lists the files included in the ZIP. **Export ZIP** writes to Manager/Exports. **Install for testing** uses the ordinary installer. A failed operation opens a dialog with copyable details. Health checks the library without changing it. Command-line equivalents follow.
 
 ~~~text
 RevlineManager --create-project my.dials hud
@@ -34,7 +34,7 @@ RevlineManager --validate-project PATH_TO_FOLDER
 RevlineManager --export-project PATH_TO_FOLDER
 ~~~
 
-Other templates are route and physics. See Projects/last-run.log for diagnostics.
+Other templates are route, physics, environment and performance. See Projects/last-run.log for diagnostics.
 
 Settings opens Appearance. Choose the first accent for Revline orange without changing other preferences. Each preset has a dark and a light variant. The custom picker previews any contrast adjustment before you apply it. Reset restores orange on charcoal and the original layout. Export saves .rvtheme text. Drop a theme file to import it. Version 1 requires format=1. Boolean keys light, compact, right_rail and wide_details take 0 or 1. Supply six hex digits for background and accent with readable contrast. Optional alternate_accent and alternate_background keep custom colors for the opposite mode across restarts. They follow the same contrast checks. The font key accepts Barlow, System or Mono using locally available families with Barlow fallback. The tabs key is a comma-separated permutation of Library,Favorites,Profiles,Workshop,Health,Settings. No scripts or external resources.
 
@@ -80,7 +80,7 @@ power=1.1
 
 ## Catalogue and screenshots
 
-The Manager uses the optional fields below from `mod.ini`. The bundled Prism Bay package demonstrates a two-image gallery.
+The Manager uses the optional fields below from `mod.ini`. Click the preview to expand it. Use the arrows to move through the gallery. Escape closes the viewer. Packages with fewer than two declared images get a second in-game angle when the game can render them.
 
 ```ini
 name=Ice

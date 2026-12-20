@@ -14,7 +14,7 @@ void workshopChecks(Library& original) {
         fail([&]{createProject(lib,id,"hud");});
     fail([&]{createProject(lib,"example","unknown");});
 
-    for(std::string kind:{"hud","physics","route"}) {
+    for(std::string kind:{"hud","physics","route","performance","environment"}) {
         auto id="test."+kind;
         auto folder=createProject(lib,id,kind);
         auto source=read(folder/"mod.ini",4096);
@@ -26,7 +26,7 @@ void workshopChecks(Library& original) {
         write(folder/"README.md","publish");
         require(projectStamp(folder)!=before,"Missed developer edit.");
         auto log=validateProject(lib,folder);
-        require(log.find("OK "+id)!=std::string::npos,"Missing validator diagnostics.");
+        require(log.find("OK "+id)!=std::string::npos&&log.find("mod.ini")!=std::string::npos&&log.find("credentials.ini")==std::string::npos,"Missing validator diagnostics.");
         auto zip=exportProject(lib,folder);
         fail([&]{exportProject(lib,folder);});
         Temporary staged(lib.home);

@@ -33,7 +33,13 @@ std::string starter(const std::string& id,const std::string& kind) {
     else if(kind=="physics") text+=
         "capabilities=physics\nx.type=Handling\nx.summary=Gentler steering and a small increase in brake force for Sport.\n"
         "steering=0.93\nbrakes=1.04\n";
-    else throw std::runtime_error("Choose hud, route or physics.");
+    else if(kind=="environment") text+=
+        "capabilities=environment\nx.type=Environment\nx.summary=Blue hour sky and cool asphalt.\n"
+        "sky=9BAACB\nasphalt=3B4250\n";
+    else if(kind=="performance") text+=
+        "capabilities=performance\nx.type=Performance\nx.summary=A balanced draw range with a 60 FPS limit.\n"
+        "draw_scale=0.90\nfps_limit=60\n";
+    else throw std::runtime_error("Choose hud, route, physics, environment or performance.");
     require(median::parseManifest(text).id==id,"Invalid project ID.");
     return text;
 }
@@ -169,7 +175,17 @@ fs::path createProject(const Library& lib,const std::string& id,const std::strin
 }
 
 std::string validateProject(const Library& lib,const fs::path& folder) {
-    return Snapshot(lib,folder).report;
+    Snapshot snapshot(lib,folder);
+    size_t bytes=0;
+    for(auto& name:snapshot.files)bytes+=fs::file_size(snapshot.folder/name);
+    std::ostringstream info;
+    info<<"Validated "<<snapshot.manifest.id<<"   /   v"<<snapshot.manifest.version
+        <<"\n\nAPI "<<snapshot.manifest.api<<"   /   "<<snapshot.files.size()<<" files   /   "<<bytes<<" bytes\n";
+    for(const auto& dep:snapshot.manifest.required)info<<"Requires "<<dep.id<<" "<<dep.range<<'\n';
+    for(const auto& dep:snapshot.manifest.optional)info<<"Optional "<<dep.id<<" "<<dep.range<<'\n';
+    info<<'\n'<<snapshot.report<<"\nIncluded files\n";
+    for(auto& name:snapshot.files)info<<name<<'\n';
+    return info.str();
 }
 
 fs::path exportProject(const Library& lib,const fs::path& folder) {
@@ -218,7 +234,7 @@ int workshopCLI(int argc,char** argv,const fs::path& game) {
         int result=0;
         try {
             if(command=="--create-project") {
-                require(argc==4,"Usage: --create-project ID hud|route|physics");
+                require(argc==4,"Usage: --create-project ID hud|route|physics|environment|performance");
                 report=createProject(lib,argv[2],argv[3]).u8string();
             } else {
                 require(argc==3,"Usage: "+command+" FOLDER");

@@ -36,7 +36,9 @@ void profilePage(float x,float w,float h) {
     }
     ui::EndChild();
     if(!apply.empty())activate(apply);
-    if(!remove.empty()&&confirm("Archive "+remove+"?")){profiles.remove(remove);reloadProfiles();saveState();}
+    if(!remove.empty())confirm("Archive profile?","Move "+remove+" to Archive? Your installed files stay in place.","Archive",[this,remove]{
+        profiles.remove(remove);reloadProfiles();saveState();
+    });
     if(!exportName.empty()){auto file=profiles.exportFile(exportName);notify("Exported "+file.filename().u8string());openFolder(file.parent_path());}
 }
 
@@ -162,13 +164,25 @@ void appearance(float x,float w,float h){
     if(next.encode()!=theme.encode())setTheme(next);
 }
 void report(float x,float y,float w,float h) {
-    rect(x,y,w,h,rail,6);
-    ui::SetCursorScreenPos(pt(x+18,y+15));
-    ui::BeginChild("log",pt(w-34,h-30));
+    bool health=section=="Health";
+    const auto& text=health?healthLog:log;
+    rect(x,y,w,h,rail,7);
+    label(x+18,y+14,health?"Results":"Output",17,white,true);
+    if(action("copy",x+w-147,y+7,67,30,"Copy","",rail,muted)){
+        require(SDL_SetClipboardText(text.c_str()),"Could not copy the report.");notify("Report copied");
+    }
+    if(action("clear",x+w-79,y+7,67,30,"Clear","",rail,muted))(health?healthLog:log).clear();
+    rect(x+17,y+44,w-34,1,edge);
+    if(job.valid()&&(taskName=="Check library")==health){
+        spinner(x+28,y+70,8,accentInk);label(x+50,y+61,taskName+"…",16,white);return;
+    }
+    ui::SetCursorScreenPos(pt(x+18,y+57));
+    ui::BeginChild(health?"health-log":"workshop-log",pt(w-34,h-66));
     ui::PushTextWrapPos((w-55)*scale);
-    ui::TextUnformatted(job.valid()?"Working...":log.c_str());
+    ui::TextUnformatted(text.empty()?"No messages":text.c_str());
     ui::PopTextWrapPos();ui::EndChild();
 }
+
 void tools(float x,float w,float h){
     bool health=section=="Health";
     label(x,88,health?"Library health":"Workshop",28,white,true);
@@ -176,11 +190,11 @@ void tools(float x,float w,float h){
         if(action("scan",x+w-175,84,175,38,"Check library","circle_check",accentInk,bg))checkHealth();
         if(action("refresh",x+w-310,84,124,38,"Refresh","refresh")){lib.load();refresh();notify("Library refreshed");}
         label(x,147,"Checks manifests, assets, dependencies and the enabled selection.",16,muted,false,w);
-        if(action("archive-selection",x+w-513,84,193,38,"Archive selection","archive")&&
-           confirm("Back up enabled.txt to Archive and disable all mods? Installed packages and profiles stay in place.")){
-            auto file=lib.archiveSelection();slot.clear();refresh();saveState();
-            log="Selection reset. Backup saved to "+file.u8string();
-        }
+        if(action("archive-selection",x+w-513,84,193,38,"Archive selection","archive"))
+            confirm("Reset selection?","Back up enabled.txt to Archive and disable all mods? Packages and profiles stay in place.","Reset",[this]{
+                auto file=lib.archiveSelection();slot.clear();refresh();saveState();
+                healthLog="Selection reset. Backup saved to "+file.u8string();
+            });
         report(x,185,w,h-243);
         return;
     }
@@ -189,19 +203,78 @@ void tools(float x,float w,float h){
         require(plain(path),"See Modding.md in the source or portable build.");openPath(path);
     }
     if(action("projects",x+w-311,86,126,35,"Projects","folder_plus"))openFolder(projectRoot(lib));
-    field("##id","New project ID",projectId,sizeof projectId,x,155,w-370);
-    if(action("type",x+w-356,155,144,36,kind=="hud"?"Instruments":kind=="physics"?"Physics":"Highway","stack_2"))
-        kind=kind=="hud"?"physics":kind=="physics"?"route":"hud";
-    if(action("create",x+w-200,155,200,36,"Create project","plus",accentInk,bg)){
-        setProject(createProject(lib,projectId,kind));projectId[0]=0;openFolder(project);
+    if(action("exports",x+w-449,86,128,35,"Exports","archive")){
+        auto out=lib.home/"Exports";fs::create_directory(out);openFolder(out);
     }
-    if(action("directory",x,222,145,35,"Open project","folder_plus"))pick(true,"@project");
-    label(x+165,231,project.empty()?"Choose a project folder":project.u8string(),15,muted,false,w-175);
-    if(!project.empty()) {
-        if(action("validate",x,274,130,36,"Validate","check"))runJob([library=lib,path=project]{return validateProject(library,path);});
-        if(action("zip",x+140,274,135,36,"Export ZIP","archive"))runJob([library=lib,path=project]{return "Exported   "+exportProject(library,path).u8string();});
-        if(action("test",x+285,274,176,36,"Install for testing","download"))install({project.u8string()},{});
-        if(action("edit",x+471,274,134,36,"Edit files","external_link"))openFolder(project);
+    const bool working=job.valid()||staging.valid();
+    if(project.empty()){
+        label(x,153,"New project",19,white,true);
+        label(x+136,155,"Use a unique ID such as studio.coast",16,muted);
+        field("##id","Project ID",projectId,sizeof projectId,x,187,w-195);
+        if(action("create",x+w-184,187,184,36,"Create project","plus",accentInk,bg)){
+            require(!working,"Wait for the current job to finish.");
+            setProject(createProject(lib,projectId,kind));projectId[0]=0;
+            notify("Project created");return;
+        }
+        struct Template {const char *id,*name,*icon,*description;};
+        static const Template templates[]={
+            {"hud","Instruments","settings","Shift colors, a smaller dial and a district label."},
+            {"physics","Handling","car","Softer steering and firmer brakes for Sport handling."},
+            {"route","Highway","road","A two-district highway with an evening shower."},
+            {"environment","Environment","photo","A blue-hour sky and cool asphalt."},
+            {"performance","Performance","tool","A 60 FPS cap and balanced view distance."}
+        };
+        auto span=(w-32)/5;
+        for(int i=0;i<5;++i){
+            auto& t=templates[i];bool on=kind==t.id;
+            if(action(t.id,x+i*(span+8),240,span,38,t.name,t.icon,on?highlight:surface,on?accentInk:white))kind=t.id;
+        }
+        for(auto& t:templates)if(kind==t.id)label(x,294,t.description,16,muted,false,w);
+        if(action("directory",x,336,163,36,"Open project","folder_plus"))pick(true,"@project");
+        label(x+183,345,"Choose an existing folder containing mod.ini",16,muted,false,w-340);
+        if(action("scan-projects",x+w-123,336,123,36,"Refresh","refresh"))listProjects();
+        if(projects.empty()){
+            label(x,416,"No local projects yet",18,white,true);
+            label(x,448,"New projects appear here. Creating a project leaves your installed mods untouched.",16,muted,false,w);
+        }else{
+            label(x,401,"Local projects",18,white,true);
+            ui::SetCursorScreenPos(pt(x,438));ui::BeginChild("projects",pt(w,h-488));
+            std::string open;
+            ImGuiListClipper rows;rows.Begin(int(projects.size()),48*scale);
+            while(rows.Step())for(int i=rows.DisplayStart;i<rows.DisplayEnd;++i){
+                auto y=ui::GetCursorScreenPos().y/scale;
+                ui::PushID(i);
+                if(ui::InvisibleButton("project",pt(w-14,48),ImGuiButtonFlags_EnableNav))open=projects[i];
+                auto m=feedback(ui::IsItemHovered(),ui::IsItemActive());
+                if(ui::IsItemHovered())ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                rect(x,y,w-14,44,tint(rail,edge,m.hover),5);
+                if(ui::IsItemFocused()&&ui::GetIO().NavVisible)rect(x,y+5,3,34,accentInk);
+                image(icons.at("code"),x+13,y+12,19,19,accentInk);
+                label(x+45,y+12,projects[i],17,white,true,w-110);
+                image(icons.at("chevron_right"),x+w-51,y+12,19,19,muted);
+                ui::PopID();
+            }
+            ui::EndChild();
+            if(!open.empty())setProject(projectRoot(lib)/fs::u8path(open));
+        }
+    }else{
+        label(x,157,project.filename().u8string(),21,white,true,w-380);
+        if(action("directory",x+w-302,150,148,35,"Open project","folder_plus"))pick(true,"@project");
+        if(action("close-project",x+w-143,150,143,35,"Close project","x")){
+            require(!working,"Wait for the current job to finish.");
+            project.clear();stamp.clear();log="Ready";listProjects();return;
+        }
+        label(x,196,project.u8string(),16,muted,false,w);
+        if(ui::IsMouseHoveringRect(pt(x,195),pt(x+w,218)))ui::SetTooltip("%s",project.u8string().c_str());
+        if(action("validate",x,240,136,38,"Validate","circle_check",accentInk,bg))
+            runJob("Validation",[library=lib,path=project]{return validateProject(library,path);});
+        if(action("zip",x+146,240,133,38,"Export ZIP","archive"))
+            runJob("ZIP export",[library=lib,path=project]{return "Exported package\n\n"+exportProject(library,path).u8string();});
+        if(action("test",x+289,240,176,38,"Install for testing","download"))install({project.u8string()},{});
+        if(action("edit",x+475,240,142,38,"Project files","external_link"))openFolder(project);
+        if(action("rescan",x+627,240,126,38,"Refresh","refresh")){
+            setProject(project);notify("Project refreshed");
+        }
+        report(x,302,w,h-355);
     }
-    report(x,332,w,h-386);
 }
