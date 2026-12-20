@@ -1,4 +1,4 @@
-# Revline modding guide · API 1
+# Revline modding guide · API 1 and 2
 
 Mods are local data packages for Revline 2.0. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 
@@ -8,7 +8,7 @@ Open **RevlineManager**. Drag a ZIP, a package folder, an INI or an OBJ onto the
 
 For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager on Windows or $XDG_DATA_HOME/revline/Manager on Linux (normally ~/.local/share/revline/Manager). Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
 
-A ZIP can contain up to 32 complete packages, optionally inside a wrapper folder. Use flat asset filenames inside each package. A standalone INI may reference OBJ files in the same directory. A single OBJ is imported as a custom car body using inferred dimensions. It must already follow the geometry, scale, origin and material rules below. Use an explicit manifest for exact wheel and lamp placement. Installed packages are data only.
+A ZIP can contain up to 128 complete packages within 256 MiB expanded and 64 MiB per package, optionally inside a wrapper folder. Use flat asset filenames inside each package. A standalone INI may reference OBJ files in the same directory. A single OBJ is imported as a custom car body using inferred dimensions. It must already follow the geometry, scale, origin and material rules below. Use an explicit manifest for exact wheel and lamp placement. Installed packages are data only.
 
 | Supplied package | What it changes |
 | --- | --- |
@@ -33,7 +33,30 @@ dial_side=left
 widget=rpm,1050,620,22,ffffff
 ```
 
-The required fields are `api`, `id` matching the folder, and `version`. IDs, versions and asset filenames use up to 64 lowercase letters, digits, dots, underscores or hyphens. Start with a letter or digit. No subpaths, links or trailing dots. All assets live directly in the package. Optional `author`, `license`, `name` and extension metadata `x.*` support cataloguing. `requires=id1,id2` declares packages that must already be active.
+The required fields are `api`, `id` matching the folder, and `version`. IDs, API 1 versions and asset filenames use up to 64 lowercase letters, digits, dots, underscores or hyphens. Start with a letter or digit. No subpaths, links or trailing dots. All assets live directly in the package. Optional `author`, `license`, `name` and extension metadata `x.*` support cataloguing. `requires=id1,id2` declares packages that must already be active.
+
+## API 2 packages
+
+This example changes the Sprint GT package's global Sport power setting. Save it in `touring/mod.ini`. The package requires Sprint GT and explicitly names the setting's previous owner.
+
+```ini
+api=2
+id=touring
+version=1.0.0
+game=>=2.0.0 <3.0.0
+name=Touring tune
+capabilities=physics
+requires=sprint.gt@>=1.0.0 <2.0.0
+overrides=sprint.gt
+power=1.1
+```
+
+- Use a semantic version up to 64 characters. Ranges are space-separated comparisons that must all match. Supported comparisons are exact, `=`, `<`, `<=`, `>` and `>=`. A numeric legacy version such as `1.0` compares as `1.0.0`. Omit the range for a nonnumeric legacy version.
+- `requires`, `optional` and `conflicts` accept comma-separated IDs with optional `@range`. An optional package participates only if active. A component names its required parent with `component_of`. Only one member of a `variant_group` may be enabled. Overrides must name required packages. Dependencies resolve first, with stable ID ordering for independent branches. Additive content stays separate.
+- Declare exactly the domains used by the content keys in `capabilities`. Choose from `vehicle,physics,traffic,map,environment,weather,hud,performance`. Vehicle models including `traffic.0` use `vehicle`. Traffic speed and density use `traffic`. Capabilities describe data. They never grant file, script or network access.
+- To change a single car, define either `car` or `player` in the package and use `vehicle.power`, `vehicle.brakes`, `vehicle.grip`, `vehicle.drag`, `vehicle.steering` or `vehicle.wet_loss`. Declare both `vehicle` and `physics`. Unspecified fields inherit the shared Sport tuning. Classic handling stays unchanged.
+- API 2 defaults to 40,000 triangles and 16 MiB of OBJ source per package. Set `budget.triangles` up to 120000 and `budget.mesh_bytes` up to 33554432. Each OBJ may use 8 MiB and 120,000 vertices. Traffic and placed scenery retain the limits below. The active set shares 8 MiB of manifests, 128 MiB of OBJ data and 300,000 triangles. A manifest line may contain up to 4,096 bytes. ZIP input is limited to 64 MiB and 4,096 entries.
+- Manager checks the selection before launch. The game verifies it again. Multiplayer rules are in [Multiplayer.md](Multiplayer.md).
 
 ## Catalogue and screenshots
 
@@ -69,7 +92,7 @@ car=Sprint GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62
 
 Values are name, OBJ file, full width, full length, tire radius, front and rear axle distances from center, half track, front and rear lamp heights. Units are metres. Center the exterior at X/Z zero with +Y up, -Z forward, ground at Y zero. Use width 1.5–2.3, length 3.6–5.4, radius 0.24–0.45, axle distances from 0.7 to half length minus tire radius, half track from 0.54 to half width. Lamp heights start at 0.35 front and 0.4 rear, up to 1 and 1.1. Body Y spans 0.05–2.55 with roof above 1.0. Match the declared bounds within 0.16 m sideways and 0.13 m at each end. Omit wheels and lights. The game supplies them, a common cockpit and road-aligned collision bounds.
 
-**Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Geometry uses flat lighting. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face, 40,000 vertices and 16,000 triangles per file, 2,500 triangles per traffic model, 40,000 triangles per package. File limits are 2 MiB per OBJ and 64 KiB per manifest.
+**Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Geometry uses flat lighting. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face and 2,500 triangles per traffic model. API 1 allows 40,000 vertices and 16,000 triangles per file, 40,000 triangles per package. API 1 supports 2 MiB per OBJ. Both APIs support 256 KiB per manifest.
 
 **Routes.** Supply `route` as 4–512 comma-separated lateral offsets in metres with `spacing` of 80–1000 m between control points. The game interpolates a periodic cubic spline, including the last-to-first joint. If validation rejects a bend, use smaller offsets or larger spacing. Routes remain level, endless, four-lane highways. Align spacing × point count with stage_length × stage count to repeat the same combination of bends and scenery.
 
@@ -96,14 +119,14 @@ Add up to 24 `widget=field,x,y,size,RRGGBB` entries. Position is the top left in
 
 ## Integration for tools
 
-- Enumerate immediate subfolders of the manager’s Packages folder and read mod.ini. The list is the source of truth, with up to 32 IDs, one per line, applied top to bottom. A leading # disables a line. Write a temporary list then replace the live list when complete, or pass a separate filename with `--mod-list`. Changes apply on next start.
-- Later scalar or replacement keys win. Added cars, props and widgets accumulate. Unknown keys, invalid numbers, missing dependencies and invalid meshes reject that package as a unit. Valid earlier packages remain mounted. Inspect `%LOCALAPPDATA%\Revline\mods.log` after a modded launch.
+- Enumerate immediate subfolders of the manager’s Packages folder and read mod.ini. The list is the source of truth, with up to 128 active IDs, one per line, resolved by dependency and stable ID. A leading # disables a line. Write a temporary list then replace the live list when complete, or pass a separate filename with `--mod-list`. Changes apply on next start.
+- Added cars, props and widgets accumulate. Multiple owners of one setting require an explicit override. Invalid selections fail as a unit before activation. Only the legacy offline preview can show a partial result. Inspect `%LOCALAPPDATA%\Revline\mods.log` after a modded launch.
 - `Revline.exe --check-mod mods\northline check.txt` validates a standalone folder. Packages with dependencies should be tested together. `Revline.exe --preview-mods output` loads the default order, selects the first added car and renders an isolated hidden preview with BMPs and mods.log. Use a fresh output directory. Exit codes are 0 success, 2 startup or argument error and 3 validation or preview failure. Windows GUI executables can be run with PowerShell Start-Process -Wait -PassThru to read ExitCode.
 - `--verify` and `--profile` always use stock content for reproducible tests.
 
 
 
-The manager calls --inspect FOLDER LOG for individual structural checks and --validate-set ABSOLUTE_LIST LOG to load the complete selection. --preview-set ABSOLUTE_LIST OUTPUT renders the garage and route. --managed ABSOLUTE_LIST launches that list and rejects invalid configurations. Packages live beside the list. Legacy --mod-list and --preview-mods are explicit developer commands. The default launch reads no list.
+Manager uses the same in-process checks as --inspect FOLDER LOG and --validate-set ABSOLUTE_LIST LOG. --preview-set ABSOLUTE_LIST OUTPUT renders the garage and route. --managed ABSOLUTE_LIST launches that list and rejects invalid configurations. Packages live beside the list. Legacy --mod-list and --preview-mods are explicit developer commands. The default launch reads no list.
 
 ### Library icons
 
