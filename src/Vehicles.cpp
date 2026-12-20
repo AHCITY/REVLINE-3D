@@ -441,6 +441,10 @@ void BodyMotion::step(const Player& before,const Player& now) {
     spring(lift,liftRate,terrain*.7f+rough-.00058f*std::abs(accel)-.015f*now.impact,22.f);
 }
 
+bool Vehicles::playerReady() const {
+    if(!content.player.body)return custom_[6]==0;
+    return custom_[6]&&glIsList(custom_[6])&&glIsList(custom_[6]+kPaintCount-1);
+}
 void Vehicles::selectPlayer() {
     if(custom_[6]) glDeleteLists(custom_[6],kPaintCount);
     custom_[6]=0;

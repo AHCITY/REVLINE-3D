@@ -20,6 +20,7 @@ public:
     void init();
     void release();
     void selectPlayer();
+    bool playerReady() const;
     void prepareTeam(const std::array<CarModel,4>& models,int count);
     void useCar(int seat) { seat_=seat; }
     void setFrame(float seconds, int paint) { frameTime_=seconds; playerPaint_=paint; }
