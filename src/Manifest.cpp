@@ -1,0 +1,359 @@
+#include "Manifest.h"
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+
+namespace median {
+namespace {
+using Names=std::vector<std::string>;
+using Refs=std::map<std::string,const Manifest*>;
+
+void check(bool ok,const std::string& message) {
+    if(!ok) throw std::runtime_error(message);
+}
+std::string clean(const std::string& s) {
+    auto first=s.find_first_not_of(" \t\r");
+    return first==s.npos?"":s.substr(first,s.find_last_not_of(" \t\r")-first+1);
+}
+Names parts(const std::string& s,char sep,bool trim=false) {
+    Names result;
+    std::size_t start=0;
+    for(;;) {
+        auto end=s.find(sep,start);
+        auto part=s.substr(start,end-start);
+        result.push_back(trim?clean(part):part);
+        if(end==s.npos) return result;
+        start=end+1;
+    }
+}
+bool begins(const std::string& s,const char* prefix) { return s.rfind(prefix,0)==0; }
+bool token(const std::string& s) {
+    return !s.empty()&&s.size()<=64&&s.back()!='.'&&s.find_first_of(".-_")!=0&&
+        s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==s.npos;
+}
+void checkId(const std::string& id) {
+    auto base=id.substr(0,id.find('.'));
+    check(token(id)&&id!="enabled.txt"&&base!="nul"&&base!="con"&&base!="aux"&&base!="prn"&&
+          !(base.size()==4&&(begins(base,"com")||begins(base,"lpt"))&&base[3]>='0'&&base[3]<='9'),
+          "Invalid or reserved package ID '"+id+"'.");
+}
+
+bool numeric(const std::string& s) {
+    return !s.empty()&&s.find_first_not_of("0123456789")==s.npos;
+}
+int compareNumber(const std::string& a,const std::string& b) {
+    if(a.size()!=b.size()) return a.size()<b.size()?-1:1;
+    return a.compare(b);
+}
+
+// Compare validated decimal strings directly so SemVer components cannot overflow.
+// Metadata after '+' identifies a build but never changes precedence.
+struct Version {
+    Names core,pre;
+    explicit Version(std::string s,bool legacy=false) {
+        const auto error="Invalid semantic version '"+s+"'. Expected major.minor.patch.";
+        check(!s.empty()&&s.size()<=64,error);
+        const auto suffix=[&](char separator) {
+            auto index=s.find(separator);
+            if(index==s.npos) return Names{};
+            auto ids=parts(s.substr(index+1),'.');
+            s.resize(index);
+            for(auto& id:ids)
+                check(!id.empty()&&id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==id.npos,error);
+            return ids;
+        };
+        suffix('+');
+        pre=suffix('-');
+        for(auto& id:pre) check(!numeric(id)||id.size()==1||id[0]!='0',error);
+        core=parts(s,'.');
+        if(legacy&&core.size()<3) core.resize(3,"0");
+        check(core.size()==3,error);
+        for(auto& n:core) {
+            check(numeric(n),error);
+            if(legacy) {
+                auto pos=n.find_first_not_of('0');
+                n=pos==n.npos?"0":n.substr(pos);
+            }
+            check(n.size()==1||n[0]!='0',error);
+        }
+    }
+    int compare(const Version& b) const {
+        for(std::size_t i=0;i<3;i++)
+            if(auto cmp=compareNumber(core[i],b.core[i])) return cmp;
+        if(pre.empty()!=b.pre.empty()) return pre.empty()?1:-1;
+        for(std::size_t i=0;i<std::min(pre.size(),b.pre.size());++i) {
+            const auto& aText=pre[i];
+            const auto& bText=b.pre[i];
+            const bool an=numeric(aText),bn=numeric(bText);
+            if(an!=bn) return an?-1:1;
+            if(auto cmp=an?compareNumber(aText,bText):aText.compare(bText)) return cmp;
+        }
+        return (pre.size()>b.pre.size())-(pre.size()<b.pre.size());
+    }
+};
+
+// A range is the intersection of whitespace-separated comparators. A null
+// version checks the syntax even if an optional dependency is not installed.
+bool matches(const std::string& range,const Version* actual) {
+    std::istringstream stream(range);
+    std::string word;
+    bool satisfied=true,any=false;
+    while(stream>>word) {
+        any=true;
+        const auto i=word.find_first_not_of("=<>");
+        auto op=word.substr(0,i);
+        check(i!=word.npos&&(op.empty()||op=="="||op==">="||op==">"||op=="<="||op=="<"),
+              "Invalid version comparator '"+word+"'.");
+        Version boundary(word.substr(i));
+        if(actual) {
+            int cmp=actual->compare(boundary);
+            satisfied&=op==">="?cmp>=0:op==">"?cmp>0:op=="<="?cmp<=0:op=="<"?cmp<0:cmp==0;
+        }
+    }
+    check(any,"Missing version range.");
+    return satisfied;
+}
+bool accepts(const Requirement& requirement,const Manifest& installed) {
+    if(requirement.range.empty()) return true;
+    Version version(installed.version,installed.api==1);
+    return matches(requirement.range,&version);
+}
+const std::set<std::string> tuning={"power","brakes","grip","steering","drag","wet_loss"};
+const std::map<std::string,std::string> domains={
+    {"player","vehicle"},{"car","vehicle"},
+    {"traffic_density","traffic"},{"traffic_speed","traffic"},
+    {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
+    {"rain","weather"},{"night","weather"},
+    {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
+    {"foliage","environment"},{"trees","environment"},
+    {"fps_limit","performance"},{"draw_scale","performance"},
+    {"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
+    {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
+};
+std::string domain(const std::string& key) {
+    if(tuning.count(key)||(begins(key,"vehicle.")&&tuning.count(key.substr(8)))) return "physics";
+    if(begins(key,"traffic.")) {
+        check(key.size()==9&&key[8]>='0'&&key[8]<='5',"Traffic targets must be traffic.0 through traffic.5.");
+        return "vehicle";
+    }
+    auto i=domains.find(key);
+    return i==domains.end()?"":i->second;
+}
+const std::set<std::string> meta={
+    "api","id","version","name","author","license","requires"
+};
+const std::set<std::string> extensions={
+    "game","optional","conflicts","overrides","capabilities","variant_group","component_of",
+    "budget.triangles","budget.mesh_bytes"
+};
+std::vector<Requirement> dependencies(const std::string& s,const Manifest& m) {
+    std::vector<Requirement> result;
+    std::set<std::string> seen;
+    for(auto& text:parts(s,',',true)) {
+        auto at=text.find('@');
+        Requirement r{clean(text.substr(0,at)),{}};
+        checkId(r.id);
+        check(r.id!=m.id,"Self-dependency or incompatibility in "+m.id+".");
+        if(at!=text.npos) {
+            check(m.api==2,"Dependency ranges require API 2.");
+            r.range=clean(text.substr(at+1));
+            matches(r.range,nullptr);
+        }
+        if(seen.insert(r.id).second) result.push_back(std::move(r));
+        else check(m.api==1,"Duplicate dependency declaration for "+r.id+".");
+    }
+    return result;
+}
+bool contains(const std::vector<Requirement>& reqs,const std::string& id) {
+    return std::any_of(reqs.begin(),reqs.end(),[&](const Requirement& r){return r.id==id;});
+}
+} // namespace
+
+bool synchronizedKey(const std::string& key) {
+    auto category=domain(key);
+    return key=="prop"||category=="vehicle"||category=="traffic"||category=="map"||
+        category=="physics"||category=="weather";
+}
+
+Manifest parseManifest(const std::string& text) {
+    check(text.size()<=maxManifestBytes&&text.find('\0')==text.npos,"Oversized or invalid mod.ini.");
+    Manifest m;
+    std::map<std::string,std::string> fields;
+    std::istringstream input(begins(text,"\xef\xbb\xbf")?text.substr(3):text);
+    std::string line;
+    while(std::getline(input,line)) {
+        line=clean(line);
+        if(line.empty()||line[0]=='#'||line[0]==';') continue;
+        auto eq=line.find('=');
+        check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
+        auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
+        check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
+        if(key!="prop"&&key!="widget"&&key!="stage")
+            check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
+        m.entries.emplace_back(std::move(key),std::move(value));
+    }
+    const auto api=fields["api"];
+    check(api=="1"||api=="2","Unsupported API '"+api+"'. Use API 1 or 2, or update Revline.");
+    m.api=api=="2"?2:1;
+    m.id=fields["id"];
+    checkId(m.id);
+    m.version=fields["version"];
+    if(m.api==1) check(token(m.version),"Invalid API 1 version.");
+    else (void)Version(m.version);
+
+    const Version engine(std::to_string(REV_MAJOR)+"."+std::to_string(REV_MINOR)+"."+std::to_string(REV_PATCH));
+    std::set<std::string> declared;
+    const bool car=fields.count("car"),player=fields.count("player");
+    for(auto& [key,value]:m.entries) {
+        if(key=="x.min_version") {
+            auto nums=parts(value,'.');
+            check(nums.size()==3,"x.min_version must be major.minor.patch.");
+            for(auto& n:nums)
+                check(numeric(n)&&n.size()<=5&&std::stoul(n)<=65535,"Invalid x.min_version.");
+            check(engine.compare(Version(value,true))>=0,"Requires Revline "+value+" or later.");
+        }
+        if(begins(key,"x.")) continue;
+        if(key=="requires") m.required=dependencies(value,m);
+        if(meta.count(key)) continue;
+        if(extensions.count(key)) {
+            check(m.api==2,key+" requires API 2.");
+            if(key=="game") {
+                m.game=value;
+                check(matches(value,&engine),m.id+" requires Revline "+value+".");
+            } else if(key=="optional") m.optional=dependencies(value,m);
+            else if(key=="conflicts") m.conflicts=dependencies(value,m);
+            else if(key=="overrides") {
+                for(auto& id:parts(value,',',true)) {
+                    checkId(id);
+                    check(m.overrides.insert(id).second,"Repeated override '"+id+"'.");
+                }
+            } else if(key=="capabilities") {
+                for(auto& name:parts(value,',',true))
+                    check(declared.insert(name).second,"Repeated capability '"+name+"'.");
+            } else if(key=="variant_group") {
+                check(token(value),"Invalid variant_group.");
+                m.variantGroup=value;
+            } else if(key=="component_of") {
+                checkId(value);
+                check(value!=m.id,"A component cannot be its own parent.");
+                m.componentOf=value;
+            }
+            continue;
+        }
+        auto type=domain(key);
+        check(!type.empty(),"Unsupported key '"+key+"'.");
+        m.capabilities.insert(type);
+        m.gameplay|=synchronizedKey(key);
+        if(begins(key,"vehicle.")) {
+            check(m.api==2&&car!=player,"Per-car physics requires API 2 with either car or player.");
+            // A car owns its own settings. A player replacement owns all of
+            // its settings through its single player claim.
+            continue;
+        }
+        if(key!="car"&&key!="prop"&&key!="widget") m.claims.insert(key);
+    }
+    if(m.api==2) {
+        for(auto& name:m.capabilities)
+            check(declared.count(name),"Add '"+name+"' to capabilities in "+m.id+".");
+        for(auto& name:declared)
+            check(m.capabilities.count(name),"Unsupported or unused capability '"+name+"' in "+m.id+".");
+        if(!m.componentOf.empty()&&!contains(m.required,m.componentOf))
+            m.required.push_back({m.componentOf,{}});
+        for(auto& req:m.optional)
+            check(!contains(m.required,req.id),"Dependency '"+req.id+"' cannot be both required and optional.");
+        for(auto& id:m.overrides)
+            check(contains(m.required,id),"Declare "+id+" in requires before overriding it.");
+    }
+    return m;
+}
+
+std::vector<std::string> resolveManifestRefs(const Refs& catalog,const Names& ids) {
+    Refs selected;
+    std::set<std::string> queue(ids.begin(),ids.end());
+    check(ids.size()<=maxActivePackages,"Too many selected packages.");
+    check(ids.size()==queue.size(),"Duplicate selection. Remove repeated package IDs.");
+    auto lookup=[&](const std::string& id,const std::string& parent)->const Manifest& {
+        auto it=catalog.find(id);
+        if(it==catalog.end()||!it->second)
+            throw std::runtime_error((parent.empty()?"Missing package ":parent+" requires ")+id+
+                                     ". Install it or disable "+(parent.empty()?id:parent)+".");
+        check(it->second->id==id,"Manifest does not match package ID '"+id+"'.");
+        return *it->second;
+    };
+
+    // Close required edges first. Optional packages must be active, not just
+    // present in this particular machine's library.
+    while(!queue.empty()) {
+        auto id=*queue.begin();
+        queue.erase(queue.begin());
+        const auto& m=lookup(id,"");
+        selected.emplace(id,&m);
+        for(auto& req:m.required) {
+            lookup(req.id,m.id);
+            if(!selected.count(req.id)) queue.insert(req.id);
+            check(selected.size()+queue.size()<=maxActivePackages,"Dependency graph exceeds the active package budget.");
+        }
+    }
+    std::map<std::string,std::set<std::string>> edges;
+    std::map<std::string,std::string> variants;
+    for(auto& [id,m]:selected) {
+        if(!m->variantGroup.empty()) {
+            auto [it,ok]=variants.emplace(m->variantGroup,id);
+            check(ok,"Choose one variant of "+m->variantGroup+": "+it->second+" or "+id+".");
+        }
+        for(auto& req:m->conflicts) {
+            auto it=selected.find(req.id);
+            if(it!=selected.end()&&accepts(req,*it->second))
+                throw std::runtime_error(id+" conflicts with "+req.id+" "+it->second->version+
+                                         ". Disable one or install a compatible version.");
+        }
+        for(auto list:{&m->required,&m->optional}) for(auto& req:*list) {
+            auto it=selected.find(req.id);
+            if(it==selected.end()) continue;
+            if(!accepts(req,*it->second))
+                throw std::runtime_error(id+" needs "+req.id+" "+req.range+" but found "+
+                    it->second->version+". Install a matching version or disable "+id+".");
+            edges[id].insert(req.id);
+        }
+    }
+
+    // Both maps and edge sets are ordered by stable ASCII IDs. Display order,
+    // installation order and dependency declaration order cannot break ties.
+    Names order,stack;
+    std::set<std::string> done,visiting;
+    std::map<std::string,std::string> owners;
+    std::function<void(const std::string&)> visit=[&](const std::string& id) {
+        if(done.count(id)) return;
+        if(!visiting.insert(id).second) {
+            std::string path;
+            for(auto it=std::find(stack.begin(),stack.end(),id);it!=stack.end();++it) path+=*it+" -> ";
+            throw std::runtime_error("Circular dependency: "+path+id+". Remove one dependency.");
+        }
+        stack.push_back(id);
+        for(auto& dep:edges[id]) visit(dep);
+        const auto& m=*selected.at(id);
+        for(auto& key:m.claims) {
+            auto [it,ok]=owners.emplace(key,id);
+            if(!ok&&!m.overrides.count(it->second))
+                throw std::runtime_error(id+" and "+it->second+" both change "+key+
+                    ". Disable one or use an explicit API 2 override.");
+            it->second=id;
+        }
+        stack.pop_back();
+        visiting.erase(id);
+        done.insert(id);
+        order.push_back(id);
+    };
+    for(auto& [id,m]:selected) visit(id);
+    return order;
+}
+
+std::vector<std::string> resolveManifests(const std::map<std::string,Manifest>& catalog,const Names& ids) {
+    Refs refs;
+    for(auto& [id,m]:catalog) refs.emplace(id,&m);
+    return resolveManifestRefs(refs,ids);
+}
+
+} // namespace median
