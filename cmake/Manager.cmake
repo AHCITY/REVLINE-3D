@@ -29,7 +29,7 @@ target_compile_definitions(manager_gui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_D
 
 # Keep the existing rasterised Tabler icons embedded. See Credits.md.
 set(icons "// Generated from manager/native/icons\n")
-foreach(icon logo chevron_left chevron_right download external_link filter folder_plus photo player_play refresh search trash)
+foreach(icon layout_grid list star command settings tool stack_2 package plus check arrow_up arrow_down car road archive x device_floppy palette menu_2 code circle_check alert_triangle logo chevron_left chevron_right download external_link filter folder_plus photo player_play refresh search trash)
   set(png "${CMAKE_CURRENT_SOURCE_DIR}/manager/native/icons/${icon}.png")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${png}")
   file(READ "${png}" data HEX)
@@ -38,7 +38,8 @@ foreach(icon logo chevron_left chevron_right download external_link filter folde
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ManagerIcons.h" CONTENT "${icons}" @ONLY)
 add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Library.cpp
-  manager/native/Gallery.cpp tests/ManagerChecks.cpp)
+  manager/native/Gallery.cpp manager/native/Profiles.cpp manager/native/Workshop.cpp
+  tests/ProfileChecks.cpp tests/WorkshopChecks.cpp tests/ManagerChecks.cpp)
 target_include_directories(RevlineManager PRIVATE manager/native ${CMAKE_CURRENT_BINARY_DIR} ${stb_SOURCE_DIR})
 target_compile_features(RevlineManager PRIVATE cxx_std_17)
 target_link_libraries(RevlineManager PRIVATE rev_core manager_gui manager_zip)

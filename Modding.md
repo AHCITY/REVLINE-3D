@@ -4,7 +4,7 @@ Mods are local data packages for Revline 2.0. Existing API 1 packages still work
 
 ## Try a package
 
-Open **RevlineManager**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and **Add folder** open manual pickers. The manager copies the bundled examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Launch Revline** checks the selected set before starting. **Play stock** or opening Revline.exe directly ignores the manager selection.
+Open **RevlineManager**. Drag a ZIP, a package folder, an INI or an OBJ onto the window. **Install files** and the folder button open manual pickers. The manager copies the bundled examples into its library on first run. New packages start disabled. Select a package to see its preview. **Enable** loads requirements first. If two packages claim the same setting, disable one. **Play** checks the selected set before starting. **Stock** or opening Revline.exe directly ignores the manager selection.
 
 For updates, choose **Update** or drop a replacement with the same ID. Review the version prompt. Failed updates roll back. **Remove** moves files into the local archive. Disable dependent packages before removing their prerequisites. To recover an archived version, add its folder again. Find the library, previews and Archive under %LOCALAPPDATA%\Revline\Manager on Windows or $XDG_DATA_HOME/revline/Manager on Linux (normally ~/.local/share/revline/Manager). Restart the game to apply changes. All managed runs with active packages use a separate modded profile.
 
@@ -15,8 +15,28 @@ A ZIP can contain up to 128 complete packages within 256 MiB expanded and 64 MiB
 | sprint.gt | Adds a winged Sprint GT under Garage → Car, replaces traffic coupes and tunes Sport globally |
 | amber.dials | Amber instruments with a lateral acceleration readout |
 | lightweight | Reduces the far draw distance and limits rendering to 60 FPS |
+| strata.rs | Strata RS fastback with a car-specific Sport tune |
+| sundial | Sundial Coast, a 4.8 km highway with 13 illuminated towers |
+| sundial.squall | Optional weather and district override requiring Sundial Coast |
+| copper.dials | Copper Rally instruments, exclusive with amber.dials |
 
-Select Sprint GT in Garage after activating its package.
+Select the car in Garage after activation. Find mods with Ctrl+K or Ctrl+F. Use x.tags for searchable keywords.
+
+## Manager V2
+
+Profiles save enabled IDs, order and versions. Apply checks local files and saves a restore point before changing the selection. Export and import .rvprofile files without copying assets. Named modded selections get their own local game settings and scores. Exports exclude those saves. Use Stock for a direct launch.
+
+Workshop creates a project in Manager/Projects. Edit the files externally, return to validate them and export a ZIP into Manager/Exports. Install for testing uses the ordinary installer. Health checks the library without changing it. Command-line equivalents follow.
+
+~~~text
+RevlineManager --create-project my.dials hud
+RevlineManager --validate-project PATH_TO_FOLDER
+RevlineManager --export-project PATH_TO_FOLDER
+~~~
+
+Other templates are route and physics. See Projects/last-run.log for diagnostics.
+
+Settings exports .rvtheme text. Drop a file to import or use Reset. Version 1 requires format=1. Boolean keys light, compact, right_rail and wide_details take 0 or 1. Supply six hex digits for background and accent with readable contrast. The font key accepts Barlow, System or Mono using locally available families with Barlow fallback. The tabs key is a comma-separated permutation of Library,Favorites,Profiles,Workshop,Health,Settings. No scripts or external resources.
 
 ## Make a package
 

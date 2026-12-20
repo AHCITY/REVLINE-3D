@@ -187,7 +187,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
     bool small=page<0;
     int limit=small?192:1600;
     Names candidates;
-    if (small&&!p.icon.empty()) candidates.push_back(p.icon);
+    if (page==-1&&!p.icon.empty()) candidates.push_back(p.icon);
     if (std::max(0,page)<int(p.gallery.size())) candidates.push_back(p.gallery[std::max(0,page)]);
     for (auto& name:candidates) {
         auto source=p.images/fs::u8path(name);

@@ -1,0 +1,14 @@
+#pragma once
+#include "Library.h"
+
+namespace manager {
+// Authoring files are independent of the library. Validation and publishing
+// operate on a private snapshot, never on the live selection.
+fs::path projectRoot(const Library& lib);
+fs::path createProject(const Library& lib,const std::string& id,const std::string& kind);
+std::string validateProject(const Library& lib,const fs::path& folder);
+fs::path exportProject(const Library& lib,const fs::path& folder);
+std::string projectStamp(const fs::path& folder);
+int workshopCLI(int argc,char** argv,const fs::path& game);
+void workshopChecks(Library& lib);
+}

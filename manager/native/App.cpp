@@ -1,4 +1,9 @@
 #include "Gallery.h"
+#include "Appearance.h"
+#include "Profiles.h"
+#include "Workshop.h"
+#include <future>
+#include <functional>
 #include "Paths.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -50,11 +55,11 @@ void SDLCALL picked(void* ctx,const char* const* files,int) {
     auto& d=**ref;
     std::lock_guard guard(d.lock);
     if(!files) d.error=SDL_GetError();
-    else for(;*files&&d.files.size()<33;++files) d.files.emplace_back(*files);
+    else for(;*files&&d.files.size()<=median::maxActivePackages;++files) d.files.emplace_back(*files);
     d.done=true;
     SDL_Event ev{}; ev.type=SDL_EVENT_USER; SDL_PushEvent(&ev);
 }
-constexpr ImU32 bg=IM_COL32(16,21,28,255),rail=IM_COL32(23,30,39,255),
+ImU32 bg=IM_COL32(16,21,28,255),rail=IM_COL32(23,30,39,255),
     surface=IM_COL32(33,44,56,255),highlight=IM_COL32(38,58,66,255),edge=IM_COL32(48,64,76,255),
     muted=IM_COL32(163,187,205,255),mint=IM_COL32(112,235,209,255),white=IM_COL32(238,245,252,255),
     amber=IM_COL32(255,184,108,255),shade=IM_COL32(10,16,23,200);
@@ -103,24 +108,17 @@ struct App {
         regular=font("Barlow-Regular.ttf");
         bold=font("Barlow-Bold.ttf");
         require(regular&&bold,"Cannot read Manager fonts.");
-        auto& s=ui::GetStyle();
-        s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=10;s.ScrollbarRounding=4;
-        s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;
-        auto paint=[&](ImGuiCol col,ImU32 tone) {s.Colors[col]=ui::ColorConvertU32ToFloat4(tone);};
-        paint(ImGuiCol_Text,white);paint(ImGuiCol_TextDisabled,muted);
-        paint(ImGuiCol_WindowBg,bg);paint(ImGuiCol_Header,highlight);paint(ImGuiCol_HeaderHovered,edge);
-        paint(ImGuiCol_HeaderActive,highlight);paint(ImGuiCol_FrameBg,surface);paint(ImGuiCol_FrameBgHovered,edge);
-        paint(ImGuiCol_PopupBg,rail);paint(ImGuiCol_Border,edge);paint(ImGuiCol_NavCursor,mint);
-        paint(ImGuiCol_ScrollbarBg,rail);paint(ImGuiCol_ScrollbarGrab,edge);
-        paint(ImGuiCol_ScrollbarGrabHovered,muted);paint(ImGuiCol_ScrollbarGrabActive,mint);
+        setup();
 #define LOAD(k) icons[#k].set(decode(icon::k,sizeof(icon::k),80))
         LOAD(logo);LOAD(chevron_left);LOAD(chevron_right);LOAD(photo);LOAD(download);LOAD(folder_plus);
         LOAD(player_play);LOAD(refresh);LOAD(search);LOAD(trash);LOAD(filter);LOAD(external_link);
+        LOAD(layout_grid);LOAD(list);LOAD(star);LOAD(command);LOAD(settings);LOAD(tool);LOAD(stack_2);LOAD(package);LOAD(plus);LOAD(check);LOAD(arrow_up);LOAD(arrow_down);LOAD(car);LOAD(road);LOAD(archive);LOAD(x);LOAD(device_floppy);LOAD(palette);LOAD(menu_2);LOAD(code);LOAD(circle_check);LOAD(alert_triangle);
 #undef LOAD
         gallery.reset(lib);
     }
     void notify(std::string msg) {status=std::move(msg); expires=SDL_GetTicks()+5000;}
     void refresh() {
+        browser.rebuild(lib);reloadProfiles();
         gallery.reset(lib);
         images.clear(); hero.clear(); problem.clear();
         page=0; reveal=true;
@@ -135,7 +133,9 @@ struct App {
         dialog->update=expected;
         auto ctx=new std::shared_ptr<Dialog>(dialog);
         static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj"}};
-        if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
+        static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
+        if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
+        else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
         else SDL_ShowOpenFileDialog(picked,ctx,window,filters,1,nullptr,expected.empty());
     }
     bool confirm(const std::string& msg) {
@@ -145,31 +145,65 @@ struct App {
         int answer=0;
         return SDL_ShowMessageBox(&box,&answer)&&answer==1;
     }
+    struct Pending {
+        Temporary temp;
+        Names ids;
+        explicit Pending(const fs::path& home):temp(home){}
+    };
+    std::future<std::shared_ptr<Pending>> staging;
+    std::atomic<bool> cancel{false};
+    ~App(){cancel=true;if(staging.valid())staging.wait();if(job.valid())job.wait();}
     void install(const Names& files,const std::string& expected) {
         if(files.empty()) return;
-        require(files.size()<=median::maxActivePackages,"Too many packages in one operation.");
-        size_t stagedBytes=0;
-        Temporary t(lib.home);
-        fs::create_directory(t.dir/"new");
-        Names ids;
-        std::string changed;
-        for(auto& file:files) {
-            Temporary batch(t.dir);
-            for(auto& id:lib.stage(fs::u8path(file),batch,&stagedBytes)) {
-                require(ids.size()<median::maxActivePackages&&!fs::exists(t.dir/"new"/id),"Duplicate ID or too many packages.");
-                fs::rename(batch.dir/"new"/id,t.dir/"new"/id);
-                if(lib.items.count(id)) changed+="\n"+lib.items.at(id).title+"   v"+lib.items.at(id).version;
-                ids.push_back(id);
-            }
+        auto path=fs::u8path(files.front());
+        if(expected=="@project"){setProject(path);return;}
+        if(expected=="@profile"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvprofile")){
+            auto name=profiles.importFile(path);reloadProfiles();go("Profiles");notify("Imported "+name);return;
         }
-        require(expected.empty()||(ids.size()==1&&ids.front()==expected),"Choose an update for "+expected+".");
+        if(expected=="@theme"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvtheme")){
+            setTheme(Theme::parse(read(path,4096)));go("Settings");notify("Appearance imported");return;
+        }
+        require(files.size()<=median::maxActivePackages,"Too many packages in one operation.");
+        require(!staging.valid()&&!job.valid(),"Wait for the current operation.");
+        cancel=false;
+        staging=std::async(std::launch::async,[this,files,expected,snapshot=lib]{
+            size_t stagedBytes=0;
+            auto result=std::make_shared<Pending>(snapshot.home);
+            auto& t=result->temp;
+            fs::create_directory(t.dir/"new");
+            auto& ids=result->ids;
+
+            for(auto& file:files) {
+                require(!cancel,"Installation cancelled.");
+                Temporary batch(t.dir);
+                for(auto& id:snapshot.stage(fs::u8path(file),batch,&stagedBytes)) {
+                    require(ids.size()<median::maxActivePackages&&!fs::exists(t.dir/"new"/id),"Duplicate ID or too many packages.");
+                    fs::rename(batch.dir/"new"/id,t.dir/"new"/id);
+
+                    ids.push_back(id);
+                }
+            }
+            require(expected.empty()||(ids.size()==1&&ids.front()==expected),"Choose an update for "+expected+".");
+            SDL_Event event{};event.type=SDL_EVENT_USER;SDL_PushEvent(&event);
+            return result;
+        });
+        notify("Checking packages...");
+    }
+    void publish() {
+        auto result=staging.get();
+        if(cancel){notify("Installation cancelled");return;}
+        auto& ids=result->ids;
+        auto& t=result->temp;
+        std::string changed;
+        for(auto& id:ids)if(lib.items.count(id))changed+="\n"+lib.items.at(id).title+"   v"+lib.items.at(id).version;
         if(!changed.empty()&&!confirm("Replace these packages? Previous versions stay in Archive.\n"+changed)) return;
         lib.commit(ids,t);
-        category.clear();onlyActive=false;search[0]=0;
+        go("Library");clearFilters();
         choose(ids.front());refresh();
         notify("Installed "+std::to_string(ids.size())+(ids.size()==1?" package":" packages"));
     }
     void consume() {
+        if(staging.valid()&&staging.wait_for(std::chrono::seconds(0))==std::future_status::ready)publish();
         if(dialog) {
             auto state=dialog;
             std::lock_guard guard(state->lock);
@@ -204,103 +238,17 @@ struct App {
         bool clicked=ui::InvisibleButton(id,pt(w,h),ImGuiButtonFlags_EnableNav);
         bool hover=ui::IsItemHovered()||ui::IsItemFocused();
         if(ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        rect(x,y,w,h,hover?(fill==mint?white:edge):fill,2);
-        auto width=bold->CalcTextSizeA(15*scale,9999,0,title.c_str()).x/scale;
+        rect(x,y,w,h,hover?(fill==mint?white:edge):fill,6);
+        auto width=std::min(w-6-(glyph.empty()?0:title.empty()?18:26),bold->CalcTextSizeA(15*scale,9999,0,title.c_str()).x/scale);
         float left=x+std::max(4.f,(w-width-(glyph.empty()?0:title.empty()?18:26))/2);
         if(!glyph.empty()) {image(icons.at(glyph),left,y+h/2-9,18,18,ink); left+=26;}
         label(left,y+(h-15)/2,title,15,ink,true,x+w-left-3);
         return clicked;
     }
-    void library(float w,float h) {
-        rect(0,64,w,h-128,rail);
-        rect(w,64,1,h-128,edge);
-        label(21,85,"Library   "+std::to_string(lib.items.size()),16,white,true);
-        label(w-93,86,std::to_string(lib.active.size())+" enabled",14,muted);
-        rect(18,119,w-36,36,surface);
-        image(icons.at("search"),28,129,16,16,muted);
-        ui::SetCursorScreenPos(pt(46,119));
-        ui::SetNextItemWidth((w-64)*scale);
-        if(ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_F,ImGuiInputFlags_RouteGlobal)) ui::SetKeyboardFocusHere();
-        ui::PushStyleVar(ImGuiStyleVar_FramePadding,pt(5,10));
-        if(ui::InputTextWithHint("##search","Search library",search,sizeof(search))) reveal=true;
-        ui::PopStyleVar();
-        if(action("category",18,165,w-142,34,category.empty()?"All categories":category,"filter")) ui::OpenPopup("categories");
-        ui::SetNextWindowPos(pt(18,199));
-        ui::SetNextWindowSizeConstraints(pt(w-142,0),pt(w,320));
-        ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(12,8));
-        if(ui::BeginPopup("categories")) {
-            std::set<std::string> kinds{""};
-            for(auto& entry:lib.items) kinds.insert(entry.second.kind);
-            for(auto& kind:kinds) {
-                ui::PushID(kind.c_str());
-                auto pos=ui::GetCursorScreenPos();
-                if(ui::Selectable("##item",kind==category,0,{0,28*scale})) {category=kind;reveal=true;}
-                ui::GetWindowDrawList()->AddText({pos.x+4,pos.y+5*scale},white,kind.empty()?"All categories":kind.c_str());
-                ui::PopID();
-            }
-            ui::EndPopup();
-        }
-        ui::PopStyleVar();
-        if(action("enabled",w-114,165,96,34,"Enabled","",onlyActive?highlight:surface,onlyActive?mint:muted)) {
-            onlyActive=!onlyActive;reveal=true;
-        }
-        Names ids;
-        auto query=lower(search);
-        for(auto& [id,p]:lib.items) if((!onlyActive||lib.enabled(id))&&(category.empty()||p.kind==category)&&
-           (query.empty()||lower(p.title+" "+id+" "+p.author+" "+p.kind).find(query)!=std::string::npos)) ids.push_back(id);
-        std::sort(ids.begin(),ids.end(),[&](auto& a,auto& b){return lib.items.at(a).title<lib.items.at(b).title;});
-        auto found=std::find(ids.begin(),ids.end(),selected);
-        int index=found==ids.end()?0:int(found-ids.begin());
-        if(!ids.empty()&&!ui::GetIO().WantTextInput&&!ui::IsPopupOpen("categories")) {
-            if(ui::IsKeyPressed(ImGuiKey_UpArrow)) {index=std::max(index-1,0);reveal=true;}
-            if(ui::IsKeyPressed(ImGuiKey_DownArrow)) {index=std::min(index+1,int(ids.size()-1));reveal=true;}
-        }
-        choose(ids.empty()?"":ids[index]);
-        ui::SetCursorScreenPos(pt(0,213));
-        ui::BeginChild("library",pt(w,h-278),0,ImGuiWindowFlags_NoNavInputs);
-        if(reveal) {ui::SetScrollFromPosY((index+.5f)*75*scale,.5f);reveal=false;}
-        std::set<std::string> visible;
-        // Determine the new selection before drawing any rows, including the old one.
-        if(ui::IsWindowHovered()&&ui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            auto m=ui::GetMousePos();
-            auto origin=ui::GetCursorScreenPos();
-            int row=int(std::floor((m.y-origin.y)/(75*scale)));
-            if(m.x<(w-11)*scale&&row>=0&&row<int(ids.size())) choose(ids[row]);
-        }
-        ImGuiListClipper clip;
-        clip.Begin(int(ids.size()),75*scale);
-        while(clip.Step()) for(int i=clip.DisplayStart;i<clip.DisplayEnd;i++) {
-            float y=ui::GetCursorScreenPos().y/scale;
-            auto& id=ids[i];auto& p=lib.items.at(id);
-            auto key="t:"+id;
-            visible.insert(key);
-            if(images.try_emplace(key).second) gallery.request(key,id,-1);
-            ui::PushID(id.c_str());
-            ui::InvisibleButton("row",pt(w-11,75));
-            auto hover=ui::IsItemHovered();
-            if(hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            if(selected==id||hover) rect(0,y,w-11,75,selected==id?highlight:surface);
-            if(selected==id) rect(0,y,3,75,mint);
-            auto& thumb=images.at(key);
-            if(thumb.id) image(thumb,18,y+13,82,49);
-            else image(icons.at("photo"),47,y+25,24,24,muted);
-            label(116,y+16,p.title,16,white,true,w-162);
-            label(116,y+40,p.kind+"   ·   v"+p.version,14,muted,false,w-162);
-            auto pos=pt(w-37,y+37);
-            if(lib.enabled(id)||!p.problem.empty()) ui::GetWindowDrawList()->AddCircleFilled(pos,4*scale,p.problem.empty()?mint:amber);
-            else ui::GetWindowDrawList()->AddCircle(pos,4*scale,muted);
-            ui::PopID();
-        }
-        ui::EndChild();
-        gallery.retain(visible);
-        for(auto i=images.begin();i!=images.end();) {
-            if(i->first.compare(0,2,"t:")==0&&!visible.count(i->first)) i=images.erase(i);
-            else ++i;
-        }
-    }
+#include "Workspace.inl"
     void previewPane(const Package& p,float x,float y,float w,float h) {
         auto total=int(p.gallery.size());
-        if(!ui::GetIO().WantTextInput&&total>1) {
+        if(!browser.grid&&!ui::GetIO().WantTextInput&&total>1) {
             if(ui::IsKeyPressed(ImGuiKey_LeftArrow)) page=(page+total-1)%total;
             if(ui::IsKeyPressed(ImGuiKey_RightArrow)) page=(page+1)%total;
         }
@@ -320,108 +268,19 @@ struct App {
         if(total>1) {
             auto span=pic.id?std::min(w,h*pic.w/pic.h):w;
             auto dx=std::min((w-102)/2,(w-span)/2+10);
-            if(action("prev",x+dx,y+h/2-19,36,38,"","chevron_left",shade)) page=(page+total-1)%total;
-            if(action("next",x+w-dx-36,y+h/2-19,36,38,"","chevron_right",shade)) page=(page+1)%total;
+            if(action("prev",x+dx,y+h/2-19,36,38,"","chevron_left",shade,IM_COL32_WHITE)) page=(page+total-1)%total;
+            if(action("next",x+w-dx-36,y+h/2-19,36,38,"","chevron_right",shade,IM_COL32_WHITE)) page=(page+1)%total;
             rect(x+w/2-28,y+h-32,56,23,shade,3);
             label(x+w/2-18,y+h-28,std::to_string(page+1)+" / "+std::to_string(total),14,white,true);
         }
     }
-    void inspector(float x,float w,float h) {
-        reason.clear();
-        if(selected.empty()) {
-            label(x,111,lib.items.empty()?"Install your first mod":"No results",29,white,true);
-            return;
-        }
-        auto& p=lib.items.at(selected);
-        auto active=lib.enabled(selected);
-        try {auto ids=lib.active;if(!active)ids.push_back(selected);lib.resolve(ids);}
-        catch(const std::exception& e) {reason=e.what();}
-        auto kind=p.kind;
-        for(char& c:kind) if(c>='a'&&c<='z') c-=32;
-        label(x,80,kind+(active?"    /    ENABLED":"    /    DISABLED"),14,active?mint:amber,true,w-136);
-        label(x,101,p.title,32,white,true,w-136);
-        label(x,139,p.author+"    ·    Version "+p.version,15,muted,false,w-136);
-        bool toggle=action("toggle",x+w-120,101,120,39,active?"Disable":"Enable","",active?surface:mint,active?mint:bg);
-        if(toggle||(!ui::GetIO().WantTextInput&&ui::IsKeyPressed(ImGuiKey_Space,false)&&!ui::IsAnyItemFocused()))
-            lib.toggle(selected);
-        float ph=std::min(w*9/16,h-398),line=168+ph;
-        previewPane(p,x,168,w,ph);
-        rect(x,line+45,w,1,edge);
-        if(action("overview",x,line+1,80,42,"Overview","",bg,details?muted:mint)) details=false;
-        if(action("details",x+84,line+1,72,42,"Details","",bg,details?mint:muted)) details=true;
-        rect(x+(details?84:0),line+44,details?72:80,2,mint);
-        if(action("update",x+w-205,line+1,99,42,"Update","refresh",bg)) pick(false,selected);
-        if(action("remove",x+w-104,line+1,104,42,"Remove","trash",bg,muted)&&
-           confirm("Move "+p.title+" to Archive?")) {
-            auto id=selected;
-            lib.remove(id);choose("");refresh();notify("Moved package to Archive"); return;
-        }
-        ui::SetCursorScreenPos(pt(x,line+59));
-        ui::PushID(selected.c_str());
-        ui::BeginChild(details?"info":"summary",pt(w,h-line-131));
-        ui::PushTextWrapPos(w*scale-14);
-        auto lineOf=[](const std::string& text,ImU32 color=muted) {
-            if(text.empty()) return;
-            ui::PushStyleColor(ImGuiCol_Text,color);
-            ui::TextUnformatted(text.c_str());ui::PopStyleColor();ui::Dummy({0,6});
-        };
-        if(details) {
-            lineOf(p.id+"    /    "+p.compatibility+"    /    "+(p.license.empty()?"License unspecified":p.license),white);
-            std::string needs;
-            for(auto& id:p.needs) needs+=(needs.empty()?"":", ")+id;
-            lineOf(needs.empty()?"No dependencies":"Requires "+needs);
-            for(auto& text:p.info) lineOf(text);
-            lineOf(reason,amber);lineOf(problem,amber);
-        } else {
-            lineOf(p.summary,white);
-            if(p.description!=p.summary) lineOf(p.description);
-            if(p.summary.empty()&&p.description.empty()) {
-                if(p.info.empty()) lineOf(p.problem.empty()?p.id:p.problem);
-                for(auto& text:p.info) lineOf(text);
-            }
-        }
-        if(!p.website.empty()) {
-            ui::PushStyleColor(ImGuiCol_TextLink,mint);
-            if(ui::TextLink("Website")) SDL_OpenURL(p.website.c_str());
-            ui::PopStyleColor();
-            if(ui::IsItemHovered()) ui::SetTooltip("%s",p.website.c_str());
-        }
-        ui::PopTextWrapPos();ui::EndChild();ui::PopID();
-    }
-    void frame() {
-        auto size=ui::GetIO().DisplaySize;
-        scale=std::clamp(SDL_GetWindowDisplayScale(window)/std::max(1.f,SDL_GetWindowPixelDensity(window)),1.f,3.f);
-        scale=std::max(.5f,std::min({scale,size.x/870.f,size.y/550.f}));
-        float width=size.x/scale,height=size.y/scale,w=std::clamp(width*.29f,294.f,392.f);
-        ui::SetNextWindowPos({0,0});ui::SetNextWindowSize(size);
-        ui::PushFont(regular,16*scale);
-        ui::Begin("Revline",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoScrollWithMouse);
-        try {
-            consume();
-            image(icons.at("logo"),19,13,37,37);
-            label(70,19,"REVLINE",23,white,true);
-            rect(174,20,1,24,edge);
-            label(191,24,"Content Manager",16,muted);
-            if(action("install",width-284,14,131,36,"Install files","download")||
-               ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_O,ImGuiInputFlags_RouteGlobal)) pick(false);
-            if(action("folder",width-144,14,124,36,"Add folder","folder_plus")) pick(true);
-            rect(0,63,width,1,edge);
-            library(w,height);
-            inspector(w+27,width-w-54,height);
-            rect(0,height-65,width,1,edge);
-            if(action("stock",width-324,height-50,111,38,"Play stock","",bg)) lib.launch(true);
-            if(action("launch",width-195,height-50,175,38,"Launch Revline","player_play",mint,bg)) lib.launch(false);
-        } catch(const std::exception& e) { notify(e.what()); }
-        if(SDL_GetTicks()>=expires) status.clear();
-        std::string hint=!status.empty()?status:!lib.activationProblem.empty()?lib.activationProblem:!reason.empty()?reason:"Drop a ZIP, folder, INI or vehicle OBJ to install";
-        label(25,height-39,hint,15,!status.empty()||!reason.empty()?amber:muted,false,width-363);
-        if(ui::IsMouseHoveringRect(pt(22,height-52),pt(width-344,height-12))) ui::SetTooltip("%s",hint.c_str());
-        ui::End();ui::PopFont();
-    }
+#include "Browse.inl"
+#include "Panels.inl"
+#include "Shell.inl"
 };
 
 
-int gui(Library& lib,const fs::path& capture) {
+int gui(Library& lib,const fs::path& capture,bool bench=false) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
     require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
@@ -440,16 +299,25 @@ int gui(Library& lib,const fs::path& capture) {
     {
         App app(lib,window);
         bool run=true;
-        int renders=0;
+        int renders=0,scene=0;
+        Uint64 idleStart=0;
         Names drops;
         if(capture.empty()) SDL_ShowWindow(window);
         Uint64 activeUntil=SDL_GetTicks()+160;
         auto start=SDL_GetTicks();
+        Uint64 frameNs=0;
         while(run) {
+            if(idleStart&&SDL_GetTicks()-idleStart>=3500)break;
             SDL_Event e;
-            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil?0:500)) {
+            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil?0:(app.job.valid()||app.staging.valid()?50:500))) {
                 do {
                     ImGui_ImplSDL3_ProcessEvent(&e);
+                    if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&!app.project.empty()) {
+                        try {
+                            auto stamp=projectStamp(app.project);
+                            if(stamp!=app.stamp){app.stamp=stamp;app.log="Project files changed. Validate before exporting.";app.notify("Project files changed");}
+                        }catch(const std::exception& error){app.notify(error.what());}
+                    }
                     if(e.type==SDL_EVENT_QUIT||e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) run=false;
                     if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<=median::maxActivePackages) drops.emplace_back(e.drop.data);
                     if(e.type==SDL_EVENT_DROP_COMPLETE) {
@@ -459,34 +327,62 @@ int gui(Library& lib,const fs::path& capture) {
                     }
                 } while(SDL_PollEvent(&e));
                 activeUntil=SDL_GetTicks()+100;
-            } else if(SDL_GetTicks()>=activeUntil&&capture.empty()) {
-                if(app.status.empty()||SDL_GetTicks()<app.expires) continue;
+            } else if(SDL_GetTicks()>=activeUntil&&(capture.empty()||idleStart)) {
+                if(!app.staging.valid()&&!app.job.valid()&&(app.status.empty()||SDL_GetTicks()<app.expires)) continue;
             }
             if(!run) break;
             auto frameStart=SDL_GetTicks();
             int w,h;
             SDL_GetWindowSizeInPixels(window,&w,&h);
-            if(w<1||h<1) continue;
+            if(w<1||h<1||(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)){activeUntil=0;continue;}
             ImGui_ImplOpenGL2_NewFrame();
             ImGui_ImplSDL3_NewFrame();
+            if(scene==1){ui::GetIO().AddKeyEvent(ImGuiMod_Ctrl,true);ui::GetIO().AddKeyEvent(ImGuiKey_K,true);}
+            if(scene==2){ui::GetIO().AddKeyEvent(ImGuiKey_K,false);ui::GetIO().AddKeyEvent(ImGuiMod_Ctrl,false);}
+            if(scene==3)ui::GetIO().AddKeyEvent(ImGuiKey_Escape,true);
+            if(scene==4)ui::GetIO().AddKeyEvent(ImGuiKey_Escape,false);
             ui::NewFrame();
+            if(bench&&renders%10==0) SDL_snprintf(app.search,sizeof app.search,"%s",renders%20?"road":"");
+            auto tick=SDL_GetTicksNS();
             app.frame();
+            frameNs+=SDL_GetTicksNS()-tick;
             ui::Render();
             glViewport(0,0,w,h);glClearColor(.07f,.09f,.11f,1);glClear(GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL2_RenderDrawData(ui::GetDrawData());
-            if(!capture.empty()) {
-                if(SDL_GetTicks()-start>10000) throw std::runtime_error("Capture timed out.");
+            if(bench) {
+                if(renders==99) {
+                    std::ofstream(capture/"manager.txt",std::ios::app)<<"frame_us "<<frameNs/100000.0<<" idle\n";
+                    idleStart=SDL_GetTicks();activeUntil=0;
+                }
+            } else if(!capture.empty()) {
+                if(SDL_GetTicks()-start>45000) throw std::runtime_error("Capture timed out.");
                 bool ready=app.images.size()>=4;
                 for(auto& kv:app.images) if(!kv.second.id) ready=false;
-                if(ready&&renders>=2) {
+                if((ready&&renders>=2)||(scene&&scene!=4)) {
+                    if(scene==4) require(!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Escape did not close palette.");
+                    if(scene==2) require(ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Ctrl+K failed.");
+                    if(scene==1||scene==3){++scene;SDL_GL_SwapWindow(window);continue;}
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
+                    const char* file=scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
-                            SDL_SaveBMP(surface,(capture/"Manager.bmp").u8string().c_str());
+                            SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
                     require(ok&&glGetError()==GL_NO_ERROR,"Manager screenshot failed.");
-                    run=false;
+                    if(scene==2) {
+                        app.browser.grid=false;app.theme.compact=true;
+                        app.favorite("strata.rs");app.choose("strata.rs");
+                        SDL_SetWindowSize(window,832,540);
+                    }
+                    if(scene==4){app.profiles.save("Weekend");app.reloadProfiles();app.go("Profiles");}
+                    if(scene==5){
+                        app.setTheme(Theme::parse("format=1\nlight=1\naccent=006756\nbackground=F1F4F8\nfont=System\nright_rail=1\n"));
+                        app.go("Settings");
+                    }
+                    if(scene==6){SDL_SetWindowSize(window,1420,900);app.theme.font="Mono";app.go("Workshop");}
+                    if(scene==7)app.go("Health");
+                    if(++scene>8)run=false;
                 }
             }
             SDL_GL_SwapWindow(window);
@@ -515,7 +411,29 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
         game+=".exe";
 #endif
+        if(auto result=workshopCLI(argc,argv,game);result>=0)return result;
         if(argc==3) {
+            if(std::string(argv[1])=="--bench") {
+                output=fs::absolute(fs::u8path(argv[2]));
+                fs::create_directories(output);
+                Temporary work(output);
+                Library test(work.dir,game);
+                write(test.home/"seeded-v2","1");
+                test.init();
+                int n=fs::exists(output/"large")?1000:4;
+                for(int i=0;i<n;++i) {
+                    auto id="sample"+std::to_string(i);
+                    auto dir=test.root/id;
+                    fs::create_directory(dir);
+                    write(dir/"mod.ini","api=1\nid="+id+"\nname="+(i%2?"Road ":"Night ")+id+"\nversion=1.0\nx.cover=pic.png\naccent=ffee11\n");
+                    write(dir/"pic.png",std::string(reinterpret_cast<const char*>(icon::logo),sizeof(icon::logo)));
+                }
+                auto tick=SDL_GetTicksNS();
+                test.load();
+                require(test.items.size()==size_t(n),"Index count");
+                std::ofstream(output/"manager.txt")<<"items "<<n<<" index_ms "<<(SDL_GetTicksNS()-tick)/1e6<<"\n";
+                return gui(test,output,true);
+            }
             bool snapshot=std::string(argv[1])=="--snapshot";
             if(snapshot||std::string(argv[1])=="--verify") {
                 output=fs::absolute(fs::u8path(argv[2]));
@@ -523,6 +441,19 @@ int main(int argc,char** argv) {
                 Temporary work(output);
                 Library test(work.dir,game);
                 test.init();
+                if(!snapshot) {
+                    auto t=Theme::parse(Theme{}.encode());
+                    require(t.tabs.size()==6,"Theme defaults");
+                    for(auto bad:{"format=2","format=1\nfont=../../foreign","format=1\naccent=000000","format=1\ntabs=Library,Library","format=1\ncommand=test"}) {
+                        bool rejected=false;
+                        try {Theme::parse(bad);} catch(const std::exception&){rejected=true;}
+                        require(rejected,"Invalid theme accepted.");
+                    }
+                    Browser index;index.rebuild(test);index.filter(test,"fastback","Car",false,false);
+                    require(index.ids==Names{"strata.rs"},"Car tag filter");
+                    verifyProfiles(test);
+                    workshopChecks(test);
+                }
                 verify(output,test,snapshot);
                 return snapshot?gui(test,output):0;
             }

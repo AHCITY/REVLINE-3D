@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "ContentSync.h"
 #include "Gallery.h"
 #include "Content.h"
 #include <SDL3/SDL.h>
@@ -57,7 +58,9 @@ Package parse(const fs::path& file) {
     const std::set<std::string> details{"fps_limit","draw_scale","power","grip","rain","night","traffic_density"};
     unsigned stages=0, props=0;
     bool dial=false, traffic=false;
-    p.manifest=median::parseManifest(read(file,median::maxManifestBytes));
+    auto bytes=read(file,median::maxManifestBytes);
+    p.sourceDigest=median::digestHex(median::meshDigest(bytes));
+    p.manifest=median::parseManifest(bytes);
     p.claims=p.manifest.claims;
     for (const auto& row:p.manifest.entries) {
         auto key=row.first;
@@ -88,6 +91,8 @@ Package parse(const fs::path& file) {
     else if (!fields["x.min_version"].empty()) p.compatibility+=" / Revline "+fields["x.min_version"]+"+";
     p.website=fields["x.website"];
     require(p.website.empty()||website(p.website),"Use an HTTPS website URL.");
+    p.tags=fields["x.tags"];
+    require(p.tags.size()<=256,"Tags too long.");
     p.icon=fields["x.icon"];
     require(p.icon.empty()||(token(lower(p.icon))&&image(p.icon)),"Invalid icon filename.");
     auto gallery=split(fields["x.previews"],',');
@@ -395,15 +400,19 @@ void Library::checkOrderFile() const {
 void Library::init() {
     mkdirSafe(home); mkdirSafe(root); mkdirSafe(cache); mkdirSafe(home/"Archive");
     recover();
-    if (!existsEntry(home/"seeded")&&plain(stock,true)) {
-        for (auto id:{"sprint.gt","amber.dials","lightweight","northline","prism.bay"}) {
+    if (!existsEntry(home/"seeded-v2")&&plain(stock,true)) {
+        bool existing=existsEntry(home/"seeded");
+        for (auto id:{"sprint.gt","amber.dials","lightweight","northline","prism.bay","strata.rs","sundial","sundial.squall","copper.dials"}) {
+            static const std::set<std::string> previous{"sprint.gt","amber.dials","lightweight","northline","prism.bay"};
+            if(existing&&previous.count(id)) continue;
             if (!plain(stock/id,true)||fs::exists(root/id)) continue;
             Temporary temp(home);
             auto seeded=stage(stock/id,temp);
             require(seeded.size()==1&&seeded.front()==id,"Invalid bundled package.");
             fs::rename(temp.dir/"new"/id,root/id);
         }
-        write(home/"seeded","1");
+        if(!existing)write(home/"seeded","1");
+        write(home/"seeded-v2","1");
     }
     load();
 }
@@ -587,11 +596,13 @@ void Library::remove(const std::string& id) {
     }
     transact({id},nullptr,before);
 }
-void Library::launch(bool stockOnly) {
+void Library::launch(bool stockOnly,const std::string& profile) {
     require(plain(game),"Keep Revline and its Manager together in the same directory.");
     if (!stockOnly) save(active);
     auto exe=game.u8string(), order=(root/"enabled.txt").u8string();
-    const char* args[]={exe.c_str(),stockOnly||active.empty()?nullptr:"--managed",order.c_str(),nullptr};
+    const auto slot=profile.empty()?"":median::digestHex(median::meshDigest(lower(profile))).substr(0,24);
+    const char* args[]={exe.c_str(),stockOnly||active.empty()?nullptr:"--managed",order.c_str(),
+                        slot.empty()?nullptr:"--slot",slot.c_str(),nullptr};
     auto props=SDL_CreateProperties();
     SDL_SetPointerProperty(props,SDL_PROP_PROCESS_CREATE_ARGS_POINTER,args);
     SDL_SetBooleanProperty(props,SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN,true);
