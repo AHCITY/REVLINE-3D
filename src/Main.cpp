@@ -169,10 +169,13 @@ bool Game::open(bool hidden) {
     auto& config=profile_.settings.display;
     if(!desktop_.open(hidden,1280,720)) return false;
     if(!ui_.init()) { ui_.release(); return false; }
+    crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
     garage_=content.garage;
+    if(garage_.empty())garage_.push_back({"-",content.player});
+    for(const auto& v:crew_.roster)
+        if(v.model.style!=CarModel::Style::Standard)garage_.push_back({v.id,v.model});
     restoreGarage(false);
     vehicles_.init();
-    crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
     driver_.paint=profile_.settings.paint;
     driver_.name=crew_.seats[0].name;
     if(hidden) {crew_.solo=defaults(0);}
@@ -773,9 +776,9 @@ void Game::render(float dt) {
     frame(view);
 }
 Voice engineVoice(const CarModel& model) {
-    if(model.name=="Sable GT")return Voice::Sable;
+    if(model.style==CarModel::Style::Arden||model.name=="Sable GT")return Voice::Sable;
     if(model.name=="Rally RS")return Voice::Rally;
-    if(model.name=="Sprint GT")return Voice::Sprint;
+    if(model.style==CarModel::Style::Kestrel||model.name=="Sprint GT")return Voice::Sprint;
     return Voice::Coupe;
 }
 void Game::audio() {
@@ -965,7 +968,7 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
             select(2);select(8);
             inspect("mode-"+std::to_string(mode));
             ok&=car==content.player.body&&vehicles_.playerReady();
-            for(size_t i=0;i<count;++i) {
+            for(size_t i=0;i<garage_.size();++i) {
                 select(0);render(1.f/60);
                 ok&=content.player.body==garage_[garageIndex_].car.body;
             }
@@ -983,7 +986,7 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
     go(Screen::Garage);
     if(!garage_.empty()&&(garageIndex_==0||!target.empty())) {
         // A dependency can add a later-sorting car. Resolve the requested package by ID.
-        garageIndex_=target.empty()?static_cast<int>(garage_.size())-1:0;
+        garageIndex_=target.empty()&&!content.garage.empty()?static_cast<int>(content.garage.size())-1:0;
         for(size_t i=1;i<garage_.size();++i) if(garage_[i].id==target)garageIndex_=int(i);
         content.player=garage_[garageIndex_].car;
         vehicles_.selectPlayer();
@@ -1237,13 +1240,19 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     press(VK_RETURN);
     const int paint=profile_.settings.paint;
     check(screen_==Screen::Garage&&snapshot(L"10-garage.bmp"),"original coupe paint preview");
-    press(VK_RETURN);
+    for(size_t n=0;n<garage_.size();++n){
+        press(VK_RIGHT);
+        render(1.f/60);
+        check(content.player.name==garage_[garageIndex_].car.name&&vehicles_.playerReady()&&
+            desktop_.capture(directory/("stock-"+std::to_string(garageIndex_)+".bmp")),"solo garage car and renderer");
+    }
+    press(VK_DOWN);press(VK_RETURN);
     check(profile_.settings.paint!=paint&&snapshot(L"11-original-pack.bmp"),"garage changes paint");
     Buttons leftClick;
     leftClick.click=true;
     const float scale=std::min(desktop_.width/1280.f,desktop_.height/720.f);
     leftClick.clickX=static_cast<int>(desktop_.width*.058f+scale*308);
-    leftClick.clickY=static_cast<int>(desktop_.height*.5f-scale*145);
+    leftClick.clickY=static_cast<int>(desktop_.height*.5f-scale*96);
     leftClick.mouseMoved=true;
     leftClick.mouseX=leftClick.clickX; leftClick.mouseY=leftClick.clickY+int(50*scale);
     update(leftClick,1./60);
@@ -1288,6 +1297,14 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(desktop_.capture(directory/(i==0?L"20-off.bmp":i==1?L"21-low.bmp":L"22-high.bmp")),"night lighting comparison");
     }
     lightOverride_=-1; flashTime_=0;
+    for(int region=0;region<6;++region) {
+        RoadView districtView;
+        districtView.s=region*content.stageLength+205;
+        districtView.quality=1;districtView.lateral=-1.75f;districtView.speed=44;
+        world_.resetCamera();
+        frame(districtView,true);
+        check(desktop_.capture(directory/("district-"+std::to_string(region)+".bmp")),"stock district rendering");
+    }
     }
     const auto bench=[&](int w,int h,int q) {
         desktop_.display(false,w,h);

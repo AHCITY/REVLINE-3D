@@ -50,15 +50,28 @@ void Crew::load(const std::filesystem::path& file,int paint,int camera) {
     const bool extra=!content.garage.empty();
     roster.push_back({extra?content.garage[0].car:content.player,Body::Coupe,"-"});
     CarModel saloon;
+    saloon.style=CarModel::Style::Sable;
     saloon.name="Sable GT"; saloon.halfWidth=.91f; saloon.halfLength=2.34f;
     saloon.beamHeight=.60f; saloon.front=1.32f;
     roster.push_back({saloon,Body::Sedan,"@gt"});
     CarModel hatch;
+    hatch.style=CarModel::Style::Rally;
     hatch.name="Rally RS"; hatch.halfWidth=.88f; hatch.halfLength=1.98f;
     hatch.front=1.07f; hatch.rear=1.11f; hatch.tire=.322f;
     roster.push_back({hatch,Body::Hatch,"@rs"});
     for(size_t i=1;i<content.garage.size();++i)
         roster.push_back({content.garage[i].car,Body::Coupe,content.garage[i].id});
+    // Append after managed entries to keep existing roster indices stable.
+    CarModel sport;
+    sport.name="Kestrel R";sport.style=CarModel::Style::Kestrel;
+    sport.halfWidth=.957f;sport.halfLength=2.23f;sport.beamHeight=.478f;sport.tailHeight=.61f;
+    sport.tire=.34f;sport.front=1.29f;sport.rear=1.29f;
+    roster.push_back({sport,Body::Coupe,"@kestrel"});
+    CarModel touring=saloon;
+    touring.name="Arden Touring";touring.style=CarModel::Style::Arden;
+    touring.halfWidth=.93f;touring.halfLength=2.39f;touring.front=touring.rear=1.405f;
+    touring.beamHeight=.628f;touring.tailHeight=.69f;
+    roster.push_back({touring,Body::Sedan,"@arden"});
     solo=defaults(0);
     for(int i=0;i<4;++i) seats[i]={"Player "+std::to_string(i+1),roster[i%3].id,
         i?(paint+std::array<int,4>{0,1,7,5}[i])%kPaintCount:paint,camera,defaults(i)};

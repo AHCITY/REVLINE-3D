@@ -38,6 +38,9 @@ struct CarModel {
     float frontZ=2.229f, rearZ=2.194f;
     float beamHeight=.53f, tailHeight=.56f, track=.823f;
     std::string name="Coupe";
+    // Built-in visual styles reuse existing simulation and network body classes.
+    enum class Style { Standard, Sable, Rally, Kestrel, Arden };
+    Style style=Style::Standard;
     CarTuning tuning;
 };
 struct Prop {
