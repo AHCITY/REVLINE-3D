@@ -757,7 +757,7 @@ void Interface::menu(const MenuView& m) const {
             rect(x+5,rowY+6,3,step-16,m.seats[i-5].tint);
         if(m.screen==Screen::Controls&&i>=1&&i<=9&&m.held[i-1])
             rect(x+w-6,rowY+4,4,step-12,kMint);
-        text(x+16,ty,row.title,label,focus||!utility?kWhite:kSoft,utility?0:1);
+        text(x+16,ty,row.title,label,focus||!utility?kWhite:0xc7d8dfff,1);
         if(!row.value.empty()) {
             const bool adjust=focus&&row.adjustable;
             right(x+w-14,ty+1,adjust?"<  "+row.value+"  >":row.value,19,focus?kMint:kSoft,1);
@@ -766,7 +766,7 @@ void Interface::menu(const MenuView& m) const {
     if(m.focus>=0&&m.focus<static_cast<int>(m.rows.size())&&
        ((m.screen==Screen::Home&&m.focus<5)||m.screen==Screen::Display)) {
         const auto& description=m.rows[static_cast<std::size_t>(m.focus)].description;
-        if(!description.empty()) text(x,y+(m.screen==Screen::Display?413:633),description,15,kSoft);
+        if(!description.empty()) text(x,y+(m.screen==Screen::Display?413:633),description,16,0xc7d8dfff);
     }
     if(m.run&&m.run->saveError) right(rightEdge,y+677,"Could not write the local profile.",15,kAmber);
     end();

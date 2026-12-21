@@ -51,6 +51,7 @@ public:
     bool open(bool hidden);
     void loop();
     bool preview(const std::filesystem::path& path,bool thumbnail,const std::string& target);
+    bool showcase(const std::filesystem::path& path);
     bool verifyGarage(const std::filesystem::path& path);
     bool verify(const std::filesystem::path& directory,std::ostream& report,bool profileOnly,bool smoke);
 
@@ -728,7 +729,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         vehicles_.cockpit(cabin,night,sim_.cars);
     }
     world_.drawEffects(view,desktop_.width,desktop_.height);
-    if(!benchmark&&screen_==Screen::Driving)
+    if(!benchmark&&!showroom_&&screen_==Screen::Driving)
         vehicles_.rearView(sim_.cars,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false,view.yaw,cockpit);
     const RunView r=run();
     if(showroom_) return;
@@ -936,6 +937,8 @@ void Game::loop() {
 
 #include "NetworkPlay.inl"
 #include "LocalPlay.inl"
+
+#include "../tests/Showcase.inl"
 
 bool Game::verifyGarage(const std::filesystem::path& path) {
     std::ofstream report(path/"garage-test.txt");
@@ -1258,6 +1261,33 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     update(leftClick,1./60);
     check(profile_.settings.paint==paint,"left paint arrow cycles backward");
     press(VK_RETURN);press(VK_ESCAPE);press(VK_RETURN);
+    // A wet weather value alone does not prove rain reached the framebuffer.
+    // Count changed pixels in the middle half and across the entire back buffer.
+    desktop_.display(false,1280,720);
+    const auto visibleRain=[&](double at,int quality,bool weather,int camera) {
+        RoadView v;v.s=at;v.quality=quality;v.speed=46;v.weather=weather;v.camera=camera;
+        world_.resetCamera();
+        const int w=desktop_.width,h=desktop_.height;
+        world_.draw(v,w,h);
+        std::vector<unsigned char> before(w*h*4),after(before.size());
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,before.data());
+        world_.drawEffects(v,w,h);
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,after.data());
+        int middle=0,total=0;
+        for(int i=0;i<w*h;++i) if(std::abs(int(after[4*i+1])-int(before[4*i+1]))>10) {
+            ++total;
+            if(i%w>w/4&&i%w<3*w/4)++middle;
+        }
+        report<<"Rain at "<<at<<" m, quality "<<quality<<" visible "<<total<<" middle "<<middle<<"\n";
+        return std::pair{total,middle};
+    };
+    for(int q=0;q<=2;++q){
+        const auto wet=visibleRain(5740,q,true,q);
+        check(wet.first>1300&&wet.second>240,"visible rain through the driving view in West Channel");
+    }
+    check(visibleRain(6570,1,true,3).second>240,"rain continues in Inner Harbor");
+    check(!visibleRain(5740,1,false,0).first&&!visibleRain(4200,1,true,0).first&&
+          !visibleRain(7800,1,true,1).first,"dry road and disabled weather leave the scene clear");
     const auto course=[&](int q,const wchar_t* image) {
         desktop_.display(false,1920,1080);
         ui_.resize(desktop_.width,desktop_.height);
@@ -1342,6 +1372,14 @@ int main(int count,char** args) {
     const auto path=count>=3?std::filesystem::u8path(args[2]):std::filesystem::path{};
     const auto diagnostics=count>=4?std::filesystem::u8path(args[3]):std::filesystem::path{};
     const auto output=path.empty()?std::filesystem::path(".qa"):path;
+    if(action=="--showcase"&&count==3) {
+        // Refuse existing destinations, including a real profile folder.
+        std::error_code ec;
+        if(!std::filesystem::create_directories(path,ec))return 2;
+        median::Game game(path/"shoot.txt");
+        if(!game.open(true))return 2;
+        return game.showcase(path)?0:3;
+    }
     if(action=="--verify-garage"&&count==3) {
         std::filesystem::create_directories(path);
         std::ofstream report(path/"test-set.txt");

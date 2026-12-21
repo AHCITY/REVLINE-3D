@@ -53,6 +53,7 @@ struct CameraState {
     float time_ = 0;
     float night_ = 0;
     float rain_ = 0;
+    double rainTravel_ = 0;
     float cameraDistance_ = 6;
     float cameraFade_ = 0;
     float tangentX_ = 1;

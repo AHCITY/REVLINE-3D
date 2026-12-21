@@ -1205,6 +1205,9 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     loadTextures(quality);
     night_=nightAt(view.s);
     rain_=view.weather ? rainAt(view.s) : 0.0f;
+    // Integrate travel per viewport. Multiplying elapsed time by current speed
+    // caused streaks to jump across the screen whenever the car accelerated.
+    if(rain_>.02f)rainTravel_+=std::clamp(view.dt,0.f,.1f)*(.70+.009*view.speed);
     constexpr std::array<float,3> draws={515,745,995};
     // Fade to the horizon before the last visible sector, then skip fully
     // obscured sectors. Keep the sky and the nearby traffic range independent.
@@ -1276,19 +1279,37 @@ void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const
     glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
 
     if(rain_>.02f) {
-        constexpr std::array<int,3> rainCount{49,79,114};
-        const int count=rainCount[std::clamp(view.quality,0,2)];
-        glBegin(GL_LINES);
+        // Tapered ribbons retain their width on high-DPI displays. Keep some
+        // rain at the vanishing point while leaving the instruments clear.
+        constexpr std::array<int,3> rainCount{215,305,396};
+        const float aspect=float(width)/height;
+        const int count=int(rainCount[std::clamp(view.quality,0,2)]*
+                            std::clamp(aspect*.5625f,.55f,1.65f));
+        const float size=std::max(.70f,height/720.f);
+        const float pace=saturate(view.speed/68.f);
+        const float exposure=.25f+.75f*smooth(3,10,float(std::abs(std::remainder(eyeS_-300.,530.))));
+        glBegin(GL_QUADS);
         for(int i=0;i<count;++i) {
             const auto seed=static_cast<unsigned>(i)*43+191;
-            const float x=std::fmod(random(seed)*width+time_*(16+view.speed*.37f),static_cast<float>(width));
-            const float y=std::fmod(random(seed+9)*height+time_*(227+view.speed*2.5f+random(seed+7)*135),static_cast<float>(height));
-            const float length=blend(7,27,random(seed+45))*height/720.0f;
-            const float fade=smooth(.29f,.81f,std::abs(2*x/width-1))*rain_;
-            glColor4f(.73f,.85f,.9f,fade*.31f);
-            glVertex2f(x,y);
-            glColor4f(.54f,.67f,.77f,0);
-            glVertex2f(x-length*.30f,y-length);
+            const float depth=random(seed+7);
+            const float travel=.65f+.85f*depth;
+            const double phase=random(seed+9)+rainTravel_*travel;
+            const float v=float(phase-std::floor(phase));
+            const float y=v*1.08f-.03f;
+            const float side=random(seed+997u*static_cast<unsigned>(phase))*2-1;
+            const float drift=.12f+pace*side*.64f;
+            const float x=width*(.5f+.55f*side)+(v-.5f)*height*drift;
+            const float edge=saturate(std::abs(x*2/width-1));
+            const float limit=cameraIndex_==1?.62f:cameraIndex_==2?.83f:1.08f;
+            const float mask=(1-smooth(limit-.09f,limit,y))*smooth(-.03f,.06f,y);
+            const float opacity=rain_*exposure*mask*(.33f+.21f*depth)*(.68f+.32f*edge);
+            const float len=size*(8+20*depth*depth)*(1+.35f*pace);
+            const float r=size*(.52f+.38f*depth);
+            const float tx=x-drift*len,ty=y*height-len;
+            glColor4f(.76f,.87f,.98f,opacity);
+            glVertex2f(x-r,y*height);glVertex2f(x+r,y*height);
+            glColor4f(.61f,.74f,.86f,0);
+            glVertex2f(tx+r*.52f,ty);glVertex2f(tx-r*.52f,ty);
         }
         glEnd();
     }

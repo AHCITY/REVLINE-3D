@@ -335,7 +335,7 @@ struct App {
 
 #include "../../tests/ManagerUI.inl"
 
-int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false) {
+int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,bool showcase=false) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
     require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
@@ -359,6 +359,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
         // A damaged placement preference must not prevent access to the library.
         initialW=1180;initialH=810;maximized=false;
     }
+    if(showcase){initialW=1540;initialH=970;}
     auto window=SDL_CreateWindow("Revline Content Manager",initialW,initialH,
         SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIDDEN|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     require(window!=nullptr,SDL_GetError());
@@ -451,7 +452,9 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
                 if(SDL_GetTicks()-start>45000) throw std::runtime_error("Capture timed out.");
                 bool ready=app.images.size()>=4;
                 for(auto& kv:app.images) if(!kv.second.id) ready=false;
-                if((reopen&&renders>=2)||(ready&&renders>=2)||(scene&&scene!=4)) {
+                // Let decoded thumbnails and section fades settle before reading pixels.
+                const bool keys=scene==1||scene==3;
+                if((keys||!app.animating)&&((reopen&&renders>=2)||(ready&&renders>=2)||(scene&&scene!=4))) {
                     if(scene==4) require(!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Escape did not close palette.");
                     if(scene==2) require(ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup),"Ctrl+K failed.");
                     if(scene==1||scene==3){++scene;SDL_GL_SwapWindow(window);continue;}
@@ -467,14 +470,18 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false)
                     if(scene==2) {
                         app.browser.grid=false;app.theme.compact=true;
                         app.favorite("strata.rs");app.choose("strata.rs");
-                        SDL_SetWindowSize(window,832,540);
+                        if(!showcase)SDL_SetWindowSize(window,832,540);
                     }
                     if(scene==4){app.profiles.save("Weekend");app.reloadProfiles();app.activate("Weekend");app.go("Profiles");}
-                    if(scene==5){
+                    if(scene==5&&showcase)app.go("Settings");
+                    if(scene==5&&!showcase){
                         app.setTheme(Theme::parse("format=1\nlight=1\naccent=006756\nbackground=F1F4F8\nfont=System\nright_rail=1\nwide_details=1\ncompact=1\ntabs=Profiles,Library,Favorites,Workshop,Health,Settings\n"));
                         app.go("Settings");
                     }
-                    if(scene==6){SDL_SetWindowSize(window,1420,900);app.theme.font="Mono";app.go("Workshop");}
+                    if(scene==6){
+                        if(!showcase){SDL_SetWindowSize(window,1420,900);app.theme.font="Mono";}
+                        app.go("Workshop");
+                    }
                     if(scene==7)app.go("Health");
                     if(++scene>8){app.browser.sort=2;app.saveState();run=false;}
                 }
@@ -536,7 +543,8 @@ int main(int argc,char** argv) {
                 std::ofstream(output/"manager.txt")<<"items "<<n<<" index_ms "<<(SDL_GetTicksNS()-tick)/1e6<<"\n";
                 return gui(test,output,true);
             }
-            bool snapshot=std::string(argv[1])=="--snapshot";
+            const bool showcase=std::string(argv[1])=="--showcase";
+            bool snapshot=showcase||std::string(argv[1])=="--snapshot";
             if(snapshot||std::string(argv[1])=="--verify") {
                 output=fs::absolute(fs::u8path(argv[2]));
                 fs::create_directories(output);
@@ -577,6 +585,7 @@ int main(int argc,char** argv) {
                 }
                 verify(output,test,snapshot);
                 if(!snapshot)return 0;
+                if(showcase)return gui(test,output,false,false,true);
                 if(auto rc=gui(test,output))return rc;
                 Library restarted(work.dir,game);restarted.init();
                 if(argc==4){
