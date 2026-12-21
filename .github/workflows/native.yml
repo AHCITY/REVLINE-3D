@@ -1,7 +1,7 @@
 name: Native
 on:
   push:
-    branches: [main, codex/native-2]
+    branches: [main, codex/native-2, codex/manager-v2]
   pull_request:
   workflow_dispatch:
 permissions:

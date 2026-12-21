@@ -8,6 +8,8 @@ For two to four PCs, open **Multiplayer** and choose **Local network** or **Onli
 
 Extract the whole archive. Start **Revline.exe** on Windows or **./Revline** on Linux. Keep the assets folder beside the executable. Choose Endless, 90-Second Rush, or Practice. Play offline with a keyboard, controllers, or both.
 
+With **Weather effects** on, rain builds through West Channel and eases during Inner Harbor. The stock highway repeats every 9.24 km. Custom routes can set their own weather.
+
 ## Sound
 
 Dynamic audio blends real engine recordings with throttle, gear, weather and camera effects. Choose **Settings → Vehicle → Sound engine → Classic 1.7** for the original mix.
@@ -18,6 +20,6 @@ Open **RevlineManager** to preview and enable mods, then select **Play**. Seven 
 
 Windows saves scores, controls, settings and installed mods in `Documents\Revline`. Linux uses `$XDG_DATA_HOME/revline` (normally `~/.local/share/revline`). Keep this folder when replacing the game.
 
-[Controls](Multiplayer.md) · [Modding guide](Modding.md) · [Build guide](https://github.com/AHCITY/REVLINE-3D/blob/codex/native-2/docs/Build.md) · [Credits](Credits.md)
+[Controls](Multiplayer.md) · [Modding guide](Modding.md) · [Build guide](https://github.com/AHCITY/REVLINE-3D/blob/codex/manager-v2/docs/Build.md) · [Credits](Credits.md)
 
 © 2026 AHCITY. [All rights reserved.](LICENSE.txt)
