@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "Contact.h"
 
 #include <algorithm>
 #include <array>
@@ -497,9 +498,15 @@ bool Sim::resolveTraffic(Sim& world,int seat,bool project) {
         // Hysteresis separates one sustained push from a genuinely new impact.
         if(std::abs(delta)>length+.85f||std::abs(cross)>width+.32f) driver.touching=false;
         if (std::abs(delta) >= length || std::abs(cross) >= width) continue;
+        // Once a pair hits, finish this tick's pileup correction to the normal
+        // separation margin even if an earlier iteration has cleared the paint.
+        if(!(project&&driver.touching&&driver.contactTick==world.ticks_)&&
+           !bumperContact({player.s,player.x,player.yaw,halfWidth_,halfLength_},
+                          {car.s,car.x,car.yaw,car.halfWidth,car.halfLength}))continue;
         contact = true;
         const bool firstContact=!driver.touching;
         driver.touching=true;
+        driver.contactTick=world.ticks_;
         const bool correction=project&&!firstContact;
         driver.contacted = true;
         const float closingSpeed = std::abs(player.speed - car.speed);
@@ -638,6 +645,23 @@ bool Sim::verify(std::ostream& report) {
         sim.player.speed = 52.0f;
     };
 
+    // Place silhouettes on parallel world axes to test both corners independently of curve.
+    for(float side:{-1.f,1.f}) {
+        Footprint rear{0,0,-roadHeading(0),.94f,2.22f};
+        Footprint lead{4.32,side*1.79f-float(roadCenter(4.32)-roadCenter(0)),-roadHeading(4.32),.94f,2.22f};
+        check(!bumperContact(rear,lead)&&!bumperContact(lead,rear),"Tapered bumper clears near pass");
+        lead.x-=side*.48f;
+        check(bumperContact(rear,lead)&&bumperContact(lead,rear),"Real bumper overlap registers");
+        rear.yaw-=side*.3f;
+        check(!bumperContact(rear,lead),"Steering away clears the nose");
+    }
+    setPass(0,1.79f);
+    sim.halfWidth_=sim.cars.front().halfWidth=.94f;
+    sim.halfLength_=sim.cars.front().halfLength=2.22f;
+    sim.cars.front().s=4.32;
+    check(!sim.resolveTraffic(sim,0)&&sim.impacts==0,"No phantom front-quarter hit during overtake");
+    sim.cars.front().s=3.72;
+    check(sim.resolveTraffic(sim,0)&&sim.impacts==1,"Deeper fender contact still damages the car");
     setPass(0, 2.25f);
     for (int step = 0; step < 66; ++step) sim.step({1, 0, 0, false});
     check(sim.score > 290 && sim.passes == 1 && sim.closePasses == 1 && sim.razorPasses == 1

@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "Contact.h"
 
 #include <algorithm>
 #include <cmath>
@@ -91,7 +92,7 @@ void Team::populate() {
 
 // Resolve in road coordinates with the same model bounds used by traffic.
 // Hysteresis keeps a sustained bump from repeatedly taking away integrity.
-bool Team::separate(int a,int b) {
+bool Team::separate(int a,int b,bool projecting) {
     auto& left=racers[a];
     auto& right=racers[b];
     auto& p=left.player;
@@ -103,6 +104,8 @@ bool Team::separate(int a,int b) {
     bool& touching=touching_[a][b];
     if(std::abs(dx)>width+.32f || std::abs(ds)>length+.85) touching=false;
     if(std::abs(dx)>=width || std::abs(ds)>=length) return false;
+    if(!projecting&&!bumperContact({p.s,p.x,p.yaw,left.halfWidth_,left.halfLength_},
+                      {q.s,q.x,q.yaw,right.halfWidth_,right.halfLength_}))return false;
     const bool rear=std::abs(ds)/length>std::abs(dx)/width;
     if(!touching) {
         const float speed=rear?std::abs(p.speed-q.speed):std::abs(left.laneVelocity_-right.laneVelocity_);
@@ -162,6 +165,7 @@ void Team::step(const std::array<DriveInput,4>& inputs) {
     // Traffic can push one racer into another during the same tick. Resolve
     // that chain before scoring, without applying the same braking impulse twice.
     std::array<bool,4> contact{};
+    std::array<std::array<bool,4>,4> projected{};
     for(int iteration=0;iteration<5;++iteration) {
         for(int i=0;i<count;++i) if(active(i))
             contact[i]|=racers[i].resolveTraffic(world,i,iteration>0);
@@ -169,7 +173,7 @@ void Team::step(const std::array<DriveInput,4>& inputs) {
         bool moved=false;
         for(int i=0;i<count;++i) for(int j=i+1;j<count;++j) {
             if(!active(i)||!active(j)) continue;
-            if(separate(i,j)) contact[i]=contact[j]=moved=true;
+            if(separate(i,j,projected[i][j])) projected[i][j]=contact[i]=contact[j]=moved=true;
         }
         if(!moved) break;
     }
@@ -234,6 +238,11 @@ bool Team::verify(std::ostream& report) {
           c.impacts==1 && !c.score && a.score>0 && b.score>0,
           "two seats score on one car while a third collides");
 
+    team.start(2,Mode::Flow,403,true,models);
+    a.player.s=0;b.player.s=4.66;
+    a.player.x=0;b.player.x=1.98f;
+    check(!team.separate(0,1,false)&&!team.separate(1,0,false)&&!a.impacts&&!b.impacts,
+          "Player bumper corners clear in either player order");
     for(bool enabled:{false,true}) {
         team.start(2,Mode::Flow,403,enabled,models);
         // This contact only exists with seat two's custom half length.

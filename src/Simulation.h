@@ -50,6 +50,7 @@ private:
         bool invalidPass = false;
         bool contacted = false;
         bool touching = false;
+        std::uint64_t contactTick = 0;
         bool passed = false;
     };
     struct Driver {
@@ -120,6 +121,6 @@ private:
     std::array<std::array<bool,4>,4> touching_{};
     bool active(int seat) const {return !racers[seat].finished;}
     void populate();
-    bool separate(int a,int b);
+    bool separate(int a,int b,bool projecting);
 };
 } // namespace median
