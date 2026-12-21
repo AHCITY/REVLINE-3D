@@ -295,31 +295,159 @@ void dockCrane(float x,float z,float scale) {
     quad(x,35.1f*scale,z,x+27*scale,29.2f*scale,z,x+27*scale,29.4f*scale,z,x,35.4f*scale,z);
 }
 
-void tower(float x,float y,float z,float width,float height,float depth,std::uint32_t seed,int quality) {
-    const auto base = shade(rgb(65,81,91),.63f+random(seed+9)*.78f);
-    box(x,y,z,width,height,depth,base);
-    box(x+.2f,y+height,z,width*.58f,1.35f,depth*.61f,shade(base,.76f));
-    const float front=z+depth*.5f+.03f;
-    const int stride=quality ? 1 : 2;
-    for(int floor=0; ;floor+=stride) {
-        const float row=y+2.8f+floor*2.8f;
-        if(row>=y+height-1) break;
-        for(int pane=0; ;pane+=stride) {
-            const float col=x-width*.39f+pane*2.46f;
-            if(col>=x+width*.4f) break;
-            const bool lit = random(seed+static_cast<unsigned>((row-y)*5+(col-x+width)*117)) > .55f;
-            color(lit ? rgb(244,189,123) : rgb(49,67,77));
-            quad(col,row,front,col+1.02f,row,front,col+1.02f,row+.91f,front,col,row+.91f,front);
-            if(quality==2) {
-                color(lit ? rgb(131,184,194) : rgb(42,54,67));
-                const float sideX=x-width*.5f-.03f;
-                const float sideZ=z+(col-x)/width*depth;
-                quad(sideX,row,sideZ,sideX,row,sideZ+.89f,sideX,row+.91f,sideZ+.89f,sideX,row+.91f,sideZ);
-            }
+// Stock scenery is baked into the same 80 m sectors as the existing landmarks.
+// Keep the larger silhouettes identical when distant sectors switch to low detail.
+void outcrop(float x,float y,float z,float radius,float height,Rgb stone,std::uint32_t seed) {
+    constexpr int count=7;
+    float px=0,pz=0,tx=0,tz=0,ty=0;
+    for(int j=0;j<=count;++j) {
+        const int k=j%count;
+        const float a=2*pi*k/count, r=radius*(.78f+.22f*random(seed+k));
+        const float dx=r*std::cos(a), dz=r*std::sin(a);
+        const float nx=x+dx,nz=z+dz*.76f;
+        const float sx=x+dx*.55f+radius*.12f,sz=z+dz*.35f;
+        const float sy=y+height*(.5f+.36f*random(seed+21+k));
+        if(j) {
+            color(shade(stone,.63f+.35f*random(seed+j+12)));
+            quad(px,y,pz,nx,y,nz,sx,sy,sz,tx,ty,tz);
+            color(shade(stone,.94f+.19f*random(seed+j+17)));
+            quad(tx,ty,tz,sx,sy,sz,x,y+height,z,x,y+height,z);
         }
+        px=nx;pz=nz;tx=sx;tz=sz;ty=sy;
     }
 }
 
+void sailboat(float x,float z,float size,float night) {
+    const float water=-2.82f,deck=water+.91f*size;
+    const auto canvas=blend(rgb(238,214,181),rgb(106,129,150),night);
+    const auto wood=blend(rgb(92,73,65),rgb(35,47,61),night);
+    const float top=deck+11*size;
+    color(wood);
+    quad(x-4*size,water,z,x+3*size,water,z,x+5*size,deck,z,x-5*size,deck,z);
+    box(x,deck,z,.105f,11*size,.12f,wood);
+    color(canvas);
+    quad(x+.13f,deck+size,z,x+4*size,deck+.6f*size,z,x+.13f,top,z,x+.13f,top,z);
+    color(shade(canvas,.79f));
+    quad(x-.14f,deck+size,z,x-4.7f*size,deck+.3f*size,z,x-.14f,top-2*size,z,x-.14f,top-2*size,z);
+    box(x,top,z,.19f,.22f,.18f,rgb(247,201,133));
+    color(shade(canvas,.73f));
+    quad(x-7*size,-2.765f,z+1,x+5*size,-2.765f,z+1,x+5*size,-2.765f,z+.64f,x-7*size,-2.765f,z+.81f);
+}
+
+// Draw just the two visible facades. The long wall faces the highway on either bank.
+void facade(float x,float z,int side,float w,float d,float low,float high,
+            float from,float to,Rgb paint,float offset=.055f) {
+    const float a=x+side*(.5f-from)*w,b=x+side*(.5f-to)*w;
+    const float front=z+d*.5f+offset,inner=x-side*(w*.5f+offset);
+    float nearZ=z+(.5f-from)*d,farZ=z+(.5f-to)*d;
+    color(paint);
+    quad(a,low,front,b,low,front,b,high,front,a,high,front);
+    color(shade(paint,.86f));
+    quad(inner,low,nearZ,inner,low,farZ,inner,high,farZ,inner,high,nearZ);
+}
+
+void warehouse(float x,float z,int side,float night,int quality) {
+    const auto frame=blend(rgb(129,142,143),rgb(66,82,99),night);
+    const auto doors=shade(frame,.57f);
+    const auto glass=blend(rgb(159,166,154),rgb(255,185,110),night);
+    for(int j=0;j<4;++j) {
+        float start=.035f+j*.25f;
+        facade(x,z,side,24,17,-.75f,2.72f,start,start+.178f,doors);
+        facade(x,z,side,24,17,3.79f,4.88f,start,start+.178f,glass);
+        if(quality) {
+            facade(x,z,side,24,17,-.76f,5.64f,start-.029f,start-.009f,frame);
+            for(int k=0;k<3;++k)
+                facade(x,z,side,24,17,.26f+k*.78f,.34f+k*.78f,start,start+.178f,shade(frame,.8f),.1f);
+            facade(x,z,side,24,17,3.79f,4.88f,start+.083f,start+.094f,doors,.1f);
+        }
+    }
+    box(x-side*12.63f,3.08f,z,1.46f,.21f,16,shade(frame,.85f));
+    box(x+side*4,7.14f,z,6,.92f,3.5f,doors);
+}
+
+void freight(float x,float z,int side,float y,std::uint32_t seed,int quality) {
+    static const Rgb colors[]={rgb(151,86,69),rgb(63,104,114),rgb(177,133,82),rgb(116,131,134)};
+    auto c=colors[hash(seed)%4];
+    box(x,y,z,3.15f,2.84f,9.4f,c);
+    if(!quality)return;
+    for(int j=0;j<9;++j)
+        facade(x,z,side,3.15f,9.4f,y+.16f,y+2.67f,.035f+j*.11f,.063f+j*.11f,shade(c,.62f));
+    for(float t:{.05f,.93f})facade(x,z,side,3.15f,9.4f,y+.08f,y+2.75f,t,t+.022f,shade(c,1.23f),.085f);
+    facade(x,z,side,3.15f,9.4f,y+1.9f,y+2.28f,.12f,.24f,rgb(196,183,150),.1f);
+}
+
+void tower(float x,float y,float z,float width,float height,float depth,std::uint32_t seed,int quality,
+           int side,float night) {
+    const auto base=shade(rgb(65,81,91),.63f+random(seed+9)*.78f);
+    const bool glass=hash(seed)%3!=0;
+    const auto rim=blend(shade(base,1.29f),rgb(113,133,149),.28f);
+    box(x,y,z,width,height,depth,base);
+    box(x+.2f,y+height,z,width*.58f,1.35f,depth*.61f,shade(base,.76f));
+    box(x,y+height-.43f,z,width+.46f,.45f,depth+.46f,rim);
+    if(quality&&glass) {
+        box(x-width*.19f,y+height+1.32f,z,width*.17f,1.43f,depth*.37f,shade(base,.91f));
+        facade(x,z,side,width,depth,y+.2f,y+height-.5f,.025f,.064f,rim);
+    }
+    const int floors=int((height-1)/3.05f);
+    const int bays=std::clamp(int(width/2.4f),3,6);
+    for(int floor=0;floor<floors;floor+=quality?1:2) {
+        float row=y+1.12f+floor*3.05f;
+        float top=row+(glass?1.66f:1.22f);
+        const auto reflection=blend(shade(base,.59f),rgb(104,132,148),(.24f+.5f*floor/floors)*(1-night*.52f));
+        if(glass)facade(x,z,side,width,depth,row,top,.078f,.93f,reflection);
+        const auto windows=seed+floor*97;
+        for(int j=0;j<bays;++j) {
+            const float start=.09f+j*.84f/bays;
+            const auto lit=random(windows+j)>.76f-.25f*night;
+            if(!lit&&glass&&quality<2)continue;
+            auto light=random(windows+j+43)>.32f?rgb(246,193,126):rgb(163,205,213);
+            const auto pane=lit?shade(light,.68f+random(windows+j+68)*.32f):shade(reflection,.78f);
+            facade(x,z,side,width,depth,row+.05f,top-.05f,start,start+(glass?.73f:.49f)/bays,pane,.12f);
+        }
+    }
+    if(height>31)facade(x,z,side,width,depth,y+height-1.23f,y+height-.96f,.08f,.92f,
+                        hash(seed+12)%2?rgb(118,192,200):rgb(217,163,112));
+}
+
+void arcade(float x,float z,int side,std::uint32_t seed,int quality) {
+    const bool warm=hash(seed)%2==0;
+    const auto light=warm?rgb(240,176,105):rgb(122,191,202);
+    const auto wall=warm?rgb(81,76,77):rgb(62,80,93);
+    const float roof=4.5f+random(seed+1)*3;
+    box(x,-.9f,z,8,roof+.9f,16,wall);
+    box(x,roof,z,8.45f,.32f,16.45f,shade(wall,1.26f));
+    box(x-side*4.5f,2.78f,z,1.3f,.38f,16.4f,shade(wall,.85f));
+    for(int j=0;j<6;++j) {
+        const float start=.032f+j*.16f;
+        facade(x,z,side,8,16,-.37f,2.55f,start,start+.126f,
+               random(seed+19+j)>.42f?shade(light,.65f):rgb(34,54,67));
+        if(quality)facade(x,z,side,8,16,3.62f,roof-.33f,start,start+.126f,rgb(39,57,70));
+    }
+    box(x-side*5.17f,2.89f,z,.08f,.17f,15.8f,light);
+    if(seed%3==0) {
+        // Recessed apartments above the retail frontage.
+        const int floors=2+int(hash(seed+7)%3);
+        float base=roof+.31f;
+        box(x,base,z,7.55f,floors*3.1f,14.4f,shade(wall,1.3f));
+        for(int k=0;k<floors;++k) {
+            float y=base+k*3.1f;
+            box(x,y,z,8.17f,.23f,15.12f,wall);
+            for(int bay=0;bay<4;++bay) {
+                float u=.04f+bay*.24f;
+                facade(x,z,side,7.55f,14.4f,y+.58f,y+2.43f,u,u+.18f,
+                       random(seed+11*k+bay)>.7f?shade(light,.83f):rgb(38,52,65));
+            }
+        }
+        box(x,base+3.1f*floors,z,7.98f,.25f,14.98f,wall);
+    } else if(quality) {
+        box(x+side,roof+.31f,z+2,3,1.25f,5,shade(wall,.86f));
+        if(seed%2) {
+            for(float end:{-1.f,1.f})box(x-side*4.55f,-.79f,z+end*7.54f,.25f,3.6f,.29f,wall);
+            for(int j=0;j<4;++j)
+                box(x-side*4.13f,4+j*.47f,z, .23f,.11f,15.92f,shade(wall,1.6f));
+        }
+    }
+}
 bool hasLamp(std::int64_t index) { return index % 4 == 0 || (district(index*10.0)==4 && index%4==2); }
 
 void lamp(float x,float z,int side,bool warm) {
@@ -710,6 +838,8 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     const bool coast=region==0 || region==5;
     const bool harbor=region==1 || region==4;
     const bool ridge=region==2 || region==3;
+    const bool stock=content.stages.empty()&&content.knots.empty()&&content.props.empty();
+    const auto rock=blend(rgb(93,103,104),rgb(42,57,69),dark);
     const auto rail=blend(rgb(167,168,164),rgb(94,113,125),dark*.82f);
     const int step=quality>0 ? 8 : 10;
     const double roadX=roadCenter(start);
@@ -844,13 +974,75 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         }
         if(tick%27==14) sign(x,z,region,s);
         if(tick%53==30) bridge(x,z,harbor);
-        if(coast && tick%67==26) lighthouse(x+44.5f,z);
+        if(coast && tick%67==26) {
+            lighthouse(x+44.5f,z);
+            if(stock&&districtWeight(s,isCoast)>.99f) {
+                outcrop(x+44.5f,-3.1f,z,11.4f,3.25f,rock,unsigned(tick));
+                outcrop(x+54,-3.1f,z+2,7.1f,2.13f,rock,unsigned(tick+63));
+                box(x+48,-1.18f,z+1,4.6f,2.85f,4.8f,rgb(172,153,135));
+                box(x+48,1.65f,z+1,5,.36f,5.25f,rgb(101,72,71));
+            }
+        }
         if(region==1 && tick%36==15) dockCrane(x+52,z,1.0f);
         if(region==1 && tick%36==23 && quality) dockCrane(x+82,z,.9f);
         const float districtS=static_cast<float>(std::fmod(std::max(0.0,s),districtLength));
         if(region==2 && districtS>340 && districtS<536) gallery(s,start);
     }
 
+    if(stock) {
+        const auto seed=hash(static_cast<std::uint32_t>(index)+3482u);
+        const double at=start+18+42*random(seed);
+        const float z=trackZ(at,start),x=trackX(at,0,start);
+        if(coast&&districtWeight(at,isCoast)>.99f) {
+            if(seed%3==0) {
+                sailboat(x+76+random(seed+6)*32,z,.95f+random(seed+5)*.58f,dark);
+                if(seed%2)sailboat(x+126,z-19,.88f,dark);
+            } else if(seed%4==1) {
+                outcrop(x+34,-3.18f,z,8,2.22f,rock,seed);
+                outcrop(x+28,-3.18f,z+7,5,1.56f,rock,seed+8);
+            }
+        }
+        if(ridge&&districtWeight(at,isCoast)<.01f) {
+            // A second ridgeline behind the trees, leaving occasional long views.
+            if(seed%4) hillside(x+85+random(seed+4)*32,z,54,14+random(seed+12)*31,seed+2);
+            outcrop(x+24,-1,z,7.7f,2.7f+random(seed+17)*3,rock,seed);
+            if(seed%3==0) {
+                // Ridge maintenance lodge with a pitched metal roof.
+                float cx=x+46;
+                box(cx,-.91f,z,11,5.3f,18,shade(rgb(121,89,70),1-.35f*dark));
+                for(float sign:{-1.f,1.f}){
+                    color(shade(rock,sign<0?1.28f:1.04f));
+                    quad(cx,7,z-10,cx,7,z+10,cx+sign*6.35f,4,z+10,cx+sign*6.35f,4,z-10);
+                    float end=z+sign*9;
+                    color(rgb(91,75,66));
+                    quad(cx-5.6f,4.35f,end,cx+5.6f,4.35f,end,cx,7,end,cx,7,end);
+                }
+                for(int i=0;i<4;++i)facade(cx,z,1,11,18,1,3.25f,.06f+i*.24f,.21f+i*.24f,rgb(217,174,113));
+                box(cx+2,5,z+4,.82f,3.42f,.96f,rock);
+            }
+        }
+        if(harbor) {
+            if(region==1&&seed%2) {
+                const float sx=x-101;
+                for(int i=-1;i<=1;++i) {
+                    const float cx=sx+i*10.8f;
+                    towerBand(cx,z,-1,18,4.83f,4.83f,rgb(148,155,153));
+                    towerBand(cx,z,14,15.5f,4.92f,4.92f,rgb(171,82,59));
+                    towerBand(cx,z,18,20.6f,4.83f,.25f,rgb(96,109,114));
+                }
+                box(sx,20.5f,z,25,.58f,1.34f,rgb(93,94,94));
+            }
+            for(int side:{-1,1}) {
+                const float offset=side*(119+random(seed+side+14)*39);
+                const float height=(region==4?38.f:17.f)+random(seed+side+29)*(region==4?46.f:26.f);
+                const auto glass=blend(rgb(89,102,113),rgb(41,54,75),dark);
+                box(x+offset,-1,z,27,height,28,glass);
+                box(x+offset+side*4,height-1,z,14,6,18,shade(glass,.84f));
+                for(float row=7;row<height-3;row+=6)
+                    facade(x+offset,z,side,27,28,row,row+.8f,.08f,.92f,shade(glass,1.55f));
+            }
+        }
+    }
     for(int i=0;i<4;++i) {
         const auto seed=static_cast<std::uint32_t>(index)*149U+static_cast<unsigned>(i)*67U+641U;
         const double s=start+10+i*19+random(seed)*7;
@@ -859,24 +1051,48 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
             const int side=i%3==0 ? -1 : 1;
             const auto steel=rgb(99,116,122);
             const float shift=side*blend(31,84,random(seed+12));
+            if(stock&&districtWeight(s,isHarbor)>.98f) {
+                // Staggered frontage leaves openings to the cranes and skyline.
+                const double at=start+10+20*i;
+                float cx=trackX(at,0,start),cz=trackZ(at,start);
+                const int bank=(i%2==0)?1:-1;
+                if(region==4) {
+                    arcade(cx+bank*16.9f,cz,bank,seed,quality);
+                    if(i%2)conifer(cx-bank*15.3f,-.92f,cz,6+random(seed+17)*4,seed);
+                } else if(i%2==1) {
+                    freight(cx+bank*16,cz,bank,-.84f,seed,quality);
+                    if(random(seed+14)>.38f)freight(cx+bank*16,cz,bank,2,seed+17,quality);
+                }
+            }
             if(region==1 && i%2==0) {
                 box(x+shift,-.85f,z,24,6.5f,17,shade(steel,.66f));
                 box(x+shift,5.65f,z,24.65f,1.5f,18.2f,steel);
                 color(rgb(222,171,119));
                 quad(x+shift-9,2.9f,z+8.53f,x+shift+9,2.9f,z+8.53f,x+shift+9,3.13f,z+8.53f,x+shift-9,3.13f,z+8.53f);
-                for(int c=0;c<(quality==2 ? 3 : 1);++c) {
-                    const auto container=c%2==0 ? rgb(130,86,78) : rgb(83,116,123);
-                    box(x+side*(18.0f+c*4),-.8f,z+12,3.15f,2.84f,9.4f,container);
-                }
+                warehouse(x+shift,z,side,dark,quality);
+                freight(x+side*16,z,side,-.8f,seed,quality);
+                if(quality==2&&std::abs(shift)>36)
+                    freight(x+side*20,z,side,-.8f,seed+28,quality);
             } else {
                 const float h=blend(17,region==4 ? 66.0f : 38.0f,random(seed+3));
-                tower(x+shift,-.86f,z,blend(7.0f,16.0f,random(seed+2)),h,12.0f,seed,quality);
+                tower(x+shift,-.86f,z,blend(7.0f,16.0f,random(seed+2)),h,12.0f,seed,quality,side,dark);
                 if(quality && h>31) {
                     box(x+shift+.2f,h-.07f,z,.17f,3.1f,.17f,steel);
                     box(x+shift+.2f,h+3.03f,z,.26f,.22f,.28f,rgb(219,69,69));
                 }
             }
         } else {
+            if(stock) {
+                const int bank=ridge&&i%2==0?1:-1;
+                const float baseX=x+bank*(17.9f+random(seed+71)*8);
+                const float h=3.8f+random(seed+72)*5.7f;
+                if(i%2==0||ridge)conifer(baseX,-.94f,z+4,h,seed+80);
+                if(quality) {
+                    conifer(baseX+bank*3,-.94f,z+8,h*.72f,seed+67);
+                    outcrop(x+bank*15.8f,-.92f,z-2,2.8f,1.55f+random(seed+33)*1.9f,
+                            i%2?rock:shade(hexRgb(content.foliage),1.35f-dark*.54f),seed);
+                }
+            }
             const float bankX=blend(34,93,random(seed+11));
             if(i%2==0 || ridge) {
                 hillside(x-bankX,z+9,bankX*.66f,blend(8,ridge ? 57.0f : 25.0f,random(seed+5)),seed);
@@ -884,9 +1100,9 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
             if(ridge || i%2==1) {
                 const float height=treeHeight(seed+8);
                 const float treeX=x-blend(12.8f,25,random(seed+7));
-                conifer(treeX,-.45f,z,height,seed);
-                if(quality) conifer(treeX-3.7f,-.62f,z-4.1f,height*.76f,seed+16);
-                if(ridge) conifer(x+blend(12.5f,37,random(seed+16)),-.65f,z+13,height*.8f,seed+41);
+                conifer(treeX,-.88f,z,height,seed);
+                if(quality) conifer(treeX-3.7f,-.89f,z-4.1f,height*.76f,seed+16);
+                if(ridge) conifer(x+blend(12.5f,37,random(seed+16)),-.89f,z+13,height*.8f,seed+41);
             }
             if(coast && quality && districtWeight(s,isCoast)>.995f) {
                 for(unsigned j=0;j<(quality==2 ? 10u : 4u);++j) {
@@ -926,7 +1142,7 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
     const auto first=static_cast<std::int64_t>(std::floor((s-75)/sectorLength));
     const auto last=static_cast<std::int64_t>(std::floor((s+distance)/sectorLength));
     for(auto index=first;index<=last;++index) {
-        const int detail=index*sectorLength-s>430.0 ? 0 : quality;
+        const int detail=index*sectorLength-s>(quality==2?380.0:325.0) ? 0 : quality;
         // Adjacent views can see the same stretch at different detail levels.
         // Retain both versions and evict only the least recently drawn sector.
         auto* chosen=&sectors_[0];
@@ -990,7 +1206,9 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     night_=nightAt(view.s);
     rain_=view.weather ? rainAt(view.s) : 0.0f;
     constexpr std::array<float,3> draws={515,745,995};
-    const float distance=draws[quality]*content.drawScale-rain_*118;
+    // Fade to the horizon before the last visible sector, then skip fully
+    // obscured sectors. Keep the sky and the nearby traffic range independent.
+    const float distance=draws[quality]*.925f*content.drawScale-rain_*109;
     const float fogDistance=distance-34;
     const auto sky=horizon(night_,rain_);
     glViewport(view.viewportX,view.viewportY,width,height);
@@ -1037,7 +1255,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     const GLfloat fog[]={sky.r,sky.g,sky.b,1};
     glFogfv(GL_FOG_COLOR,fog);
     glHint(GL_FOG_HINT,quality==2 ? GL_NICEST : GL_FASTEST);
-    drawLandmarks(view.s,view.s,distance,quality);
+    drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
 }
 
