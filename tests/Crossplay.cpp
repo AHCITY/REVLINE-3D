@@ -177,7 +177,8 @@ int run(std::string role,const std::string& code,const std::string& ip){
         std::this_thread::sleep_for(5ms);
     }
     auto ok=(!host||hostDone)&&(!guest||guestDone);
-    std::cout<<(ok?"PASS":"FAIL")<<" "<<role<<" in "<<elapsed()<<" ms"<<std::endl;
+    g.close();h.close();
+    std::cout<<(ok?"Drive finished":"Drive failed")<<" "<<role<<" in "<<elapsed()<<" ms"<<std::endl;
     return ok?0:1;
 }
 }
@@ -185,7 +186,8 @@ int main(int argc,char** argv){
     if(argc<2)return 2;
     try{
         int result=run(argv[1],argc>2?argv[2]:"TESTROOM",argc>3?argv[3]:"127.0.0.1");
-        rtc::Cleanup().wait();
+        median::shutdownInternet();
+        if(!result)std::cout<<"PASS "<<argv[1]<<" including online shutdown"<<std::endl;
         return result;
     }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
 }

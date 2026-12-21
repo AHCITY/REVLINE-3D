@@ -125,7 +125,7 @@ stage=Midnight Port,PORT,4,0.89,0.8
 prop=beacon.obj,115,28,-3,0,1
 ```
 
-Each `stage` defines display name, overhead sign (uppercase A–Z, digits, spaces, max 12), biome 0–5, darkness and rain 0–1. Biomes follow the stock district order. The first stage replaces the prior stage list. Use up to 64 stages of 400–5000 m each. `prop` adds decorative OBJ scenery by file, distance from route start, signed lateral offset, height, yaw in degrees and scale. Positive offsets go right. Keep geometry at least 10 m off center. Up to 128 props and 50,000 placed triangles across all packages. See northline for a complete example.
+Each `stage` defines display name, overhead sign (uppercase A–Z, digits, spaces, max 12), biome 0–5, darkness and rain 0–1. Biomes follow the stock district order. The first stage replaces the prior stage list. Use up to 64 stages of 400–5000 m each. `prop` adds decorative OBJ scenery by file, distance from route start, signed lateral offset, height, yaw in degrees and scale. Positive offsets go right. Keep geometry at least 10 m off center. Up to 128 props and 50,000 placed triangles across all packages. See the bundled sundial package for a complete example.
 
 | Area | Keys and limits |
 | --- | --- |

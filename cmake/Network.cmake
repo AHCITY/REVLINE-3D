@@ -26,6 +26,10 @@ function(rev_network_sources)
   set(MBEDTLS_FATAL_WARNINGS OFF)
   set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON)
   add_subdirectory("${mbedtls_src}" "${CMAKE_CURRENT_BINARY_DIR}/rtc-tls" EXCLUDE_FROM_ALL)
+  # Concurrent TLS signaling and DTLS peers share PSA state. Enable the
+  # upstream 3.6 locking implementation for the library and all consumers.
+  target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_THREADING_C MBEDTLS_THREADING_PTHREAD)
+  target_link_libraries(mbedcrypto PUBLIC Threads::Threads)
   # libdatachannel uses DTLS profile negotiation even in its data-only build.
   target_compile_definitions(mbedtls PUBLIC MBEDTLS_SSL_DTLS_SRTP)
   target_link_libraries(rev_core PRIVATE MbedTLS::mbedcrypto)

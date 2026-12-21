@@ -71,7 +71,15 @@ struct Peer {
     double budget=180;
     bool announced=false,opened=false;
     size_t sent=0,received=0;
-    ~Peer(){try{if(pc)pc->close();}catch(...){}}
+    ~Peer(){
+        // Stop accepting channels before releasing the last owning handles.
+        try {
+            if(pc)pc->resetCallbacks();
+            auto ch=std::atomic_exchange(&channel,Channel{});
+            if(ch)ch->close();
+            if(pc)pc->close();
+        } catch(const std::exception&) {}
+    }
 };
 
 // The worker owns the socket, the ICE sessions and their lifecycle. The game only
@@ -328,6 +336,11 @@ public:
         return true;
     }
 };
+}
+void shutdownInternet(){
+    // libdatachannel closes SCTP and poll workers asynchronously. Keep the
+    // runtime alive until those workers finish, even after leaving a room.
+    rtc::Cleanup().get();
 }
 std::unique_ptr<Link> internet(bool host,const std::string& code,uint16_t fixturePort){
     if(code.empty()||code.size()>12||code.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")!=code.npos)return {};

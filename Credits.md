@@ -14,7 +14,7 @@ The chase camera uses original C++ code. Reference material included community d
 
 The Sport model uses original coefficients and assistance. [No Hesi's Spec and Realistic Physics notes](https://nohesi.gg/garage/october-cars-uchn4tt) informed its emphasis on quick, stable responses. [AC Advanced Gamepad Assist's settings guide](https://github.com/adam10603/AC-Advanced-Gamepad-Assist/blob/release/ConfigGuide.md) informed the separation of steering response and correction. The [PhysX vehicle guide](https://nvidiagameworks.github.io/PhysX/4.0/documentation/PhysXGuide/Manual/Vehicles.html) and [Car Physics for Games](https://rsms.me/etc/car-physics/) describe tire force limits and weight transfer.
 
-The four sample packages, including the Sprint GT exterior and Northline beacon geometry, were created for Revline and released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Prism Bay is excluded and remains proprietary.
+The seven bundled packages, including the Sprint GT and Strata RS exteriors and Sundial beacon geometry, were created for Revline and released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Prism Bay is excluded and remains proprietary.
 
 ## Build toolchain
 

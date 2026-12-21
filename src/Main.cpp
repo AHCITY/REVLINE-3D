@@ -1497,5 +1497,7 @@ int main(int count,char** args) {
         return 1;
     }
     game.loop();
+    try { median::shutdownInternet(); }
+    catch(const std::exception& e) {SDL_Log("Online shutdown failed: %s",e.what());return 1;}
     return 0;
 }

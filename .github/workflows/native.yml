@@ -37,6 +37,8 @@ jobs:
       - name: X11 and software OpenGL
         if: runner.os == 'Linux'
         run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }
+      - name: Repeat native modded join, results and shutdown
+        run: ctest --test-dir build -R '^WebRTCMods$' --repeat until-fail:3 --output-on-failure
       - name: Wayland
         if: runner.os == 'Linux'
         run: |
