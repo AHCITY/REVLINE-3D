@@ -78,7 +78,11 @@ jobs:
         if: github.event_name == 'push'
         with:
           name: peer-${{ runner.os }}
-          path: build/rev_crossplay*
+          # The Windows peer uses the same SDL-backed paths as the game.
+          path: |
+            build/rev_crossplay*
+            build/SDL3.dll
+          if-no-files-found: error
           retention-days: 1
   rendezvous:
     needs: native
@@ -109,6 +113,8 @@ jobs:
           import os, random, subprocess, time, string
           windows = os.name == 'nt'
           exe = './rev_crossplay' + ('.exe' if windows else '')
+          if windows and not os.path.isfile('SDL3.dll'):
+              raise SystemExit('Missing SDL3 runtime in the Windows test bundle')
           os.chmod(exe,0o755)
           passed = True
           for i in range(2):
@@ -118,7 +124,9 @@ jobs:
               time.sleep(max(0,start-time.time()))
               try:
                   result = subprocess.run([exe, 'host' if host else 'guest', code],timeout=54)
+                  print('host' if host else 'guest', 'exit', hex(result.returncode & 0xffffffff), flush=True)
                   passed &= result.returncode == 0
               except subprocess.TimeoutExpired:
+                  print('host' if host else 'guest', 'timed out', flush=True)
                   passed = False
           raise SystemExit(0 if passed else 1)
