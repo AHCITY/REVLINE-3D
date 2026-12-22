@@ -19,6 +19,8 @@ With **Weather effects** on, rain builds through West Channel and eases during I
 ![Four-player split screen](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.0.0/docs/screenshots/split-screen.png)
 ![Revline Manager library](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.0.0/docs/screenshots/manager.png)
 
+![Strata RS car details and gallery](docs/screenshots/strata.png)
+
 </details>
 
 ## Sound
