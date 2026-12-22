@@ -5,7 +5,7 @@ void commandList(){
         int rank=q.rank(name);
         if(rank>=0)choices.push_back({name,caption,icon,{},rank,std::move(fn)});
     };
-    add("Play Revline",current(),"player_play",[this]{lib.launch(false,slot);});
+    add("Play Revline",current(),"player_play",[this]{playSelection();});
     add("Play stock","Original game","player_play",[this]{lib.launch(true);});
     add("Install files","ZIP, INI or OBJ","download",[this]{pick(false);});
     add("Check library","Packages and dependencies","circle_check",[this]{checkHealth();});

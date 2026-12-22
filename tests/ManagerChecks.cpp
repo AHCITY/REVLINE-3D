@@ -1,4 +1,7 @@
 #include "Gallery.h"
+#include "Content.h"
+#include <chrono>
+#include <sstream>
 namespace icon {
 #include "ManagerIcons.h"
 }
@@ -40,6 +43,48 @@ void verify(const fs::path& out,Library& lib,bool display) {
         auto ids=lib.stage(file,t);
         lib.commit(ids,t);
     };
+    {
+        // Give the game a delayed start while Manager changes a five-car set.
+        const auto initial=lib.active;
+        const auto baseline=lib.installedCars;
+        const auto model=read(lib.stock/"sprint.gt"/"sprint.obj",8*1024*1024);
+        Names ids;
+        for(auto name:{"oak","elm","ash","cedar","pine"}){
+            auto mesh=lib.home/(std::string(name)+".obj");
+            write(mesh,model);install(mesh);
+            ids.push_back("local."+std::string(name));
+        }
+        lib.save(ids);
+        require(lib.installedCars==baseline+5&&lib.enabledCars()==5,"Garage car counts include disabled packages");
+        auto five=lib.prepareLaunch();
+        require(five==lib.prepareLaunch(),"An identical selection should reuse its launch file");
+        lib.save({ids[0],ids[1]});
+        auto two=lib.prepareLaunch();
+        require(five!=two&&lib.enabledCars()==2,"Profile switch did not isolate the launch request");
+        std::ostringstream pending;
+        require(median::validateSet(lib.root,five.filename().u8string(),pending)&&
+                pending.str().find("SET packages=5 ")!=std::string::npos,
+                "Pending five-car launch was replaced by the later selection");
+        Library reopened(lib.home,lib.game);
+        reopened.init();
+        require(reopened.enabledCars()==2&&reopened.prepareLaunch()==two,"Restart lost the active selection");
+        auto manifest=lib.root/ids[0]/"mod.ini";
+        auto original=read(manifest,median::maxManifestBytes);
+        write(manifest,"api=1\nid="+ids[0]+"\nversion=1.0\n");
+        rejects([&]{lib.prepareLaunch();});
+        write(manifest,original);
+        write(two,"wrong.package\n");
+        rejects([&]{lib.prepareLaunch();});
+        const auto old=fs::file_time_type::clock::now()-std::chrono::hours(8*24);
+        fs::last_write_time(five,old);fs::last_write_time(two,old);
+        lib.save(initial);
+        lib.prepareLaunch();
+        require(!fs::exists(five)&&read(two,128)=="wrong.package\n","Unsafe or missing launch cache cleanup");
+        for(auto& id:ids)lib.remove(id);
+        lib.load();
+        require(lib.active==initial&&lib.installedCars==baseline,"Removal changed original selection");
+        log<<"PASS five-car pending launch, profile change, restart, stale manifest and cache recovery"<<std::endl;
+    }
     auto basic=std::string("api=1\nid=check.mods\nname=Test\nversion=1.0\nrequires=amber.dials\n");
     auto archive=lib.home/"valid.zip";
     zip(archive,"example/mod.ini",basic);

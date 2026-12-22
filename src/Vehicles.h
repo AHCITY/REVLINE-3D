@@ -48,6 +48,7 @@ private:
     mutable bool beamActive_{};
     mutable bool beamHigh_{};
     float beamX_{}, beamSn_{}, beamCs_{}, beamReach_{41}, beamStop_{};
+    Mesh boundPlayer_;
     std::array<unsigned,7> custom_{};
     unsigned glass_[2]{};
     unsigned bodies_{}, wheels_{}, shadow_{}, lightRamp_{};

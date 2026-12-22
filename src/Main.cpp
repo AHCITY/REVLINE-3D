@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -23,6 +24,25 @@
 namespace median {
 namespace {
 using Clock=std::chrono::steady_clock;
+
+// Main-thread events only. Never write per-frame state, invite codes or packets.
+std::filesystem::path diagnosticsRoot;
+void diagnose(const char* event,const std::string& detail) noexcept {
+    try {
+        namespace fs=std::filesystem;
+        if(diagnosticsRoot.empty())return;
+        auto file=diagnosticsRoot/"events.log";
+        if(isLink(file))return;
+        std::error_code ec;
+        auto length=fs::file_size(file,ec);
+        if(!ec&&(!fs::is_regular_file(file)||fs::hard_link_count(file)!=1))return;
+        auto message=detail.substr(0,500);
+        for(auto& c:message)if(static_cast<unsigned char>(c)<32)c=' ';
+        std::ofstream out(file,(!ec&&length>=262144)?std::ios::trunc:std::ios::app);
+        if(!(out<<std::time(nullptr)<<'\t'<<event<<'\t'<<message<<'\n'))SDL_Log("Cannot write diagnostics.");
+    }catch(...){SDL_Log("Cannot record event %s",event);}
+}
+
 constexpr std::uint32_t rushSeed=0xB46A0C63u;
 constexpr std::uint32_t verificationSeed=2174336076u;
 const char* yesNo(bool value) { return value ? "On" : "Off"; }
@@ -112,7 +132,7 @@ private:
     bool coop_{},editingName_{},capture_{},testing_{};
     int seat_{-1},controlAction_{};
     float startTime_{};
-    std::string typed_,warning_;
+    std::string typed_,warning_,startupNotice_;
     void saveCrew() {saveError_=!crew_.save(crewPath_);}
     Controls& mapping() {return seat_<0?crew_.solo:crew_.seats[seat_].input;}
     void prepVehicles();
@@ -152,7 +172,6 @@ private:
     float flashTime_{}, hornTime_{};
     bool beams(float night) const { return flashTime_>0 || (lightOverride_<0 ? night>.32f : lightOverride_!=0); }
     // Session choices never own the mounted solo inventory. Meshes are shared.
-    std::vector<Content::Entry> garage_;
     int garageIndex_{};
     void restoreGarage(bool rendererReady);
     bool hornArmed_{};
@@ -166,15 +185,15 @@ private:
 };
 
 bool Game::open(bool hidden) {
-    profile_.load();
+    if(hidden)profile_.load();
+    else {
+        startupNotice_=profile_.loadOrRecover();
+        if(!startupNotice_.empty())diagnose("profile",startupNotice_);
+    }
     auto& config=profile_.settings.display;
     if(!desktop_.open(hidden,1280,720)) return false;
-    if(!ui_.init()) { ui_.release(); return false; }
+    if(!ui_.init()) { ui_.release(); SDL_SetError("Cannot load interface fonts or textures. Check the assets folder.");return false; }
     crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
-    garage_=content.garage;
-    if(garage_.empty())garage_.push_back({"-",content.player});
-    for(const auto& v:crew_.roster)
-        if(v.model.style!=CarModel::Style::Standard)garage_.push_back({v.id,v.model});
     restoreGarage(false);
     vehicles_.init();
     driver_.paint=profile_.settings.paint;
@@ -185,10 +204,16 @@ bool Game::open(bool hidden) {
     if(!hidden) {
         if(!desktop_.applyDisplay(config)) {
             config.mode=DisplayMode::Windowed;
-            desktop_.applyDisplay(config);
+            diagnose("display.fallback",SDL_GetError());
+            if(!desktop_.applyDisplay(config))return false;
+            if(startupNotice_.empty())startupNotice_="Display mode unavailable. Switched to windowed mode.";
         }
         vsync_=desktop_.swapInterval(1);
-        sound_.init();
+        if(!sound_.init()){
+            diagnose("audio.unavailable",SDL_GetError());
+            if(startupNotice_.empty())startupNotice_="Sound unavailable. Check the playback device and restart.";
+        }
+        diagnose("garage.ready",std::to_string(crew_.roster.size())+" cars, "+std::to_string(content.packages.size())+" packages");
     } else desktop_.swapInterval(0);
     return true;
 }
@@ -200,11 +225,11 @@ void Game::shutdown() {
     ui_.release();
 }
 void Game::restoreGarage(bool rendererReady) {
-    if(garage_.empty())return;
+    if(crew_.roster.empty())return;
     garageIndex_=0;
-    for(size_t i=1;i<garage_.size();++i)
-        if(garage_[i].id==profile_.settings.model)garageIndex_=int(i);
-    const auto& model=garage_[garageIndex_].car;
+    for(size_t i=1;i<crew_.roster.size();++i)
+        if(crew_.roster[i].id==profile_.settings.model)garageIndex_=int(i);
+    const auto& model=crew_.roster[garageIndex_].model;
     bool changed=content.player.body!=model.body;
     content.player=model;
     if(rendererReady){
@@ -351,6 +376,7 @@ MenuView Game::menu() const {
     }
     crewMenu(view);
     if(screen_==Screen::Home||screen_==Screen::Pause) view.notice=warning_;
+    if(screen_==Screen::Home&&view.notice.empty())view.notice=startupNotice_;
     const auto& s=profile_.settings;
     const auto row=[](const char* title,const char* description="") {return Row{title,"",description,false};};
     const auto choice=[](const char* title,std::string value,const char* description="") {
@@ -413,7 +439,12 @@ MenuView Game::menu() const {
         break;
     }
     case Screen::Garage:
-        if(!garage_.empty()) view.rows.push_back(choice("Car",content.player.name));
+        if(!crew_.roster.empty()){
+            const auto& id=crew_.roster[garageIndex_].id;
+            view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
+            if(id!="-"&&id.front()!='@')view.subtitle+="    "+id.substr(0,32);
+            view.rows.push_back(choice("Car",content.player.name));
+        }
         view.rows.push_back(choice("Paint",paintName(s.paint)));
         view.rows.push_back(row("Back"));
         break;
@@ -555,15 +586,15 @@ void Game::activate(int direction) {
         break;
     case Screen::ConfirmDisplay: confirmDisplay(focus_==0); break;
     case Screen::Garage: {
-        const int paintRow=garage_.empty()?0:1;
+        const int paintRow=crew_.roster.empty()?0:1;
         if(focus_>paintRow) {back(); break;}
         auto& s=profile_.settings;
         if(focus_==paintRow) s.paint=cycle(s.paint,direction,kPaintCount);
         else {
-            garageIndex_=cycle(garageIndex_,direction,static_cast<int>(garage_.size()));
-            const auto& entry=garage_[garageIndex_];
+            garageIndex_=cycle(garageIndex_,direction,static_cast<int>(crew_.roster.size()));
+            const auto& entry=crew_.roster[garageIndex_];
             s.model=entry.id;
-            content.player=entry.car;
+            content.player=entry.model;
             vehicles_.selectPlayer();
         }
         persist();
@@ -949,14 +980,44 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
         auto current=menu();
         render(1.f/60);
         bool valid=screen_==Screen::Garage&&current.rows.size()==3&&content.garage.size()==count&&
-            profile_.settings.model==garage_[garageIndex_].id&&content.player.body==garage_[garageIndex_].car.body;
+            profile_.settings.model==crew_.roster[garageIndex_].id&&content.player.body==crew_.roster[garageIndex_].model.body;
         report<<tag<<" "<<garageIndex_<<" "<<content.player.name<<" "<<profile_.settings.model<<" "<<current.rows.size()<<"\n";
         ok&=valid&&desktop_.capture(path/(tag+".bmp"));
     };
     if(ok){
         select(8);
-        if(!garageIndex_)select(0);
+        ok&=crew_.roster.size()==count+4;
+        if(!garageIndex_){profile_.settings.model=content.garage[1].id;restoreGarage(true);}
         inspect("before");
+        // A stationary cursor must never alternate direction as car names change.
+        for(int x=195;x<=480;++x) {
+            int sign=0;
+            for(size_t i=0;i<crew_.roster.size();++i) {
+                MenuView current=menu();
+                current.rows[0].value=crew_.roster[i].model.name;
+                int step=ui_.clickDirection(current,x);
+                if(sign&&step!=sign){
+                    report<<"FAIL direction changed at x="<<x<<" for "<<current.rows[0].value<<"\n";
+                    ok=false;break;
+                }
+                sign=step;
+            }
+        }
+        for(int direction:{1,-1}){
+            Buttons b;
+            b.click=true;b.clickX=direction>0?454:226;b.clickY=214;
+            for(size_t i=0;i<crew_.roster.size();++i){
+                auto next=cycle(garageIndex_,direction,int(crew_.roster.size()));
+                update(b,1./60);
+                ok&=garageIndex_==next&&profile_.settings.model==crew_.roster[next].id&&vehicles_.playerReady();
+            }
+        }
+        const auto selectedId=profile_.settings.model;
+        net_.count=2;net_.mode=Mode::Practice;
+        net_.players[0].id.car=3;net_.players[1].id.car=4;
+        setupNetworkDrive();endNetworkDrive();net_.close();go(Screen::Home);select(8);
+        ok&=profile_.settings.model==selectedId&&vehicles_.playerReady()&&crew_.roster.size()==count+4;
+        inspect("after-network");
         for(int mode=0;mode<3;++mode) {
             auto car=content.player.body;
             back();select(mode);
@@ -965,15 +1026,15 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
             ok&=screen_==Screen::Driving;
             back();select(3);
             if(mode==2){ // Emulate a stale player binding on session teardown.
-                content.player=garage_.front().car;
+                content.player=crew_.roster.front().model;
                 vehicles_.selectPlayer();
             }
             select(2);select(8);
             inspect("mode-"+std::to_string(mode));
             ok&=car==content.player.body&&vehicles_.playerReady();
-            for(size_t i=0;i<garage_.size();++i) {
+            for(size_t i=0;i<crew_.roster.size();++i) {
                 select(0);render(1.f/60);
-                ok&=content.player.body==garage_[garageIndex_].car.body;
+                ok&=content.player.body==crew_.roster[garageIndex_].model.body;
             }
             ok&=content.player.body==car;
             select(0);if(!garageIndex_)select(0);
@@ -987,11 +1048,12 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
 bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::string& target) {
     showroom_=thumbnail;
     go(Screen::Garage);
-    if(!garage_.empty()&&(garageIndex_==0||!target.empty())) {
+    if(!crew_.roster.empty()&&(garageIndex_==0||!target.empty())) {
         // A dependency can add a later-sorting car. Resolve the requested package by ID.
-        garageIndex_=target.empty()&&!content.garage.empty()?static_cast<int>(content.garage.size())-1:0;
-        for(size_t i=1;i<garage_.size();++i) if(garage_[i].id==target)garageIndex_=int(i);
-        content.player=garage_[garageIndex_].car;
+        const auto& requested=target.empty()&&!content.garage.empty()?content.garage.back().id:target;
+        garageIndex_=0;
+        for(size_t i=1;i<crew_.roster.size();++i) if(crew_.roster[i].id==requested)garageIndex_=int(i);
+        content.player=crew_.roster[garageIndex_].model;
         vehicles_.selectPlayer();
     }
     render(1.f/60);
@@ -1243,10 +1305,10 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     press(VK_RETURN);
     const int paint=profile_.settings.paint;
     check(screen_==Screen::Garage&&snapshot(L"10-garage.bmp"),"original coupe paint preview");
-    for(size_t n=0;n<garage_.size();++n){
+    for(size_t n=0;n<crew_.roster.size();++n){
         press(VK_RIGHT);
         render(1.f/60);
-        check(content.player.name==garage_[garageIndex_].car.name&&vehicles_.playerReady()&&
+        check(content.player.name==crew_.roster[garageIndex_].model.name&&vehicles_.playerReady()&&
             desktop_.capture(directory/("stock-"+std::to_string(garageIndex_)+".bmp")),"solo garage car and renderer");
     }
     press(VK_DOWN);press(VK_RETURN);
@@ -1361,7 +1423,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
 } // namespace
 } // namespace median
 
-int main(int count,char** args) {
+int main(int count,char** args) try {
     struct Quit { ~Quit() { SDL_Quit(); } } cleanup;
     const std::string action=count>=2?args[1]:"";
     const bool profileOnly=action=="--profile",verify=profileOnly||action=="--verify"||action=="--smoke";
@@ -1372,6 +1434,10 @@ int main(int count,char** args) {
     const auto path=count>=3?std::filesystem::u8path(args[2]):std::filesystem::path{};
     const auto diagnostics=count>=4?std::filesystem::u8path(args[3]):std::filesystem::path{};
     const auto output=path.empty()?std::filesystem::path(".qa"):path;
+    if(action.empty()||action=="--managed"||order){
+        median::diagnosticsRoot=median::dataRoot();
+        std::filesystem::create_directories(median::diagnosticsRoot);
+    }
     if(action=="--showcase"&&count==3) {
         // Refuse existing destinations, including a real profile folder.
         std::error_code ec;
@@ -1380,12 +1446,12 @@ int main(int count,char** args) {
         if(!game.open(true))return 2;
         return game.showcase(path)?0:3;
     }
-    if(action=="--verify-garage"&&count==3) {
+    if(action=="--verify-garage"&&(count==3||count==4)) {
         std::filesystem::create_directories(path);
         std::ofstream report(path/"test-set.txt");
         // Use an isolated profile and real managed models from the build.
-        auto root=std::filesystem::current_path()/"mods";
-        if(!median::mountContent(root,"garage-test.txt",report))return 3;
+        auto orderFile=count==4?diagnostics:std::filesystem::current_path()/"mods"/"garage-test.txt";
+        if(!median::mountContent(orderFile.parent_path(),orderFile.filename().u8string(),report))return 3;
         median::Game demo(path/"profile.txt");
         if(!demo.open(true))return 2;
         return demo.verifyGarage(path)?0:3;
@@ -1421,9 +1487,23 @@ int main(int count,char** args) {
     if(check||inspect) valid=!path.empty()&&median::validatePackage(path,log,inspect);
     else if(managed) {
         std::error_code err;
-        if(!path.is_absolute()||!std::filesystem::is_regular_file(path,err)) return 2;
+        if(!path.is_absolute()||!std::filesystem::is_regular_file(path,err)||median::isLink(path)) {
+            if(action=="--managed")SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Cannot open mod selection",
+                "Reopen the Manager, refresh the library and launch again.",nullptr);
+            return 2;
+        }
         valid=median::mountContent(path.parent_path(),path.filename().u8string(),log);
-        if(!valid&&!validate) return 3;
+        if(!valid&&!validate) {
+            if(action=="--managed"){
+                auto file=median::diagnosticsRoot/"mods.log";
+                if(!median::isLink(file)&&(!std::filesystem::exists(file)||std::filesystem::hard_link_count(file)==1))
+                    std::ofstream(file)<<log.str();
+                median::diagnose("mods.failure","See mods.log");
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Mod selection failed",
+                    "Open Health in Content Manager and check the enabled packages. Details in mods.log.",nullptr);
+            }
+            return 3;
+        }
     }
     else if(preview||order) {
         std::string list="loadorder.txt";
@@ -1451,7 +1531,7 @@ int main(int count,char** args) {
         return demo.preview(outputPath,showcase,showcase&&count==5?args[4]:"")&&valid?0:3;
     }
     std::filesystem::path profile;
-    try {profile=median::localProfile();}
+    try {profile=median::diagnosticsRoot.empty()?median::localProfile():median::diagnosticsRoot/"profile.txt";}
     catch(const std::exception& error) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Cannot open Revline player data",error.what(),nullptr);
         return 2;
@@ -1459,7 +1539,9 @@ int main(int count,char** args) {
     if(!log.str().empty()) {
         std::error_code error;
         std::filesystem::create_directories(profile.parent_path(),error);
-        std::ofstream(profile.parent_path()/L"mods.log")<<log.str();
+        auto file=profile.parent_path()/"mods.log";
+        if(!median::isLink(file)&&(!std::filesystem::exists(file)||std::filesystem::hard_link_count(file)==1))
+            std::ofstream(file)<<log.str();
     }
 #ifndef _WIN32
     // Import existing scores once, leaving the old game's saves untouched.
@@ -1492,6 +1574,7 @@ int main(int count,char** args) {
     }
     median::Game game(profile);
     if(!game.open(false)) {
+        median::diagnose("startup.failure",SDL_GetError());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Revline",
             "Cannot initialize Revline. Check the display driver and the assets folder.",nullptr);
         return 1;
@@ -1500,4 +1583,10 @@ int main(int count,char** args) {
     try { median::shutdownInternet(); }
     catch(const std::exception& e) {SDL_Log("Online shutdown failed: %s",e.what());return 1;}
     return 0;
+}catch(const std::exception& error) {
+    SDL_Log("Revline stopped: %s",error.what());
+    median::diagnose("fatal.exception",error.what());
+    if(count<2||std::string_view(args[1])=="--managed")
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Revline stopped",error.what(),nullptr);
+    return 1;
 }

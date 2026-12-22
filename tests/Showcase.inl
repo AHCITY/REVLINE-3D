@@ -6,7 +6,7 @@ bool Game::showcase(const std::filesystem::path& path) {
     auto& settings=profile_.settings;
     settings.quality=2;
     settings.weather=true;
-    bool ok=desktop_.width==w&&desktop_.height==h&&garage_.size()>=5;
+    bool ok=desktop_.width==w&&desktop_.height==h&&crew_.roster.size()>=5;
     auto capture=[&](std::string name) {
         for(int i=0;i<5;++i)render(1.f/60);
         ok&=desktop_.capture(path/(name+".bmp"))&&glGetError()==GL_NO_ERROR;
@@ -28,7 +28,7 @@ bool Game::showcase(const std::filesystem::path& path) {
         {"Lights",3,0,7060,184,0,1}, {"Shore",1,5,495,180,0,-1}
     };
     for(auto t:takes) {
-        settings.model=garage_[t.car].id;
+        settings.model=crew_.roster[t.car].id;
         settings.paint=t.paint;
         settings.camera=t.camera;
         haveRun_=false;
@@ -60,7 +60,7 @@ bool Game::showcase(const std::filesystem::path& path) {
     const char* names[]={"Rafi","Leon","Jamie","Mina"};
     for(int i=0;i<4;++i){
         crew_.seats[i].name=names[i];crew_.seats[i].paint=i==3?5:i;
-        crew_.seats[i].car=garage_[(i+3)%5].id;
+        crew_.seats[i].car=crew_.roster[(i+3)%5].id;
     }
     crew_.mode=Mode::Rush;
     for(int count:{4,2}) {

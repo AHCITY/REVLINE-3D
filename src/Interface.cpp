@@ -232,11 +232,13 @@ void Interface::right(float x,float y,const std::string& s,float sz,unsigned c,i
 void Interface::center(float x,float y,const std::string& s,float sz,unsigned c,int f) const {
     text(x-measure(s,sz,f)*.5f,y,s,sz,c,f);
 }
+// Keep the arrow targets fixed while cycling names of different lengths.
+static float garageSpan(const Row& row){return row.title=="Car"?300.f:180.f;}
 int Interface::clickDirection(const MenuView& m,int px) const {
     const auto& row=m.rows[m.focus];
     if(!row.adjustable) return 1;
     const float rightEdge=std::max(45.f,width_*.058f)+menuWidth(m.screen)-14;
-    const float left=rightEdge-measure("<  "+row.value+"  >",19,1);
+    const float left=rightEdge-(m.screen==Screen::Garage?garageSpan(row):measure("<  "+row.value+"  >",19,1));
     const float x=px/scale_;
     return x>left-10&&x<(left+rightEdge)*.5f ? -1:1;
 }
@@ -683,8 +685,8 @@ void Interface::menu(const MenuView& m) const {
             } else text(x+57,ly+11,"-",16,kSoft);
         }
     }
-    if(m.screen==Screen::Garage&&content.player.body&&content.garage.empty())
-        text(x,y+147,content.player.name,19,content.accent,1);
+    if(m.screen==Screen::Garage)
+        text(x,y+147,m.subtitle,16,content.accent,1);
     if(m.team && m.screen==Screen::Pause) {
         rect(x,y+158,w,123,kDeep);
         text(x+14,y+174,m.subtitle,17,kSoft,1);
@@ -760,7 +762,13 @@ void Interface::menu(const MenuView& m) const {
         text(x+16,ty,row.title,label,focus||!utility?kWhite:0xc7d8dfff,1);
         if(!row.value.empty()) {
             const bool adjust=focus&&row.adjustable;
-            right(x+w-14,ty+1,adjust?"<  "+row.value+"  >":row.value,19,focus?kMint:kSoft,1);
+            if(m.screen==Screen::Garage&&row.adjustable){
+                float edge=x+w-14,span=garageSpan(row);
+                float size=19*std::min(1.f,(span-44)/std::max(1.f,measure(row.value,19,1)));
+                text(edge-span,ty+1,"<",19,focus?kMint:kSoft,1);
+                right(edge,ty+1,">",19,focus?kMint:kSoft,1);
+                center(edge-span*.5f,ty+1+(19-size)*.5f,row.value,size,focus?kMint:kSoft,1);
+            }else right(x+w-14,ty+1,adjust?"<  "+row.value+"  >":row.value,19,focus?kMint:kSoft,1);
         } else if(focus) right(x+w-14,ty,">",19,kMint,1);
     }
     if(m.focus>=0&&m.focus<static_cast<int>(m.rows.size())&&

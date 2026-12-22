@@ -14,6 +14,26 @@ namespace fs=std::filesystem;
 int main() {
     auto temp=fs::temp_directory_path()/("revline-import-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if(!fs::create_directory(temp)) return 1;
+    {
+        auto save=temp/"recovery.txt";
+        median::Profile driver(save);
+        driver.settings.engine=63;
+        driver.records[0][0].score=713;
+        assert(driver.save());
+        driver.settings.engine=15;
+        assert(driver.save());
+        std::ofstream(save)<<"interrupted";
+        median::Profile restored(save);
+        assert(!restored.loadOrRecover().empty());
+        median::Profile after(save);
+        assert(after.load()&&after.settings.engine==63&&after.records[0][0].score==713);
+        std::string damaged;
+        assert(std::ifstream(temp/"recovery.txt.damaged")>>damaged&&damaged=="interrupted");
+        std::ofstream(save)<<"second";
+        median::Profile blocked(save);
+        assert(!blocked.loadOrRecover().empty()&&!blocked.save());
+        assert(std::ifstream(save)>>damaged&&damaged=="second");
+    }
     auto car=temp/"sprint.gt";
     fs::create_directories(car);
     std::ofstream(temp/"order.txt")<<"sprint.gt\n";

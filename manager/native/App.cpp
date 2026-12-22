@@ -195,7 +195,16 @@ struct App {
         lib.commit(result->ids,result->temp);
         go("Library");clearFilters();
         choose(result->ids.front());refresh();
-        notify("Installed "+std::to_string(result->ids.size())+(result->ids.size()==1?" package":" packages"));
+        const bool needsEnable=std::any_of(result->ids.begin(),result->ids.end(),[&](const auto& id){
+            return lib.items.at(id).addsCar&&!lib.enabled(id);
+        });
+        notify("Installed "+std::to_string(result->ids.size())+(result->ids.size()==1?" package":" packages")+
+               (needsEnable?". Enable new cars to add them to the garage.":""));
+    }
+    void playSelection() {
+        require(!staging.valid(),"Finish installing packages before launching the selected set.");
+        lib.launch(false,slot);
+        notify(lib.active.empty()?"Started stock Revline":"Started Revline with "+std::to_string(lib.active.size())+" packages");
     }
     void publish() {
         auto result=staging.get();

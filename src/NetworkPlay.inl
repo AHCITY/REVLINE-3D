@@ -206,6 +206,7 @@ void Game::networkTick(const Buttons& b,double dt){
     net_.poll(team_);
     if(!net_.error.empty()){
         auto message=net_.error;
+        diagnose("network.disconnect",message);
         networkBack();warning_=message;return;
     }
     if(net_.connected()&&net_.stage==Room::Lobby&&networkDrive_)endNetworkDrive();

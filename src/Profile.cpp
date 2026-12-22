@@ -7,6 +7,9 @@
 namespace median {
 
 bool Profile::load() {
+    std::error_code err;
+    if(isLink(path_)||!std::filesystem::is_regular_file(path_,err)||
+       std::filesystem::file_size(path_,err)>65536||err)return false;
     std::ifstream file(path_);
     std::string header;
     int version{};
@@ -66,12 +69,41 @@ bool Profile::load() {
     return true;
 }
 
+std::string Profile::loadOrRecover() {
+    namespace fs=std::filesystem;
+    if(path_.empty()||load()) return {};
+    std::error_code ec;
+    const bool exists=fs::exists(path_,ec);
+    if(ec||isLink(path_)||(exists&&!fs::is_regular_file(path_,ec))) {
+        readOnly_=true;
+        return "Cannot read the profile. Saving is disabled. Check file permissions.";
+    }
+    auto backup=path_;backup+=".bak";
+    Profile last(backup);
+    bool recovered=last.load();
+    if(!exists&&!recovered)return {};
+    if(exists) {
+        auto damaged=path_;damaged+=".damaged";
+        // Never overwrite evidence or replace a profile we could not back up.
+        if(fs::file_size(path_,ec)>65536||ec||!fs::copy_file(path_,damaged,fs::copy_options::none,ec)){
+            readOnly_=true;
+            if(recovered){settings=last.settings;records=last.records;}
+            return "Damaged profile. Saving disabled to preserve your files.";
+        }
+    }
+    if(recovered){settings=last.settings;records=last.records;}
+    if(!save())return "Profile recovery could not save. Check file permissions.";
+    return recovered?"Restored the last valid profile backup.":"Profile unreadable. Original saved as .damaged. Using defaults.";
+}
+
 bool Profile::save() const {
+    if(readOnly_)return false;
     if (path_.empty()) return true;
     std::error_code error;
     std::filesystem::create_directories(path_.parent_path(),error);
     auto pending=path_;
     pending+=L".tmp";
+    if(error||isLink(pending)||isLink(path_))return false;
     {
         std::ofstream file(pending,std::ios::trunc);
         const auto& s=settings;
@@ -86,6 +118,13 @@ bool Profile::save() const {
         file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<' '<<s.classicAudio<<'\n';
         file.close();
         if (!file) return false;
+    }
+    if(Profile(path_).load()) {
+        auto backup=path_;backup+=".bak";
+        auto stage=backup;stage+=".tmp";
+        if(isLink(backup)||isLink(stage)||
+           !std::filesystem::copy_file(path_,stage,std::filesystem::copy_options::overwrite_existing,error)||
+           !replaceFile(stage,backup))return false;
     }
     return replaceFile(pending,path_);
 }

@@ -7,6 +7,7 @@
 #include <miniz.h>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <sstream>
@@ -74,7 +75,8 @@ Package parse(const fs::path& file) {
             p.info.push_back(key+"  "+value);
         }
     }
-    p.vehiclePreview=fields.count("car")||fields.count("player");
+    p.addsCar=fields.count("car")!=0;
+    p.vehiclePreview=p.addsCar||fields.count("player");
     p.id=p.manifest.id;
     require(token(p.id),"Invalid package ID.");
     p.title=fields.count("name")?fields["name"]:p.id;
@@ -107,6 +109,7 @@ Package parse(const fs::path& file) {
     require(p.gallery.size()<=12,"At most 12 preview images per package.");
     if (props) p.info.insert(p.info.begin(),std::to_string(props)+" landmarks");
     if (stages) p.info.insert(p.info.begin(),std::to_string(stages)+" districts");
+    if (fields.count("player")) p.info.insert(p.info.begin(),"Replaces the base car");
     if (fields.count("car")) p.info.insert(p.info.begin(),fields["car"].substr(0,fields["car"].find(','))+" in Garage");
     return p;
 }
@@ -333,7 +336,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
 }
 void Library::load() {
     require(plain(home,true)&&plain(root,true),"Invalid library location.");
-    items.clear(); active.clear();
+    items.clear(); active.clear(); installedCars=0;
     for (auto& entry:fs::directory_iterator(root)) {
         auto dir=entry.path();
         auto id=dir.filename().u8string();
@@ -365,6 +368,7 @@ void Library::load() {
             p.folder=dir; p.id=id; p.title=id; p.kind="Unavailable"; p.version="?";
             p.author="Invalid manifest"; p.problem=e.what();
         }
+        if(p.addsCar&&p.problem.empty())++installedCars;
         items.emplace(id,std::move(p));
     }
     activationProblem.clear();
@@ -419,6 +423,12 @@ void Library::init() {
         write(home/"seeded-v2","1");
     }
     load();
+}
+size_t Library::enabledCars() const {
+    return std::count_if(active.begin(),active.end(),[&](const auto& id){
+        auto it=items.find(id);
+        return it!=items.end()&&it->second.addsCar&&it->second.problem.empty();
+    });
 }
 bool Library::enabled(const std::string& id) const {
     return std::find(active.begin(),active.end(),id)!=active.end();
@@ -620,19 +630,75 @@ void Library::remove(const std::string& id) {
     }
     transact({id},nullptr,before);
 }
+namespace {
+constexpr char launchHeader[]="# Revline managed selection 1\n";
+std::string launchFile(const std::string& bytes) {
+    // Safe within the shared 64-character filename budget. Full bytes are
+    // checked too, so a collision or corrupted cache never launches another set.
+    return "rv-launch-"+median::digestHex(median::meshDigest(bytes)).substr(0,48)+".txt";
+}
+void expireLaunchFiles(const fs::path& root,const fs::path& keep) {
+    const auto cutoff=fs::file_time_type::clock::now()-std::chrono::hours(7*24);
+    std::error_code ec;
+    for(fs::directory_iterator it(root,ec),end;!ec&&it!=end;it.increment(ec)) {
+        const auto& path=it->path();
+        const auto name=path.filename().u8string();
+        if(path==keep||name.size()!=62||name.compare(0,10,"rv-launch-")||name.substr(58)!=".txt")continue;
+        try {
+            if(!plain(path)||fs::hard_link_count(path)!=1||fs::last_write_time(path)>=cutoff)continue;
+            auto bytes=read(path,orderBytes);
+            if(bytes.rfind(launchHeader,0)==0&&launchFile(bytes)==name)fs::remove(path);
+        }catch(const std::exception& e){SDL_Log("Cannot retire launch cache: %s",e.what());}
+    }
+}
+}
+fs::path Library::prepareLaunch(const std::string& profile) {
+    checkOrderFile();
+    if(!profile.empty())Profiles(*this).verifyActive(profile);
+    if(active.empty())return {};
+    auto selection=resolve(active);
+    std::string bytes=launchHeader;
+    for(auto& id:selection){
+        const auto& item=items.at(id);
+        if(profile.empty()){
+            require(plain(item.folder,true),"Missing or linked package "+id+". Refresh in Health.");
+            auto hash=median::digestHex(median::meshDigest(read(item.folder/"mod.ini",median::maxManifestBytes)));
+            require(hash==item.sourceDigest,id+" changed on disk. Refresh in Health before playing.");
+        }
+        bytes+=id+"\n";
+    }
+    require(bytes.size()<=orderBytes,"The resolved launch selection is too large.");
+    std::ostringstream errors;
+    bool valid=median::validateSelection(root,selection,errors);
+    require(valid,trim(errors.str()));
+    // The game opens its list asynchronously. Passing mutable enabled.txt
+    // would let a profile switch change the selection after Play was pressed.
+    const auto file=root/launchFile(bytes);
+    if(existsEntry(file)) {
+        require(plain(file)&&fs::hard_link_count(file)==1&&read(file,orderBytes)==bytes,
+                "Invalid launch cache. Move "+file.filename().u8string()+" out of Packages and retry.");
+        fs::last_write_time(file,fs::file_time_type::clock::now());
+    } else {
+        Temporary temp(home);
+        write(temp.dir/"snapshot",bytes);
+        fs::rename(temp.dir/"snapshot",file);
+    }
+    expireLaunchFiles(root,file);
+    return file;
+}
 void Library::launch(bool stockOnly,const std::string& profile) {
     require(plain(game),"Keep Revline and its Manager together in the same directory.");
-    if (!stockOnly) {
-        if(!profile.empty())Profiles(*this).verifyActive(profile);
-        save(active);
-    }
-    auto exe=game.u8string(), order=(root/"enabled.txt").u8string();
+    auto exe=game.u8string(), order=stockOnly?std::string{}:prepareLaunch(profile).u8string();
     const auto slot=profile.empty()?"":median::digestHex(median::meshDigest(lower(profile))).substr(0,24);
-    const char* args[]={exe.c_str(),stockOnly||active.empty()?nullptr:"--managed",order.c_str(),
+    const char* args[]={exe.c_str(),order.empty()?nullptr:"--managed",order.c_str(),
                         slot.empty()?nullptr:"--slot",slot.c_str(),nullptr};
     auto props=SDL_CreateProperties();
-    SDL_SetPointerProperty(props,SDL_PROP_PROCESS_CREATE_ARGS_POINTER,args);
-    SDL_SetBooleanProperty(props,SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN,true);
+    if(!props||!SDL_SetPointerProperty(props,SDL_PROP_PROCESS_CREATE_ARGS_POINTER,args)||
+       !SDL_SetBooleanProperty(props,SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN,true)){
+        std::string why=SDL_GetError();
+        if(props)SDL_DestroyProperties(props);
+        throw std::runtime_error("Could not prepare Revline: "+why);
+    }
     auto process=SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
     if (!process) throw std::runtime_error(SDL_GetError());

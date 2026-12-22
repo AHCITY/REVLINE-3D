@@ -29,12 +29,15 @@ public:
 
     explicit Profile(std::filesystem::path path) : path_(std::move(path)) {}
     bool load();
+    // Return a player-facing warning if damaged data required recovery.
+    std::string loadOrRecover();
     bool save() const;
     int best(Mode mode) const;
     bool add(Mode mode, Record record);
 
 private:
     std::filesystem::path path_;
+    bool readOnly_{};
 };
 
 } // namespace median

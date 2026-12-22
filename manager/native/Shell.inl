@@ -33,7 +33,7 @@ void frame(){
         if(action("current",x+w-380,14,160,36,current(),"stack_2",rail,muted))go("Profiles");
         if(action("stock",x+w-214,14,72,36,"Stock","",surface,muted))lib.launch(true);
         tooltip("Launch without mods");
-        if(action("play",x+w-132,14,112,36,"Play","player_play",accentInk,bg))lib.launch(false,slot);
+        if(action("play",x+w-132,14,112,36,"Play","player_play",accentInk,bg))playSelection();
         if(prompts.empty()&&!inspecting&&ui::Shortcut(ImGuiMod_Ctrl|ImGuiKey_O,ImGuiInputFlags_RouteGlobal))pick(false);
         static const std::map<std::string,std::string> navIcon={{"Library","package"},{"Favorites","star"},{"Profiles","stack_2"},{"Workshop","code"},{"Health","circle_check"},{"Settings","settings"}};
         int i=0;
@@ -65,6 +65,8 @@ void frame(){
     rect(0,h-36,width,36,rail);rect(0,h-36,width,1,edge);
     std::string hint=!status.empty()?status:!lib.activationProblem.empty()?lib.activationProblem:
       job.valid()?"Working...":std::to_string(lib.items.size())+" installed     /     "+std::to_string(lib.active.size())+" enabled";
+    if(status.empty()&&lib.activationProblem.empty()&&lib.installedCars&&!job.valid()&&!staging.valid())
+        hint+="     /     Garage mods  "+std::to_string(lib.enabledCars())+" of "+std::to_string(lib.installedCars)+" enabled";
     bool busy=job.valid()||staging.valid();
     if(busy)spinner(26,h-18,7,accentInk);
     label(busy?44:22,h-26,busy?(job.valid()?taskName+"…":"Checking packages…"):hint,15,status.empty()&&lib.activationProblem.empty()?muted:amber,false,width-211);

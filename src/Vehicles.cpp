@@ -590,10 +590,13 @@ void BodyMotion::step(const Player& before,const Player& now) {
 }
 
 bool Vehicles::playerReady() const {
+    if(boundPlayer_!=content.player.body)return false;
     if(!content.player.body)return custom_[6]==0;
     return custom_[6]&&glIsList(custom_[6])&&glIsList(custom_[6]+kPaintCount-1);
 }
 void Vehicles::selectPlayer() {
+    if(playerReady())return;
+    releaseTeam();
     if(custom_[6]) glDeleteLists(custom_[6],kPaintCount);
     custom_[6]=0;
     compileCar(6);
@@ -601,6 +604,7 @@ void Vehicles::selectPlayer() {
 
 void Vehicles::compileCar(int i) {
     custom_[i]=compileModel(i==6?content.player:content.traffic[i]);
+    if(i==6)boundPlayer_=content.player.body;
 }
 
 void Vehicles::releaseTeam() {

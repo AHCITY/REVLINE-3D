@@ -26,7 +26,7 @@ struct Temporary {
 };
 struct Package {
     median::Manifest manifest;
-    bool vehiclePreview{};
+    bool vehiclePreview{},addsCar{};
     fs::path folder, images;
     std::string id, title, version, author, kind, problem, summary, description, license, website, icon, tags, sourceDigest;
     std::string compatibility="API 1";
@@ -38,6 +38,8 @@ struct Library {
     fs::path home, game, root, stock, cache;
     Catalog items;
     Names active;
+    size_t installedCars=0;
+    size_t enabledCars() const;
     std::string activationProblem;
     Library(const fs::path& managerHome, const fs::path& executable);
     void init();
@@ -50,6 +52,7 @@ struct Library {
     void toggle(const std::string& id);
     void remove(const std::string& id);
     fs::path archiveSelection();
+    fs::path prepareLaunch(const std::string& profile={});
     void launch(bool stockOnly,const std::string& profile={});
     void save(const Names& ids);
 private:
