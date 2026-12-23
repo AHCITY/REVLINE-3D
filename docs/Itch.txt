@@ -1,0 +1,35 @@
+REVLINE
+A coastal highway racer for one to four players. String together close passes, keep your car intact and beat your best run.
+
+ABOUT THE GAME
+
+The road out of Breakwater Coast starts in the last light of the day. By the time you reach Inner Harbor, you’re picking gaps in traffic under streetlights in the rain. The six districts loop into an endless highway. The longer your run, the more each close pass is worth.
+
+Choose your drive
+• Endless — Keep the chain alive for as long as you can.
+• 90-Second Rush — Learn a repeatable traffic pattern and chase a better line.
+• Practice — Explore the route without lasting damage.
+
+Play together
+Share one screen with up to four drivers, or host a room for two to four PCs on LAN or online. Combine scores in co-op or race for the top individual score. Hosts can set traffic density and player collisions. Everyone needs the same build and compatible gameplay mods. Online play uses direct peer connections and may be blocked by some networks. Offline play needs no connection.
+
+Make it yours
+Pick a car and paint, set traffic to Light, Medium or Dense, and drive from the cockpit, hood, bumper or chase view. Revline Manager includes cars, instruments, a custom highway, a storm variant and a performance preset. Create your own vehicle project in Workshop. Modded scores are kept separate.
+
+INSTALLATION
+
+Extract the entire archive. On Windows x64, open Revline.exe. On Linux x86-64, launch ./Revline from the extracted directory. If necessary, allow the executables to run in file properties. Keep the assets folder with the game. Open RevlineManager to use mods. The regular game executable starts stock. No Wine or separate game launcher required.
+
+Use W/S to accelerate and brake, A/D to steer, V for camera, L for lights, F to flash, E for horn and Esc for pause or controls. Keyboard and controller bindings are configurable. For four drivers, separate controllers help avoid keyboard rollover limits.
+
+Saves and settings live in Documents/Revline on Windows and $XDG_DATA_HOME/revline (usually ~/.local/share/revline) on Linux. Extract updates into a fresh game folder.
+
+PAGE DETAILS
+
+Creator — AHCITY
+Classification — Downloadable game
+Genre — Racing
+Platforms — Windows x64, Linux x86-64
+Tags — driving, racing, 3D, arcade, local-multiplayer, split-screen, online-multiplayer, co-op, controller, moddable
+Language — English
+Project, controls, mod guide and asset credits — https://github.com/AHCITY/REVLINE-3D
