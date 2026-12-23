@@ -470,12 +470,25 @@ void bridge(float x,float z,bool port) {
     box(x,6.48f,z+2.95f,35.9f,.12f,.2f,rgb(182,158,119));
 }
 
+bool galleryRoof(double center) {
+    const double local=std::fmod(std::max(0.,center),districtLength);
+    return local>340&&local<536&&district(center)==2;
+}
+// Use the same 10 m grid, spans and biome tests as the sector compiler.
+float exposureAt(double s) {
+    const double center=10.*std::round(s*.1);
+    if(galleryRoof(center))return 0;
+    float exposure=smooth(3.125f,5.5f,float(std::abs(std::remainder(s-300.,530.))));
+    const double next=center+(s<center?-10:10);
+    if(galleryRoof(next))exposure*=smooth(5,9,float(std::abs(s-next)));
+    return exposure;
+}
 void gallery(double s,double origin) {
     const float x=trackX(s,0,origin), z=trackZ(s,origin);
     const auto rock=rgb(106,115,113);
     box(x-10.9f,-.8f,z,1.65f,6.6f,7.6f,rock);
     box(x+10.9f,-.8f,z,.92f,6.6f,2.2f,rock);
-    box(x,5.8f,z,24.45f,.62f,8.06f,shade(rock,.8f));
+    box(x,5.8f,z,24.45f,.62f,10.03f,shade(rock,.8f));
     box(x-6.5f,5.68f,z,.79f,.1f,.3f,rgb(239,205,150));
     box(x+6.5f,5.68f,z,.79f,.1f,.3f,rgb(239,205,150));
 }
@@ -985,8 +998,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         }
         if(region==1 && tick%36==15) dockCrane(x+52,z,1.0f);
         if(region==1 && tick%36==23 && quality) dockCrane(x+82,z,.9f);
-        const float districtS=static_cast<float>(std::fmod(std::max(0.0,s),districtLength));
-        if(region==2 && districtS>340 && districtS<536) gallery(s,start);
+        if(galleryRoof(s)) gallery(s,start);
     }
 
     if(stock) {
@@ -1189,6 +1201,16 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
         const float right=side==1 ? x+2.7f : x+10.0f;
         texPoint(left,.0085f,z+15.7f,0,0); texPoint(right,.0085f,z+15.7f,1,0);
         texPoint(right,.0085f,z-15.7f,1,1); texPoint(left,.0085f,z-15.7f,0,1);
+        if(rain_>.05f&&quality&&here>s-5&&here<s+102) {
+            const float mid=x-side*2.18f;
+            for(int j=0;j<3;++j){
+                const float radius=.35f+.46f*j, len=5.7f+4.7f*j;
+                const float dz=z+j*1.7f;
+                color(light,rain_*night_*(.29f-.065f*j));
+                texPoint(mid-radius,.011f,dz+len,0,0);texPoint(mid+radius,.011f,dz+len,1,0);
+                texPoint(mid+radius,.011f,dz-len,1,1);texPoint(mid-radius,.011f,dz-len,0,1);
+            }
+        }
         color(light,.25f+night_*.29f);
         softQuad(x,7.21f,z+.17f,1.25f,1.13f);
     }
@@ -1200,6 +1222,7 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
 
 void WorldRenderer::draw(const RoadView& view,int width,int height) {
     if (width<=0 || height<=0) return;
+    if(std::abs(cameraOrigin_-view.s)>75){glassWet_=0;wiperPhase_=0;}
     updateCamera(view);
     const int quality=std::clamp(view.quality,0,2);
     loadTextures(quality);
@@ -1207,12 +1230,20 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     rain_=view.weather ? rainAt(view.s) : 0.0f;
     // Integrate travel per viewport. Multiplying elapsed time by current speed
     // caused streaks to jump across the screen whenever the car accelerated.
-    if(rain_>.02f)rainTravel_+=std::clamp(view.dt,0.f,.1f)*(.70+.009*view.speed);
+    const float dt=std::clamp(view.dt,0.f,.1f);
+    if(rain_>.02f)rainTravel_+=dt;
+    float water=rain_*exposureAt(view.s);
+    if(!view.weather)glassWet_=0;
+    else glassWet_+=(water-glassWet_)*(1-std::exp(-dt*(water>glassWet_?4.f:1.8f)));
+    if(glassWet_>.03f||wiperPhase_>0){
+        wiperPhase_+=dt*(.40+.57*glassWet_);
+        if(wiperPhase_>=1)wiperPhase_=glassWet_>.03f?wiperPhase_-1.:0.;
+    }
     constexpr std::array<float,3> draws={515,745,995};
     // Fade to the horizon before the last visible sector, then skip fully
     // obscured sectors. Keep the sky and the nearby traffic range independent.
     const float distance=draws[quality]*.925f*content.drawScale-rain_*109;
-    const float fogDistance=distance-34;
+    const float fogDistance=(distance-34)*(1-.25f*rain_*rain_);
     const auto sky=horizon(night_,rain_);
     glViewport(view.viewportX,view.viewportY,width,height);
     glClearColor(sky.r,sky.g,sky.b,1);
@@ -1262,8 +1293,10 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     drawLightPools(view.s,view.s,distance,quality);
 }
 
+#include "Rain.inl"
+
 void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const {
-    if(width<=0 || height<=0 || view.menu || (rain_<.02f && view.impact<.02f && cameraFade_==0)) return;
+    if(width<=0 || height<=0 || view.menu || (view.impact<.02f && cameraFade_==0)) return;
     glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
@@ -1277,42 +1310,6 @@ void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const
     glDisable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-
-    if(rain_>.02f) {
-        // Tapered ribbons retain their width on high-DPI displays. Keep some
-        // rain at the vanishing point while leaving the instruments clear.
-        constexpr std::array<int,3> rainCount{215,305,396};
-        const float aspect=float(width)/height;
-        const int count=int(rainCount[std::clamp(view.quality,0,2)]*
-                            std::clamp(aspect*.5625f,.55f,1.65f));
-        const float size=std::max(.70f,height/720.f);
-        const float pace=saturate(view.speed/68.f);
-        const float exposure=.25f+.75f*smooth(3,10,float(std::abs(std::remainder(eyeS_-300.,530.))));
-        glBegin(GL_QUADS);
-        for(int i=0;i<count;++i) {
-            const auto seed=static_cast<unsigned>(i)*43+191;
-            const float depth=random(seed+7);
-            const float travel=.65f+.85f*depth;
-            const double phase=random(seed+9)+rainTravel_*travel;
-            const float v=float(phase-std::floor(phase));
-            const float y=v*1.08f-.03f;
-            const float side=random(seed+997u*static_cast<unsigned>(phase))*2-1;
-            const float drift=.12f+pace*side*.64f;
-            const float x=width*(.5f+.55f*side)+(v-.5f)*height*drift;
-            const float edge=saturate(std::abs(x*2/width-1));
-            const float limit=cameraIndex_==1?.62f:cameraIndex_==2?.83f:1.08f;
-            const float mask=(1-smooth(limit-.09f,limit,y))*smooth(-.03f,.06f,y);
-            const float opacity=rain_*exposure*mask*(.33f+.21f*depth)*(.68f+.32f*edge);
-            const float len=size*(8+20*depth*depth)*(1+.35f*pace);
-            const float r=size*(.52f+.38f*depth);
-            const float tx=x-drift*len,ty=y*height-len;
-            glColor4f(.76f,.87f,.98f,opacity);
-            glVertex2f(x-r,y*height);glVertex2f(x+r,y*height);
-            glColor4f(.61f,.74f,.86f,0);
-            glVertex2f(tx+r*.52f,ty);glVertex2f(tx-r*.52f,ty);
-        }
-        glEnd();
-    }
 
     if(view.impact>.02f) {
         const float alpha=std::clamp(view.impact,0.0f,1.0f)*.35f;

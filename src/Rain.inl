@@ -1,0 +1,108 @@
+float WorldRenderer::rainExposure(double s)const {return exposureAt(s);}
+
+// Camera-relative rain volume. Depth-test against vehicles, overhead spans
+// and the ground, then draw the solid cabin in front of the glass.
+void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traffic) const {
+    if(v.menu||!v.weather||(rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
+    glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT);
+    glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_TEXTURE_2D);
+    glDisable(GL_FOG);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    const int q=std::clamp(v.quality,0,3);
+    const bool cabin=cameraIndex_==1;
+    const float wind=1.4f+1.1f*std::sin(time_*.46f);
+    const float pace=std::clamp(v.speed,0.f,95.f);
+    const float eyeX=float(eyeX_-cameraOriginX_),eyeZ=trackZ(eyeS_,v.s);
+    const int count=int((q==0?310:q==1?450:q==2?590:840)*std::clamp(tangentX_*.87f,.65f,1.55f));
+    auto wrap=[](double x){return float(x-std::floor(x));};
+    // Each ribbon has a trailing end farther away along the car's travel.
+    // Wrapping the depth interval keeps memory fixed, even in split screen.
+    glBegin(GL_QUADS);
+    for(int i=0;rain_>.02f&&i<count;++i){
+        unsigned seed=unsigned(i)*83+191;
+        const float u=wrap(random(seed+2)-eyeS_/23.);
+        const float d=1.65f+23*u;
+        const float side=(2*wrap(random(seed+3)+rainTravel_*.042)-1)*d*tangentX_*1.07f;
+        const float depth=d*cosYaw_-side*sinYaw_;
+        if(depth<1.22f)continue;
+        float y=eyeY_+(wrap(random(seed+4)-rainTravel_*(.64+.39*random(seed+5)))*2-1)*d*tangentY_;
+        if(y<0||y>13)continue;
+        float open=exposureAt(eyeS_+depth);
+        if(open<=0)continue;
+        const float x=eyeX+sinYaw_*d+side*cosYaw_,z=eyeZ-depth;
+        const float duration=.010f+.009f*random(seed+7);
+        const float dy=duration*(11+7*random(seed+8)),dz=duration*pace;
+        const float dx=dz*sinYaw_-wind*duration;
+        const float r=.00116f*d*tangentY_;
+        float opacity=rain_*open*(.22f+.34f*random(seed+6))*smooth(0,.08f,u)*(1-smooth(.87f,1,u));
+        glColor4f(.78f,.88f,1,opacity);
+        point(x-r,y,z);point(x+r,y,z);
+        glColor4f(.56f,.7f,.83f,0);
+        point(x+dx+r*.34f,y+dy,z+dz);point(x+dx-r*.34f,y+dy,z+dz);
+    }
+    glEnd();
+    // Short, translucent wakes anchored to the rear tires.
+    if(q&&rain_>.08f&&glow_){
+        glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,glow_);
+        glBegin(GL_QUADS);
+        auto spray=[&](double at,float lateral,float speed,float width,float length){
+            if(speed<11||at<v.s-2||at>v.s+76)return;
+            const float x=trackX(at,lateral,v.s),z=trackZ(at,v.s)+length;
+            for(float side:{-1.f,1.f})for(int j=0;j<3;++j){
+                float f=wrap(rainTravel_*3.2+j/3.+side*.16);
+                float w=.47f+f*.72f;
+                glColor4f(.65f,.74f,.82f,rain_*.21f*smooth(11,38,speed)*(1-f)*smooth(0,.17f,f));
+                softQuad(x+side*(width-.09f+f*.24f),.14f+f*.31f,z+f*2.7f,w,w*.67f);
+            }
+        };
+        for(const auto& c:traffic)spray(c.s,c.x,c.speed,c.halfWidth,c.halfLength);
+        if(cameraIndex_==0){
+            const auto& m=v.car?*v.car:content.player;
+            spray(v.s,v.lateral,v.speed,m.halfWidth,m.halfLength);
+        }
+        glEnd();glDisable(GL_TEXTURE_2D);
+    }
+    if(cabin&&(glassWet_>.02f||wiperPhase_>0)){
+        glPushMatrix();
+        glTranslatef(v.lateral,0,0);
+        glRotatef(-float((roadHeading(v.s)+v.yaw)*180/kPi),0,1,0);
+        // Glass coordinates in metres, from the cowl to the roof lining.
+        auto glass=[](float x,float t){point(x,.839f+.50f*t,-1.034f+.802f*t);};
+        const float angle=.04f+1.37f*(.5f-.5f*std::cos(float(wiperPhase_)*2*pi));
+        auto blade=[&](float pivot,float distance,float offset){
+            glass(pivot+distance*std::cos(angle)-offset*std::sin(angle),
+                  distance*std::sin(angle)+offset*std::cos(angle));
+        };
+        glBegin(GL_QUADS);
+        for(int i=0;i<65+q*48;++i){
+            unsigned seed=23+i*131;
+            float age=wrap(random(seed)+rainTravel_*(.32+.38*random(seed+1)));
+            float t=.019f+.83f*random(seed+2)-age*age*(.045f-.0014f*pace);
+            float x=(random(seed+3)*2-1)*(.66f-.09f*t);
+            if(t<.012f)continue;
+            float alpha=glassWet_*.66f*smooth(0,.15f,age)*(1-age);
+            for(float pivot:{-.63f,-.035f}){
+                float u=x-pivot;
+                if(u<0||u*u+t*t>.36f)continue;
+                float a=std::atan2(t,u);
+                if(a>1.41f)continue;
+                // Time since either blade last passed this location.
+                float phase=std::acos(std::clamp(1-2*(a-.04f)/1.37f,-1.f,1.f))/(2*pi);
+                float since=std::min(wrap(wiperPhase_-phase),wrap(wiperPhase_+phase));
+                alpha*=smooth(.025f,.55f,since);
+            }
+            const float r=.0013f+.0028f*random(seed+4);
+            glColor4f(.08f,.17f,.21f,alpha);
+            glass(x-r,t);glass(x,t-r*1.6f);glass(x+r,t);glass(x,t+r);
+            glColor4f(.82f,.94f,1,alpha*1.72f);
+            glass(x-r,t);glass(x+r*.43f,t+.3f*r);glass(x+r*.5f,t+.74f*r);glass(x,t+r);
+        }
+        for(float pivot:{-.63f,-.035f}){
+            glColor4f(.027f,.04f,.055f,.98f);
+            blade(pivot,0,-.006f);blade(pivot,.60f,-.006f);blade(pivot,.60f,.006f);blade(pivot,0,.006f);
+            glColor4f(.28f,.33f,.37f,.86f);
+            blade(pivot,.05f,.006f);blade(pivot,.59f,.006f);blade(pivot,.59f,.008f);blade(pivot,.05f,.008f);
+        }
+        glEnd();glPopMatrix();
+    }
+    glPopAttrib();
+}

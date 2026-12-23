@@ -1225,7 +1225,14 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     box(-.15f,.16f,-.84f,.19f,.71f,-.52f,aero);
     box(-.14f,.16f,-.65f,.18f,.45f,.65f,leather);
     box(-.77f,1.357f,-.202f,.77f,1.41f,.73f,leather);
-    box(-.74f,1.332f,-.205f,.74f,1.361f,-.16f,dash);
+    box(-.74f,1.316f,-.239f,.74f,1.37f,-.14f,dash);
+    // A continuous sloped shelf closes the gap between binnacle and cowl.
+    glBegin(GL_QUADS);
+    color(dash,1.09f);quad({-.81f,.834f,-.69f},{.81f,.834f,-.69f},
+                           {.81f,.854f,-1.09f},{-.81f,.854f,-1.09f});
+    glEnd();
+    for(float x:{-.55f,-.15f,.25f})for(int j=0;j<3;++j)
+        box(x,.851f,-1.018f+j*.016f,x+.28f,.855f,-1.009f+j*.016f,shadow);
     for(float side:{-1.f,1.f}) {
         glPushMatrix();
         glScalef(side,1,1);
@@ -1234,25 +1241,43 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         box(.766f,.795f,-1.08f,.88f,.863f,.75f,dash);
         box(.764f,.749f,-.81f,.80f,.758f,.66f,satin);
         box(.763f,.739f,-.81f,.80f,.743f,.66f,accent);
-        box(.711f,.521f,-.56f,.80f,.60f,.45f,dash);
+        box(touring?.682f:.711f,.521f,-.56f,.80f,.60f,.45f,touring?leather:dash);
+        if(race)box(.735f,.582f,-.425f,.765f,.672f,-.398f,accent);
+        if(touring)box(.748f,.704f,-.76f,.80f,.736f,.66f,leather);
         box(.754f,.652f,-.52f,.80f,.697f,-.32f,shadow);
         box(.741f,.669f,-.50f,.76f,.690f,-.344f,satin);
         box(.654f,1.297f,-.267f,.77f,1.37f,.69f,dash);
         glBegin(GL_QUADS);
-        // Keep the passenger glass outside the projected A-pillar.
-        const float rake=side>0?.255f:0.f;
-        const V a{.692f,.794f,-1.047f-rake}, b{.803f,.794f,-1.04f-rake};
-        const V c{.71f,1.35f,-.19f}, d{.635f,1.35f,-.20f};
-        color(leather); quad(a,b,c,d);
-        color(dash); quad(a,d,{.635f,1.34f,-.195f},{.692f,.794f,-.95f-rake});
-        color(satin,.73f); quad(a,blend(a,b,.052f),blend(d,c,.052f),d);
+        // Matching boxed A-pillars. A shallow return along the inner edge
+        // keeps the passenger pillar solid even when seen almost edge-on.
+        const V a{.693f,.823f,-1.088f},b{.814f,.823f,-1.058f};
+        const V c{.724f,1.346f,-.212f},d{.643f,1.346f,-.235f};
+        const V aa{.699f,.827f,-.999f},bb{.803f,.828f,-.96f};
+        const V cc{.728f,1.342f,-.133f},dd{.649f,1.345f,-.157f};
+        color(shadow);quad(a,b,c,d);quad(b,bb,cc,c);
+        color(dash,1.22f);quad(aa,bb,cc,dd);
+        color(dash,.84f);quad(a,aa,dd,d);
+        color(rubber);quad(a,d,{.635f,1.345f,-.235f},{.685f,.823f,-1.088f});
+        color(satin,.50f);quad(aa,blend(aa,bb,.034f),blend(dd,cc,.034f),dd);
+        color(leather);quad({.676f,.82f,-1.067f},{.805f,.83f,-1.06f},
+                           {.80f,.87f,-.64f},{.707f,.86f,-.97f});
+        // Padded brow and recessed dark seal across the top of the glass.
+        color(dash,.89f);quad({0,1.316f,-.257f},{.671f,1.307f,-.251f},
+                              {.693f,1.35f,-.14f},{0,1.35f,-.14f});
+        color(shadow);quad({0,1.306f,-.265f},{.671f,1.297f,-.26f},
+                           {.671f,1.308f,-.25f},{0,1.317f,-.256f});
         color(paint,shade*.91f);
         quad({0,.78f,-1.f},{.848f,.78f,-1.f},{.8f,.671f,-2.18f},{0,.671f,-2.18f});
         color(paint,1.23f*shade);
         quad({.25f,.79f,-1.f},{.283f,.79f,-1.f},{.39f,.7f,-1.96f},{.361f,.7f,-1.96f});
         glEnd();
         // Painted mirror housing and inset glass with a horizon reflection.
-        glTranslatef(0,0,side>0?-.28f:-.055f);
+        glTranslatef(0,0,side>0?-.18f:-.055f);
+        if(touring||race){
+            glTranslatef(.91f,.925f,-.715f);
+            glScalef(touring?1.08f:.96f,touring?1.10f:.92f,1);
+            glTranslatef(-.91f,-.925f,.715f);
+        }
         box(.756f,.835f,-.773f,.928f,.885f,-.701f,rubber);
         box(.84f,.887f,-.755f,1.006f,.964f,-.725f,paint);
         mirror(side,glass_[side>0?1:0],night);

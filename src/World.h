@@ -54,6 +54,8 @@ struct CameraState {
     float night_ = 0;
     float rain_ = 0;
     double rainTravel_ = 0;
+    double wiperPhase_ = 0;
+    float glassWet_=0;
     float cameraDistance_ = 6;
     float cameraFade_ = 0;
     float tangentX_ = 1;
@@ -75,6 +77,9 @@ public:
     WorldRenderer& operator=(const WorldRenderer&) = delete;
 
     void draw(const RoadView& view, int width, int height);
+    void precipitation(const RoadView& view,const std::vector<Car>& traffic) const;
+    float rainExposure(double s)const;
+    double weatherClock() const {return rainTravel_;}
     void drawEffects(const RoadView& view, int width, int height) const;
     void useView(int seat) {
         if(currentView_==seat) return;

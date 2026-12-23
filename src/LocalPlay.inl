@@ -286,7 +286,7 @@ void Game::renderTeam(float dt) {
         const auto& d=state_[k];
         const auto& car=peers_[k];
         RoadView v;
-        v.dt=live?dt:0;v.s=car.s;v.lateral=car.x;v.yaw=car.yaw;
+        v.dt=(live||networkDrive_)?dt:0;v.s=car.s;v.lateral=car.x;v.yaw=car.yaw;
         v.speed=p.speed;v.steer=p.steer;v.impact=p.impact;
         v.cameraFx=s.cameraFx;v.loadSide=p.lateralG;v.loadLong=p.longitudinalG;v.heave=d.motion.lift;
         v.camera=state_[i].camera;v.quality=s.quality;v.weather=networkDrive_?net_.weather:s.weather;
@@ -336,6 +336,7 @@ void Game::renderTeam(float dt) {
         const int camera=world_.cameraIndex();
         if(camera==0||camera==2) vehicles_.draw(car,v.s,night,v.quality,true,p.steer);
         glDisable(GL_TEXTURE_2D);
+        world_.precipitation(v,visibleTraffic_);
         if(camera==1) {
             auto cabin=p;cabin.s=v.s;cabin.x=v.lateral;cabin.yaw=v.yaw;
             if(!s.cameraFx)vehicles_.setMotion({},lights(k),car.bright);

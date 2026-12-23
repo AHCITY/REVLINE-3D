@@ -756,6 +756,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         vehicles_.draw(own,view.s,night,view.quality,true,view.steer);
     }
     glDisable(GL_TEXTURE_2D);
+    world_.precipitation(view,sim_.cars);
     if(cockpit) {
         Player cabin=sim_.player;
         cabin.s=view.s; cabin.x=view.lateral; cabin.yaw=view.yaw;
@@ -790,7 +791,7 @@ void Game::render(float dt) {
     if(coop_&&haveRun_) {renderTeam(dt);return;}
     world_.useView(0);
     RoadView view;
-    view.dt=dt;
+    view.dt=haveRun_&&screen_!=Screen::Driving?0:dt;
     const auto& s=profile_.settings;
     view.quality=s.quality; view.weather=s.weather;view.cameraFx=s.cameraFx;
     view.camera=s.camera;
@@ -1021,6 +1022,33 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
         setupNetworkDrive();endNetworkDrive();net_.close();go(Screen::Home);select(8);
         ok&=profile_.settings.model==selectedId&&vehicles_.playerReady()&&crew_.roster.size()==count+4;
         inspect("after-network");
+        if(districtName(2800)==std::string("Night Wharf")){
+            back();select(2);
+            sim_.player.s=2800;sim_.player.speed=44;
+            for(auto& car:sim_.cars){car.s+=2800;car.previousS=car.s;}
+            const auto saved=profile_.settings;
+            profile_.settings.weather=true;
+            auto scene=[&](int camera,int fov,double s,const char* filename){
+                profile_.settings.camera=camera;profile_.settings.firstPersonFov=fov;
+                sim_.player.s=s;previous_=sim_.player;world_.resetCamera();
+                for(int frame=0;frame<24;++frame)render(1.f/60);
+                ok&=desktop_.capture(path/filename);
+            };
+            scene(0,72,2800,"wharf.bmp");
+            scene(1,72,2800,"wet-cabin.bmp");
+            scene(1,95,2800,"wet-wide.bmp");
+            back();
+            const auto frozen=world_.weatherClock();
+            for(int i=0;i<12;++i)render(1.f/60);
+            ok&=world_.weatherClock()==frozen;
+            back();
+            scene(1,50,1650,"gallery.bmp");
+            ok&=world_.rainExposure(1650)==0&&world_.rainExposure(300)==0&&world_.rainExposure(2800)==1;
+            ok&=world_.weatherClock()>frozen;
+            profile_.settings=saved;
+            back();select(3);select(2);select(8);
+            report<<"Wet cabin, cover, pause and resume "<<(ok?"PASS":"FAIL")<<"\n";
+        }
         for(int mode=0;mode<3;++mode) {
             auto car=content.player.body;
             back();select(mode);
@@ -1359,6 +1387,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         world_.draw(v,w,h);
         std::vector<unsigned char> before(w*h*4),after(before.size());
         glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,before.data());
+        world_.precipitation(v,{});
         world_.drawEffects(v,w,h);
         glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,after.data());
         int middle=0,total=0;
