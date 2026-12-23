@@ -28,3 +28,20 @@ Player data includes a last valid profile copy (`.bak`). A damaged primary is pr
 Host rule bits 4 and 5 carry Light, Medium or Dense. Revision 3 rejects mixed builds before play. Guests receive the selected rule and reset readiness on changes. Traffic stays within the existing 44-car per-seat budget. Cosmetic variants derive from the replicated vehicle ID, leaving snapshot size unchanged. See [vehicle finishes](../Modding.md#vehicle-finishes-and-contact-margins).
 
 Windows passed 14/14 CTest cases including LAN, WebRTC loopback, Manager vehicle project creation, profile compatibility, density changes and four-player split screen. The previous LAN test truncated the current profile to emulate legacy options. Its replacement uses literal old-format data. The three generated traffic captures and four-driver lobby were inspected.
+
+## 2.1 rendering and verification
+
+Night Wharf lost its ground-level buildings and second skyline because the sector compiler limited them to the stock map. Harbor city sectors now reuse frontage with clearance for custom landmarks. Rain uses a depth-tested volume, road light streaks and tire spray. The solid cabin draws after the windshield and rain. Wipers are automatic. Roof masks cover the procedural gallery and bridges, not arbitrary OBJ scenery.
+
+Windows hidden-window render times in milliseconds, 960 frames per 43-car wet night preset, with GPU completion and without presentation. Earlier runs included the full game checks before profiling. Background load varied. These are comparisons of render cost, not player FPS.
+
+| Resolution | Preset | Previous mean | New mean | New p99 | CPU submission | Working set MiB |
+|---|---|---:|---:|---:|---:|---:|
+|720p|Low|0.84|0.87|1.44|0.26|98|
+|720p|Standard|1.12|1.02|1.64|0.30|102|
+|720p|High|1.17|1.18|2.03|0.34|105|
+|1080p|Standard|1.57|1.40|1.99|0.30|109|
+|1080p|High|1.65|1.46|2.09|0.33|109|
+|1080p|Ultra|—|1.58|2.37|0.36|110|
+
+Ultra uses legacy OpenGL, extended detail, anisotropy where supported, layered contact shading and reflected light approximations. Hardware MSAA is requested at startup only with Ultra selected. It was excluded from these measurements. GPU utilization and VRAM were not isolated. No ray tracing, global illumination engine, arbitrary executable plugins or new texture-file pipeline was added.
