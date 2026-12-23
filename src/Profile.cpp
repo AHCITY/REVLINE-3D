@@ -59,7 +59,8 @@ bool Profile::load() {
         if(file>>automatic) {
             next.autoBlinkers=automatic;
             bool fx{};
-            if(file>>fx){next.cameraFx=fx;bool legacy{};if(file>>legacy)next.classicAudio=legacy;}
+            if(file>>fx){next.cameraFx=fx;bool legacy{};if(file>>legacy)next.classicAudio=legacy;
+                int traffic;if(file>>traffic&&traffic>=0&&traffic<=2)next.traffic=traffic;}
         }
         next.classicHandling=handling;
         next.classicHud=hud;
@@ -115,7 +116,7 @@ bool Profile::save() const {
             for (const auto& r : group)
                 file << r.score << ' ' << r.chain << ' ' << r.close << ' ' << r.seconds
                      << ' ' << r.distance << ' ' << r.seed << '\n';
-        file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<' '<<s.classicAudio<<'\n';
+        file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<' '<<s.classicAudio<<' '<<s.traffic<<'\n';
         file.close();
         if (!file) return false;
     }

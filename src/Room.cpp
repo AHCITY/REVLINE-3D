@@ -39,7 +39,7 @@ uint64_t proof(const std::string& code,uint64_t challenge) {
 // Keep the RV17 discovery and driving frames. Version the join payload separately
 // so a legacy FNV-only client can never be admitted to an API 2 room.
 constexpr char protocol[]="RV17";
-constexpr int joinRevision=2, maxShared=maxActivePackages;
+constexpr int joinRevision=3, maxShared=maxActivePackages;
 // At most 128 diagnostic prefixes fit in one small message, including driver,
 // code, full SHA-256 profile digest and timestamp. No package fragmentation.
 static_assert(13+13+1+32+1+8*maxShared+16+4<=1200);
@@ -317,7 +317,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     if(type==Roster){
         if(!newer(sn,lastSerial))return;
         int phase=r.byte(Results),n=r.byte(4),slot=r.byte(3);
-        int options=r.byte(15),rule=r.byte(2);
+        int options=r.byte(47),rule=r.byte(2);
         auto sent=r.get<uint32_t>();auto rng=r.get<uint32_t>();float wait=r.get<uint16_t>()*.001f;
         auto next=players;
         if(n<2||slot<1||slot>=n||phase<Lobby||wait>3.5f||!r.ok||epoch<round)return;
@@ -328,7 +328,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         if(!r.done()||next[slot].gone)return;
         if(inGame()&&epoch==round){
             if(n!=count||slot!=me||phase<stage||rng!=seed||rule!=int(mode)||
-               options!=collisions+2*competitive+4*classic+8*weather)return;
+               options!=collisions+2*competitive+4*classic+8*weather+16*traffic)return;
             for(int j=0;j<n;++j){
                 auto& a=next[j].id;auto& b=players[j].id;
                 if(a.name!=b.name||a.paint!=b.paint||a.car!=b.car)return;
@@ -343,7 +343,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         }
         if(connected()&&epoch==round&&stage==Lobby)next[slot].ready=players[me].ready;
         players=next;count=n;me=slot;room=id;serverAddr=from;lastSerial=sn;
-        mode=Mode(rule);collisions=options&1;competitive=options&2;classic=options&4;weather=options&8;
+        mode=Mode(rule);collisions=options&1;competitive=options&2;classic=options&4;weather=options&8;traffic=options>>4;
         if(phase==Lobby)lastSend=0;
         echo=sent;seed=rng;round=epoch;stage=Stage(phase);lastHost=now;
         countdown=std::max(0.f,wait-std::min(400u,players[me].ping)*.0005f);
@@ -433,7 +433,7 @@ void Room::publish(Team& world){
             auto& q=players[i];if(q.gone)continue;
             Packet b(Roster,q.key);b.put(room);b.put(serial);b.put(round);
             b.byte(stage);b.byte(count);b.byte(i);
-            b.byte(collisions+2*competitive+4*classic+8*weather);b.byte(int(mode));
+            b.byte(collisions+2*competitive+4*classic+8*weather+16*traffic);b.byte(int(mode));
             b.put(now);b.put(seed);b.put(uint16_t(countdown*1000));
             for(int j=0;j<count;++j){
                 auto& p=players[j];identify(b,p.id);

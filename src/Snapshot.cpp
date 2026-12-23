@@ -152,6 +152,7 @@ bool Snapshot::apply(Team& team,int recipient,const std::string& packet) {
         const auto& old=team.racers[i];
         r.elapsed=elapsed;r.seed=old.seed;r.mode=old.mode;r.ticks_=tick;
         r.halfWidth_=old.halfWidth_;r.halfLength_=old.halfLength_;
+        r.noseInset_=old.noseInset_;r.tailInset_=old.tailInset_;r.traffic=old.traffic;
         r.classic_=old.classic_;r.weather_=old.weather_;
     }
     auto& own=incoming[recipient];

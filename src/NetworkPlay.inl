@@ -45,6 +45,7 @@ void Game::networkMenu(MenuView& v) const {
             add("Format",net_.competitive?"Competitive":"Co-op",net_.host);
             add("Mode",modeTitle(net_.mode),net_.host);
             add("Player collisions",yesNo(net_.collisions),net_.host);
+            add("Traffic density",trafficName(net_.traffic),net_.host);
             add("Leave room");
             v.tip=net_.host&&net_.online&&!net_.status().empty()&&net_.count==1?"Opening room...":net_.privateRoom?"Private    /    Code   "+net_.code:net_.online?"Public    /    Channel   "+net_.code:"Public    /    Local network";
         }
@@ -86,7 +87,7 @@ void Game::networkMenu(MenuView& v) const {
 }
 void Game::connectRoom(bool host,uint64_t address,std::string code){
     net_.open(web_,host,code,driver_,int(crew_.roster.size()),address);
-    if(host){net_.classic=profile_.settings.classicHandling;net_.weather=profile_.settings.weather;}
+    if(host){net_.traffic=profile_.settings.traffic;net_.classic=profile_.settings.classicHandling;net_.weather=profile_.settings.weather;}
     go(Screen::Network);
 }
 void Game::networkAction(int change){
@@ -99,7 +100,7 @@ void Game::networkAction(int change){
         else networkBack();
     }else if(net_.stage==Room::Lobby){
         auto& p=net_.players[net_.me];
-        if(focus_==4)networkBack();
+        if(focus_==5)networkBack();
         else if(!focus_){
             if(net_.host){
                 net_.start();
@@ -110,6 +111,7 @@ void Game::networkAction(int change){
             if(focus_==1)net_.competitive=!net_.competitive;
             if(focus_==2)net_.mode=Mode(cycle(int(net_.mode),change,3));
             if(focus_==3)net_.collisions=!net_.collisions;
+            if(focus_==4)net_.traffic=cycle(net_.traffic,change,3);
             if(net_.competitive&&net_.mode==Mode::Practice)net_.mode=change<0?Mode::Rush:Mode::Flow;
         }
     }else if(net_.stage==Room::Results){
@@ -181,6 +183,7 @@ void Game::setupNetworkDrive(){
     }
     prepVehicles();
     team_.handling(net_.classic,net_.weather);
+    team_.racers[0].traffic=net_.traffic;
     team_.start(net_.count,net_.mode,net_.seed,net_.collisions,models_);
     state_={};accumulator_=0;startTime_=net_.countdown;
     for(int i=0;i<team_.count;++i){

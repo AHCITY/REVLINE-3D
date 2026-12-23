@@ -78,7 +78,7 @@ int main() {
     std::ofstream old(".qa/lan-legacy.txt");
     std::string line;
     while(std::getline(file,line)) {
-        if(line.find("OPTIONS ")==0) line.resize(line.size()-6);
+        if(line.find("OPTIONS ")==0) line="OPTIONS 0 0 -"; // Literal legacy record, independent of new optional fields.
         old<<line<<"\n";
     }
     old.close();

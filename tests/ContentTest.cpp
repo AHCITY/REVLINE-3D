@@ -63,6 +63,11 @@ int main() {
         bad(model+"budget.mesh_bytes=4");
         bad(model+"budget.mesh_bytes=33554433");
         bad(model+"vehicle.power=1e99");
+        bad(model+"finish.contact=0,1,0");
+        bad(model+"finish.headlamp=FF0000");
+        bad(model+"finish.cabin=unsupported");
+        bad(model+"fleet.1.rims=touring");
+        bad("capabilities=vehicle\nfinish.rims=sport");
         bad("capabilities=hud\ntraffic_speed=1.2");
         bad("capabilities=physics\nrequires=missing\npower=1.2");
         bad("capabilities=map\nroute=0,1000,1,2");

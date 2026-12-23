@@ -11,6 +11,7 @@ namespace median {
 
 class Sim {
 public:
+    int traffic=1;
     Player player;
     std::vector<Car> cars;
     ScoreEvent event;
@@ -83,6 +84,17 @@ private:
 
     Tuning tuning_;
     float halfWidth_ = .92f, halfLength_ = 2.22f;
+    float noseInset_{},tailInset_{};
+    void fit(const CarModel& model){
+        halfWidth_=model.halfWidth-model.sideInset;
+        halfLength_=model.halfLength;
+        noseInset_=model.frontInset;
+        tailInset_=model.rearInset;
+    }
+    int populationTarget()const {
+        const int base=9+int(density*24);
+        return traffic==0?(base*2+1)/3:traffic==2?std::min(37,base+6):base;
+    }
     static constexpr std::size_t trafficPerSeat = 44;
     std::size_t trafficLimit_ = trafficPerSeat;
 

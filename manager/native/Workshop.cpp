@@ -33,13 +33,21 @@ std::string starter(const std::string& id,const std::string& kind) {
     else if(kind=="physics") text+=
         "capabilities=physics\nx.type=Handling\nx.summary=Gentler steering and a small increase in brake force for Sport.\n"
         "steering=0.93\nbrakes=1.04\n";
+    else if(kind=="vehicle") text+=
+        "capabilities=vehicle,physics\nx.type=Car\nx.summary=Touring coupe and matching traffic variant.\n"
+        "x.description=Based on Sprint GT by Median Shift (CC0-1.0). Replaces traffic coupes.\n"
+        "car=Sprint Touring,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n"
+        "finish.cabin=touring\nfinish.rims=touring\nfinish.trim=D4AA75\n"
+        "finish.headlamp=FFEBC0\nfinish.taillamp=FF2821\nfinish.contact=0.01,0.03,0.02\n"
+        "traffic.0=Sprint Sport,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n"
+        "fleet.0.rims=sport\nfleet.0.trim=B6C3D6\nfleet.0.headlamp=DDEEFF\nfleet.0.taillamp=F52018\n";
     else if(kind=="environment") text+=
         "capabilities=environment\nx.type=Environment\nx.summary=Blue hour sky and cool asphalt.\n"
         "sky=9BAACB\nasphalt=3B4250\n";
     else if(kind=="performance") text+=
         "capabilities=performance\nx.type=Performance\nx.summary=A balanced draw range with a 60 FPS limit.\n"
         "draw_scale=0.90\nfps_limit=60\n";
-    else throw std::runtime_error("Choose hud, route, physics, environment or performance.");
+    else throw std::runtime_error("Choose hud, vehicle, route, physics, environment or performance.");
     require(median::parseManifest(text).id==id,"Invalid project ID.");
     return text;
 }
@@ -167,6 +175,11 @@ fs::path createProject(const Library& lib,const std::string& id,const std::strin
     auto created=temp.dir/id;
     fs::create_directory(created);
     write(created/"mod.ini",text);
+    if(kind=="vehicle") {
+        auto base=lib.stock/"sprint.gt";
+        require(plain(lib.stock,true)&&plain(base,true),"Restore the bundled Sprint GT folder to create a vehicle.");
+        write(created/"sprint.obj",read(base/"sprint.obj",8*MiB));
+    }
     std::ostringstream log;
     bool valid=median::validatePackage(created,log);
     require(valid,log.str());
@@ -234,7 +247,7 @@ int workshopCLI(int argc,char** argv,const fs::path& game) {
         int result=0;
         try {
             if(command=="--create-project") {
-                require(argc==4,"Usage: --create-project ID hud|route|physics|environment|performance");
+                require(argc==4,"Usage: --create-project ID hud|vehicle|route|physics|environment|performance");
                 report=createProject(lib,argv[2],argv[3]).u8string();
             } else {
                 require(argc==3,"Usage: "+command+" FOLDER");

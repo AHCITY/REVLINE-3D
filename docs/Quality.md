@@ -22,3 +22,9 @@ Player data includes a last valid profile copy (`.bak`). A damaged primary is pr
 - [CSP Rain FX configuration](https://github.com/ac-custom-shaders-patch/acc-extension-config/blob/master/config/rain_fx.ini) separates airborne water, glass and road response.
 - [Toyota GR86 photos](https://media.toyota.co.uk/images/model/gr86-archive-2021/) provide references for the cowl, pillars and header.
 - [GTA V map LOD workflow](https://docs.fivem.net/docs/assets-manual/beginner-series/part-6/) and [add-on vehicle packaging](https://www.gta5-mods.com/misc/modding-dlc-pack-v) informed geometry reuse and separation between replacements and additions.
+
+## Traffic and vehicle configuration
+
+Host rule bits 4 and 5 carry Light, Medium or Dense. Revision 3 rejects mixed builds before play. Guests receive the selected rule and reset readiness on changes. Traffic stays within the existing 44-car per-seat budget. Cosmetic variants derive from the replicated vehicle ID, leaving snapshot size unchanged. See [vehicle finishes](../Modding.md#vehicle-finishes-and-contact-margins).
+
+Windows passed 14/14 CTest cases including LAN, WebRTC loopback, Manager vehicle project creation, profile compatibility, density changes and four-player split screen. The previous LAN test truncated the current profile to emulate legacy options. Its replacement uses literal old-format data. The three generated traffic captures and four-driver lobby were inspected.

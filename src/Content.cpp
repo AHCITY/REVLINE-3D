@@ -100,6 +100,43 @@ bool setTune(Tune& tune,const std::string& k,const std::string& v) {
     return true;
 }
 
+void setFinish(CarModel& model,const std::string& key,const std::string& v) {
+    const auto field=key.substr(key.rfind('.')+1);
+    if(field=="rims") {
+        if(v=="sport") model.rims=CarModel::Rims::Sport;
+        else if(v=="touring") model.rims=CarModel::Rims::Touring;
+        else if(v=="rally") model.rims=CarModel::Rims::Rally;
+        else throw std::runtime_error(key+" expects sport, touring or rally");
+    } else if(field=="cabin") {
+        if(v=="coupe") model.cabin=CarModel::Cabin::Coupe;
+        else if(v=="touring") model.cabin=CarModel::Cabin::Touring;
+        else if(v=="rally") model.cabin=CarModel::Cabin::Rally;
+        else throw std::runtime_error(key+" expects coupe, touring or rally");
+    } else if(field=="contact") {
+        const auto parts=split(v,',');
+        const auto how=key+" expects side,front,rear in metres (0-0.05, 0-0.10, 0-0.10)";
+        require(parts.size()==3,how);
+        try {
+            model.sideInset=value(parts[0],0,.05f);
+            model.frontInset=value(parts[1],0,.10f);
+            model.rearInset=value(parts[2],0,.10f);
+        } catch(const std::runtime_error&) { throw std::runtime_error(how); }
+    } else {
+        unsigned rgb;
+        try {rgb=color(v);}
+        catch(const std::runtime_error&) { throw std::runtime_error(key+" expects six hexadecimal RGB digits"); }
+        const unsigned r=rgb>>16,g=(rgb>>8)&255,b=rgb&255;
+        if(field=="trim") model.trim=rgb;
+        else if(field=="headlamp") {
+            require(r>=176&&g>=176&&b>=128,key+" must be a light tint (RGB minimum 176,176,128)");
+            model.headlamp=rgb;
+        } else if(field=="taillamp") {
+            require(r>=192&&g<=80&&b<=80,key+" must be red (R >= 192, G and B <= 80)");
+            model.taillamp=rgb;
+        } else throw std::runtime_error("Unsupported vehicle key "+key);
+    }
+}
+
 struct Loader {
     fs::path folder;
     Usage& usage;
@@ -134,7 +171,7 @@ struct Loader {
                 points.push_back(v);
             } else if(op=="usemtl") {
                 std::string tag; row>>tag;
-                material=tag=="paint"?0x1000000:tag.rfind("glow_",0)==0?
+                material=modern&&tag=="trim"?0x3000000:tag=="paint"?0x1000000:tag.rfind("glow_",0)==0?
                     (0x2000000|color(tag.substr(5))):color(tag);
             } else if(op=="f") {
                 std::vector<Vertex> face;
@@ -202,7 +239,7 @@ struct Loader {
             if(k.rfind("vehicle.",0)==0)
                 require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
         }
-        bool resetStages=false;
+        bool resetStages=false,addedCar=false;
         for(const auto& [k,v]:m.entries) {
             if(k=="name"||k=="author"||k=="license") label(v,100);
             else if(k=="player") {next.player=model(v);next.player.tuning=local;}
@@ -210,6 +247,7 @@ struct Loader {
                 auto car=model(v);
                 car.tuning=local;
                 next.garage.push_back({m.id,std::move(car)});
+                addedCar=true;
             }
             else if(k.rfind("traffic.",0)==0) {
                 auto m=model(v);
@@ -265,6 +303,12 @@ struct Loader {
                 next.widgets.push_back({a[0],value(a[1],0,1260),value(a[2],0,700),value(a[3],12,90),(color(a[4])<<8)|255});
             }
             // Other keys have already been checked by the shared schema.
+        }
+        // Manifest validation binds each finish to one model in this package.
+        // Apply after model construction so declaration order cannot erase it.
+        for(const auto& [key,v]:m.entries) {
+            if(key.rfind("finish.",0)==0) setFinish(addedCar?next.garage.back().car:next.player,key,v);
+            else if(key.rfind("fleet.",0)==0) setFinish(next.traffic.at(key[6]-'0'),key,v);
         }
         if(m.gameplay) {
             next.sharedMods.push_back(sharedIdentity(m,hashes));

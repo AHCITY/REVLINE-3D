@@ -216,18 +216,21 @@ void tools(float x,float w,float h){
             setProject(createProject(lib,projectId,kind));projectId[0]=0;
             notify("Project created");return;
         }
-        struct Template {const char *id,*name,*icon,*description;};
+        struct Template {const char *id,*name,*compact,*icon,*description;};
         static const Template templates[]={
-            {"hud","Instruments","settings","Shift colors, a smaller dial and a district label."},
-            {"physics","Handling","car","Softer steering and firmer brakes for Sport handling."},
-            {"route","Highway","road","A two-district highway with an evening shower."},
-            {"environment","Environment","photo","A blue-hour sky and cool asphalt."},
-            {"performance","Performance","tool","A 60 FPS cap and balanced view distance."}
+            {"hud","Instruments","HUD","settings","Shift colors, a smaller dial and a district label."},
+            {"vehicle","Vehicle","Vehicle","car","A touring coupe with custom trim, lamps and a matching traffic model."},
+            {"physics","Handling","Handling","tool","Softer steering and firmer brakes for Sport handling."},
+            {"route","Highway","Highway","road","A two-district highway with an evening shower."},
+            {"environment","Environment","Scenery","photo","A blue-hour sky and cool asphalt."},
+            {"performance","Performance","FPS","settings","A 60 FPS cap and balanced view distance."}
         };
-        auto span=(w-32)/5;
-        for(int i=0;i<5;++i){
+        constexpr int count=IM_ARRAYSIZE(templates);
+        auto span=(w-8*(count-1))/count;
+        for(int i=0;i<count;++i){
             auto& t=templates[i];bool on=kind==t.id;
-            if(action(t.id,x+i*(span+8),240,span,38,t.name,t.icon,on?highlight:surface,on?accentInk:white))kind=t.id;
+            if(action(t.id,x+i*(span+8),240,span,38,span<115?t.compact:t.name,span<142?"":t.icon,
+                      on?highlight:surface,on?accentInk:white))kind=t.id;
         }
         for(auto& t:templates)if(kind==t.id)label(x,294,t.description,16,muted,false,w);
         if(action("directory",x,336,163,36,"Open project","folder_plus"))pick(true,"@project");

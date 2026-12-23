@@ -134,6 +134,16 @@ const std::map<std::string,std::string> domains={
 };
 std::string domain(const std::string& key) {
     if(tuning.count(key)||(begins(key,"vehicle.")&&tuning.count(key.substr(8)))) return "physics";
+    if(begins(key,"finish.")||begins(key,"fleet.")) {
+        const bool fleet=begins(key,"fleet.");
+        if(fleet) check(key.size()>8&&key[6]>='0'&&key[6]<='5'&&key[7]=='.',
+                        "Use fleet.0 through fleet.5 followed by a vehicle property.");
+        const auto name=key.substr(fleet?8:7);
+        if(name=="contact") return "physics";
+        if(name=="trim"||name=="rims"||name=="headlamp"||name=="taillamp"||
+           (!fleet&&name=="cabin")) return "vehicle";
+        return "";
+    }
     if(begins(key,"traffic.")) {
         check(key.size()==9&&key[8]>='0'&&key[8]<='5',"Traffic targets must be traffic.0 through traffic.5.");
         return "vehicle";
@@ -246,6 +256,17 @@ Manifest parseManifest(const std::string& text) {
         check(!type.empty(),"Unsupported key '"+key+"'.");
         m.capabilities.insert(type);
         m.gameplay|=synchronizedKey(key);
+        // The host model already owns the slot. Do not turn two independent
+        // Garage entries into a conflict just because both specify a finish.
+        if(begins(key,"finish.")) {
+            check(m.api==2&&car!=player,key+" requires API 2 with either car or player.");
+            continue;
+        }
+        if(begins(key,"fleet.")) {
+            auto owner=std::string("traffic.")+key[6];
+            check(m.api==2&&fields.count(owner),key+" requires API 2 with "+owner+" in this package.");
+            continue;
+        }
         if(begins(key,"vehicle.")) {
             check(m.api==2&&car!=player,"Per-car physics requires API 2 with either car or player.");
             // A car owns its own settings. A player replacement owns all of

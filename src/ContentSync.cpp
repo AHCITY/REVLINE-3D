@@ -44,6 +44,12 @@ public:
     void car(const CarModel& m,const Tuning& base) {
         text(m.name);
         for(auto x:{m.halfWidth,m.halfLength,m.tire,m.front,m.rear,m.beamHeight,m.tailHeight,m.track}) number(x);
+        // Unmodified models retain their previous identity. The package digest
+        // includes the declarations, this also checks their effective target.
+        if(m.sideInset||m.frontInset||m.rearInset) {
+            text("contact/1");
+            number(m.sideInset); number(m.frontInset); number(m.rearInset);
+        }
         tune(m.tuning.resolve(base));
     }
     Digest finish() {

@@ -67,6 +67,7 @@ void Game::crewMenu(MenuView& view) const {
         add("Player collisions",yesNo(crew_.collisions),true);
         add("Layout",crew_.count==4?"Grid":crew_.layout==0?"Automatic":crew_.layout==1?
             (crew_.count==2?"Top / bottom":"Wide top"):(crew_.count==2?"Side by side":"Columns"),crew_.count<4);
+        add("Traffic density",trafficName(profile_.settings.traffic),true);
         for(int i=0;i<crew_.count;++i) add("Driver "+std::to_string(i+1),crew_.seats[i].name);
         add("Back");
         view.notice=crew_.issue(b);
@@ -127,9 +128,10 @@ void Game::chooseCrew(int direction) {
         else if(focus_==1) crew_.count=2+cycle(crew_.count-2,direction,3);
         else if(focus_==2) crew_.mode=static_cast<Mode>(cycle(static_cast<int>(crew_.mode),direction,3));
         else if(focus_==3) crew_.collisions=!crew_.collisions;
-        else if(focus_==4) {if(crew_.count<4) crew_.layout=cycle(crew_.layout,direction,3);else focus_=5;}
-        else if(focus_<5+crew_.count) {
-            seat_=focus_-5;prepVehicles();go(Screen::Seat);
+        else if(focus_==4) {if(crew_.count<4) crew_.layout=cycle(crew_.layout,direction,3);else focus_=6;}
+        else if(focus_==5)settings(11,direction);
+        else if(focus_<6+crew_.count) {
+            seat_=focus_-6;prepVehicles();go(Screen::Seat);
         } else back();
     } else if(screen_==Screen::Seat) {
         auto& setup=crew_.seats[seat_];
@@ -174,6 +176,7 @@ void Game::beginTeam(bool retry) {
     const auto seed=retry?team_.racers[0].seed:crew_.mode==Mode::Rush?rushSeed:
         desktop_.hidden?verificationSeed:newSeed();
     team_.handling(profile_.settings.classicHandling,profile_.settings.weather);
+    team_.racers[0].traffic=profile_.settings.traffic;
     team_.start(crew_.count,crew_.mode,seed,crew_.collisions,models_);
     state_={};
     for(int i=0;i<crew_.count;++i) {

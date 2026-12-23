@@ -14,7 +14,7 @@ void workshopChecks(Library& original) {
         fail([&]{createProject(lib,id,"hud");});
     fail([&]{createProject(lib,"example","unknown");});
 
-    for(std::string kind:{"hud","physics","route","performance","environment"}) {
+    for(std::string kind:{"hud","physics","route","performance","environment","vehicle"}) {
         auto id="test."+kind;
         auto folder=createProject(lib,id,kind);
         auto source=read(folder/"mod.ini",4096);

@@ -151,3 +151,27 @@ Manager uses the same in-process checks as --inspect FOLDER LOG and --validate-s
 ### Library icons
 
 Optional **x.icon** selects a package-local PNG, JPEG or BMP file for the library row. A 192 × 192 transparent PNG works well. Images fit within an 84 × 47 logical pixel area, preserving proportions. The same 12 MiB, 8192 pixels per side and 16 megapixel limits apply as for previews. Missing icons fall back to the cover or game preview. Icons do not count against the 12 gallery slots.
+
+## Vehicle finishes and contact margins
+
+Create a **Vehicle** project in Workshop or run `RevlineManager --create-project my.touring vehicle` beside the supplied mods. The project contains the Sprint GT mesh, a selectable car and a coupe traffic replacement. Use a current quality build on every PC in the room. These optional API 2 fields belong to the model in the same manifest. Older builds will reject the new keys.
+
+| Property | Accepted value |
+| --- | --- |
+| `finish.cabin` | `coupe`, `touring` or `rally` |
+| `finish.rims` | `sport`, `touring` or `rally` |
+| `finish.trim` | Six RGB hex digits for cabin accents and OBJ faces marked `usemtl trim` |
+| `finish.headlamp` | RGB hex with minimum channels 176, 176, 128 |
+| `finish.taillamp` | RGB hex with red at least 192 and green and blue at most 80 |
+| `finish.contact` | Side, nose and tail insets in metres. Maximum 0.05, 0.10, 0.10 respectively |
+
+For a `car` or `player`, use `finish.`. For a matching `traffic.N` use `fleet.N.` instead, excluding the cabin. Declare `vehicle` and add `physics` when using contact margins. Set mesh bounds, axles and lighting heights in the model record as usual. Insets only remove overhang from the contact shape. They never move the mesh or wheels.
+
+```ini
+finish.cabin=touring
+finish.rims=sport
+finish.trim=C2AA84
+finish.headlamp=FFEDCB
+finish.taillamp=FF271A
+finish.contact=0.01,0.03,0.02
+```

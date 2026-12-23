@@ -44,6 +44,8 @@ struct DisplayConfig {
     int width{1280}, height{720};
 };
 enum class Body : int { Coupe, Sedan, Hatch, SUV, Van, BoxTruck };
+inline constexpr std::array<float, 6> vehicleWidths{0.88f, 0.91f, 0.88f, 0.99f, 1.01f, 1.15f};
+inline constexpr std::array<float, 6> vehicleLengths{2.16f, 2.34f, 1.98f, 2.43f, 2.75f, 4.40f};
 enum class PassGrade : int { Clean, Close, Razor };
 
 struct DriveInput {

@@ -38,7 +38,9 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
     button(VK_DOWN);button(VK_RIGHT);button(VK_RIGHT);
     button(VK_DOWN);button(VK_RIGHT);button(VK_DOWN);button(VK_RIGHT);
     check(crew_.count==4&&crew_.collisions&&crew_.mode==Mode::Rush,"four drivers, Rush and contact selectable");
-    button(VK_DOWN);button(VK_DOWN);button(VK_RETURN);
+    button(VK_DOWN);button(VK_DOWN);button(VK_RIGHT);
+    check(profile_.settings.traffic==2,"Select dense traffic in split screen");
+    button(VK_LEFT);button(VK_DOWN);button(VK_RETURN);
     button(VK_RETURN);
     Buttons text;text.typed="Rafi";update(text,1./60);button(VK_RETURN);
     button(VK_DOWN);button(VK_RIGHT);button(VK_DOWN);button(VK_RIGHT);
@@ -61,7 +63,7 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
     crew_.seats[0].car="-";crew_.seats[0].paint=0;
     crew_.seats[1].name="Leon";crew_.seats[2].name="Jamie";crew_.seats[3].name="Mina";
     check(shot(1600,900,"33-grid"),"four-driver lobby");
-    for(int i=0;i<5;++i) button(VK_UP);
+    for(int i=0;i<6;++i) button(VK_UP);
     button(VK_RETURN);
     check(coop_&&team_.count==4&&screen_==Screen::Driving&&shot(1280,720,"34-start"),"start and shared countdown");
     for(int i=0;i<181;++i)update(Buttons{},1./60);

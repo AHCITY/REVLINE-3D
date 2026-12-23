@@ -78,10 +78,10 @@ float top(Screen s) {
 float spacing(Screen s) {
     if(s==Screen::Home) return 45;
     if(s==Screen::Network)return 47;
-    if(s==Screen::Lobby) return 47;
+    if(s==Screen::Lobby) return 42;
     if(s==Screen::Seat) return 53;
     if(s==Screen::Controls) return 37;
-    if(s==Screen::Settings) return 42;
+    if(s==Screen::Settings) return 38;
     if(s==Screen::Records) return 43;
     return 49;
 }
@@ -94,7 +94,7 @@ float menuWidth(Screen s) {
     return s==Screen::Settings||s==Screen::Display||s==Screen::ConfirmDisplay ? 535 : 435;
 }
 float rowOffset(Screen screen,int i) {
-    return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=5?18:screen==Screen::Lobby&&i>=5?12:0);
+    return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=5?18:screen==Screen::Lobby&&i>=6?12:0);
 }
 } // namespace
 
@@ -755,8 +755,8 @@ void Interface::menu(const MenuView& m) const {
         const float ty=rowY+(step-4-label*1.24f)*.5f;
         if(focus||!utility) chip(x,rowY,w,step-4,focus?0x15413ff5:0x0a1924d8);
         if(focus) rect(x,rowY,3,step-4,kMint);
-        if(m.screen==Screen::Lobby&&i>=5&&i<static_cast<size_t>(5+m.count))
-            rect(x+5,rowY+6,3,step-16,m.seats[i-5].tint);
+        if(m.screen==Screen::Lobby&&i>=6&&i<static_cast<size_t>(6+m.count))
+            rect(x+5,rowY+6,3,step-16,m.seats[i-6].tint);
         if(m.screen==Screen::Controls&&i>=1&&i<=9&&m.held[i-1])
             rect(x+w-6,rowY+4,4,step-12,kMint);
         text(x+16,ty,row.title,label,focus||!utility?kWhite:0xc7d8dfff,1);

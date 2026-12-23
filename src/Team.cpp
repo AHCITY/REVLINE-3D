@@ -23,8 +23,8 @@ void Team::start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::a
         Sim& r=racers[i];
         if(i) r.reset(mode,seed);
         r.tuning_=models[i].tuning.resolve(content.tune);
-        r.halfWidth_=models[i].halfWidth;
-        r.halfLength_=models[i].halfLength;
+        r.fit(models[i]);
+        r.traffic=world.traffic;
         r.player.x=laneX(grid[i]);
         // Avoid a spawn burst from identical timers across the grid.
         r.spawnTime_+=.12f*i;
@@ -79,7 +79,7 @@ void Team::populate() {
         Sim& r=racers[i];
         r.spawnTime_-=static_cast<float>(kStep);
         r.rearSpawnTime_-=static_cast<float>(kStep);
-        if(r.spawnTime_<=0 && ahead[i]<9+static_cast<int>(24*r.density)) {
+        if(r.spawnTime_<=0 && ahead[i]<r.populationTarget()) {
             insert(r.player.s+620.+77.*world.random());
             r.spawnTime_=.34f+world.random()*(.44f-.22f*r.difficulty);
         }
@@ -100,12 +100,13 @@ bool Team::separate(int a,int b,bool projecting) {
     const float dx=p.x-q.x;
     const double ds=p.s-q.s;
     const float width=left.halfWidth_+right.halfWidth_;
-    const float length=left.halfLength_+right.halfLength_;
+    const Footprint first{p.s,p.x,p.yaw,left.halfWidth_,left.halfLength_,left.noseInset_,left.tailInset_};
+    const Footprint second{q.s,q.x,q.yaw,right.halfWidth_,right.halfLength_,right.noseInset_,right.tailInset_};
+    const float length=first.spanTo(second);
     bool& touching=touching_[a][b];
     if(std::abs(dx)>width+.32f || std::abs(ds)>length+.85) touching=false;
     if(std::abs(dx)>=width || std::abs(ds)>=length) return false;
-    if(!projecting&&!bumperContact({p.s,p.x,p.yaw,left.halfWidth_,left.halfLength_},
-                      {q.s,q.x,q.yaw,right.halfWidth_,right.halfLength_}))return false;
+    if(!projecting&&!bumperContact(first,second))return false;
     const bool rear=std::abs(ds)/length>std::abs(dx)/width;
     if(!touching) {
         const float speed=rear?std::abs(p.speed-q.speed):std::abs(left.laneVelocity_-right.laneVelocity_);
@@ -239,6 +240,18 @@ bool Team::verify(std::ostream& report) {
           "two seats score on one car while a third collides");
 
     team.start(2,Mode::Flow,403,true,models);
+    {
+        auto trimmed=models;
+        trimmed[0].frontInset=.1f;
+        trimmed[1].rearInset=.08f;
+        team.start(2,Mode::Flow,403,true,trimmed);
+        a.player.s=0;b.player.s=4.60;
+        a.player.x=b.player.x=0;
+        check(!team.separate(0,1,false)&&!team.separate(1,0,false),"Custom bumper margins clear in both orders");
+        b.player.s=4.39;
+        check(team.separate(0,1,false),"Custom margins still detect bumper impacts");
+        team.start(2,Mode::Flow,403,true,models);
+    }
     a.player.s=0;b.player.s=4.66;
     a.player.x=0;b.player.x=1.98f;
     check(!team.separate(0,1,false)&&!team.separate(1,0,false)&&!a.impacts&&!b.impacts,

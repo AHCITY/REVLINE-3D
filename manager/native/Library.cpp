@@ -70,7 +70,13 @@ Package parse(const fs::path& file) {
         fields[key]=value;
         stages+=key=="stage"; props+=key=="prop";
         dial|=key.rfind("dial_",0)==0; traffic|=key.rfind("traffic",0)==0;
-        if (details.count(key)) {
+        if (key.rfind("finish.",0)==0||key.rfind("fleet.",0)==0) {
+            bool fleet=key.rfind("fleet.",0)==0;
+            auto owner=fleet?std::string("Traffic ")+key[6]:"Car";
+            auto field=key.substr(key.rfind('.')+1);
+            if(field=="contact") field="insets (side, front, rear) in m";
+            p.info.push_back(owner+" "+field+"  "+value);
+        } else if (details.count(key)) {
             std::replace(key.begin(),key.end(),'_',' ');
             p.info.push_back(key+"  "+value);
         }

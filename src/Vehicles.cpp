@@ -22,6 +22,33 @@ struct Shape {
     float hood, rear, roof, windshieldBase, windshieldTop, backTop, backBase;
     float cabinWidth, tire, axle;
 };
+// These are visual variants of the six network body classes. No variant
+// changes the footprint, traffic AI or the order of random simulation draws.
+enum TrafficShell { Cab=8, Metro, Pickup, Courier, Expedition, Saloon, Flatbed };
+int trafficShell(int base,std::uint32_t id) {
+    if(!id)return base;
+    const auto pick=(id*0x9e3779b9u)>>29;
+    switch(base) {
+        case 0:return id%3==0?6:base;
+        case 1:return !pick?Cab:pick==2||pick==3?Saloon:pick==5||pick==6?7:base;
+        case 2:return pick<4?Metro:base;
+        case 3:return pick<3?Pickup:pick==4||pick==5?Expedition:base;
+        case 4:return pick<4?Courier:base;
+        case 5:return pick<3?Flatbed:base;
+        default:return base;
+    }
+}
+Color rgbColor(unsigned c) {
+    return {float((c>>16)&255)/255.f,float((c>>8)&255)/255.f,float(c&255)/255.f};
+}
+Color shellPaint(int body,int paint) {
+    if(body==Cab)return {.98f,.57f,.08f};
+    if(body<Metro)return paintColors[paint];
+    // Fleet enamels are deliberately more subdued than the original sport paints.
+    constexpr Color enamel[]={{.12f,.32f,.27f},{.55f,.13f,.11f},{.39f,.47f,.52f},{.13f,.18f,.25f},
+                              {.64f,.53f,.36f},{.29f,.12f,.18f},{.79f,.81f,.77f},{.16f,.32f,.51f}};
+    return enamel[paint];
+}
 constexpr Shape shapes[] {
     {.72f,.80f,1.32f,-.92f,-.41f,.40f,1.20f,.71f,.335f,1.31f},
     {.79f,.83f,1.43f,-.93f,-.56f,.55f,1.26f,.73f,.335f,1.26f},
@@ -30,7 +57,14 @@ constexpr Shape shapes[] {
     {1.06f,1.13f,1.99f,-1.46f,-1.11f,1.74f,2.03f,.84f,.365f,1.26f},
     {1.05f,1.06f,1.89f,-1.69f,-1.46f,-.86f,-.71f,.85f,.39f,1.30f},
     {.67f,.85f,1.21f,-1.14f,-.39f,.30f,1.16f,.735f,.34f,1.29f},
-    {.82f,.93f,1.49f,-1.06f,-.53f,1.43f,1.98f,.779f,.335f,1.305f}
+    {.82f,.93f,1.49f,-1.06f,-.53f,1.43f,1.98f,.779f,.335f,1.305f},
+    {.80f,.885f,1.52f,-1.08f,-.62f,.69f,1.42f,.75f,.338f,1.31f},  // cab
+    {.735f,.915f,1.49f,-1.24f,-.50f,1.34f,1.98f,.776f,.316f,1.33f},
+    {1.04f,1.01f,1.744f,-1.22f,-.68f,.41f,.53f,.827f,.388f,1.35f},
+    {1.06f,1.07f,2.21f,-1.53f,-1.17f,1.97f,2.063f,.875f,.366f,1.31f},
+    {1.086f,1.056f,1.795f,-1.05f,-.72f,1.66f,2.035f,.815f,.389f,1.355f},
+    {.821f,.863f,1.375f,-1.145f,-.523f,.612f,1.638f,.775f,.34f,1.37f},
+    {1.05f,1.06f,1.955f,-1.69f,-1.46f,-.86f,-.71f,.85f,.39f,1.30f}
 };
 constexpr int shellCount=sizeof(shapes)/sizeof(*shapes);
 int nativeShell(const CarModel& m,int original) {
@@ -107,8 +141,8 @@ void cap(const Ring& ring,Color c) {
 // Near-range trim is compiled once per body and paint. Keep moving parts
 // (wheels, brake lights and signals) separate from the stationary shell.
 void finishBody(int body,const Shape& sh,Color paint,bool distant) {
-    const bool sport=body==6,estate=body==7,van=body==4,truck=body==5;
-    const bool hatch=body==2||body==3||estate;
+    const bool sport=body==6,estate=body==7,van=body==4||body==Courier,truck=body==5||body==Flatbed;
+    const bool hatch=body==2||body==3||body==Metro||body==Expedition||estate;
     const Color graphite{.105f,.125f,.15f},alloy{.39f,.46f,.51f};
     if(sport) {
         // Flying buttresses and a recessed vented engine cover.
@@ -149,7 +183,7 @@ void finishBody(int body,const Shape& sh,Color paint,bool distant) {
         for(int i=-2;i<=2;++i)
             box(i*.059f-.01f,.626f,2.188f,i*.059f+.01f,.657f,2.20f,alloy);
     }
-    if(body==1||estate){
+    if(body==1||estate||body==Cab||body==Saloon){
         // Chrome beltline and rear quarter glass above the second door.
         box(-.775f,sh.rear-.119f,2.199f,.775f,sh.rear-.099f,2.207f,alloy);
         for(float s:{-1.f,1.f}){
@@ -157,14 +191,14 @@ void finishBody(int body,const Shape& sh,Color paint,bool distant) {
             box(.895f*s-.008f,.36f,.271f,.895f*s+.008f,.685f,.284f,graphite);
         }
     }
-    if(body==2||estate||body==3) {
+    if(body==2||estate||body==3||body==Metro||body==Expedition) {
         for(float s:{-1.f,1.f}) {
             const float x=s*.755f;
             box(x-.045f,.48f,2.171f,x+.045f,sh.rear-.22f,2.191f,aero);
             box(x-.024f,.512f,2.192f,x+.024f,sh.rear-.198f,2.199f,{.63f,.046f,.035f});
         }
     }
-    if(van||truck){
+    if((van||truck)&&body!=Flatbed&&body!=Courier){
         for(float s:{-1.f,1.f}){
             float x=s*(truck?.926f:.758f);
             box(x-.009f,1.22f,-.54f,x+.009f,1.35f,1.79f,{.91f,.54f,.22f});
@@ -182,7 +216,7 @@ void finishBody(int body,const Shape& sh,Color paint,bool distant) {
                         float a=-.27f+3.68f*k/14;
                         return V{sign*x,sh.tire+r*std::sin(a),z+r*std::cos(a)};
                     };
-                    color(body==3||van?graphite:paint,.65f+.5f*std::sin(j*.24f));
+                    color(body==3||body==Pickup||body==Expedition||van?graphite:paint,.65f+.5f*std::sin(j*.24f));
                     quad(arc(j,sh.tire+.019f,.966f),arc(j+1,sh.tire+.019f,.966f),
                          arc(j+1,sh.tire+.055f,.95f),arc(j,sh.tire+.055f,.95f));
                 }
@@ -195,7 +229,7 @@ void finishBody(int body,const Shape& sh,Color paint,bool distant) {
             }
             glEnd();
         }
-        if(!truck&&!van) {
+        if(!truck&&!van&&body!=Pickup) {
             float x=sign*(sport?.32f:.553f);
             const float y=sport?.366f:.316f;
             // Rolled stainless tips with dark bores, facing the chase camera.
@@ -219,9 +253,108 @@ void finishBody(int body,const Shape& sh,Color paint,bool distant) {
         for(int j=-2;j<=2;++j)box(j*.115f-.01f,.212f,1.97f,j*.115f+.01f,.332f,2.215f,graphite);
 }
 
+// The large fittings survive the LOD change. Their fine seams and fasteners
+// are recorded in the near display list only.
+void fleetTrim(int body,const Shape& sh,Color paint,bool distant) {
+    constexpr Color rail{.38f,.42f,.45f}, amber{1,.61f,.12f}, charcoal{.095f,.12f,.15f};
+    switch(body) {
+    case Cab:
+        box(-.27f,1.49f,-.22f,.27f,1.548f,.06f,aero);
+        box(-.217f,1.548f,-.19f,.217f,1.663f,.036f,{1,.865f,.53f});
+        if(!distant) {
+            for(float side:{-1.f,1.f}) {
+                const float x=.898f*side;
+                for(int j=0;j<11;++j) {
+                    float z=-.734f+j*.144f,y=.474f+.068f*(j%2);
+                    box(x-.005f,y,z,x+.005f,y+.068f,z+.138f,charcoal);
+                }
+            }
+            // Route medallion on the roof light.
+            box(-.157f,1.592f,.035f,.157f,1.619f,.039f,aero);
+        }
+        break;
+    case Metro:
+        box(-.66f,sh.roof-.039f,-.505f,.66f,sh.roof+.015f,1.39f,charcoal);
+        box(-.756f,.783f,2.18f,.756f,.836f,2.198f,aero);
+        if(!distant) {
+            box(-.71f,.348f,2.21f,.71f,.396f,2.226f,rail);
+            box(-.033f,1.49f,.95f,.033f,1.573f,1.108f,charcoal);
+        }
+        break;
+    case Pickup:
+        // Corrugated liner, double-wall tailgate and bed rails.
+        box(-.76f,1.f,.515f,.76f,1.043f,2.09f,charcoal);
+        for(float side:{-1.f,1.f}){
+            const float x=.782f*side;
+            box(x-.069f,.894f,.404f,x+.069f,1.145f,2.14f,paint);
+            box(x-.076f,1.145f,.4f,x+.076f,1.177f,2.145f,aero);
+        }
+        box(-.784f,.915f,2.021f,.784f,1.143f,2.161f,paint);
+        box(-.805f,1.143f,2.02f,.805f,1.177f,2.165f,aero);
+        if(!distant) {
+            box(-.139f,.979f,2.16f,.139f,1.041f,2.17f,charcoal);
+            for(int rib=-4;rib<=4;++rib)
+                box(.14f*rib-.02f,1.042f,.55f,.14f*rib+.02f,1.064f,2.02f,rubber);
+        }
+        break;
+    case Courier:
+        for(float side:{-1.f,1.f}){
+            float x=side*.614f;
+            box(x-.064f,sh.roof-.03f,-.95f,x+.064f,sh.roof+.052f,1.82f,charcoal);
+            if(!distant) {
+                for(float y:{1.23f,1.86f}){
+                    const float z=sh.backBase-(sh.backBase-sh.backTop)*(y-sh.rear)/(sh.roof-sh.rear);
+                    box(x-.053f,y,z-.016f,x+.053f,y+.071f,z+.03f,rail);
+                }
+                box(x-.08f,2.066f,1.965f,x+.08f,2.114f,2.006f,{.8f,.077f,.045f});
+            }
+        }
+        if(!distant)box(.042f,1.24f,2.046f,.166f,1.293f,2.079f,charcoal);
+        break;
+    case Expedition:
+        // Roof basket, low-profile travel case and running boards.
+        for(float side:{-1.f,1.f}){
+            float x=side*.563f;
+            box(x-.046f,sh.roof-.031f,-.49f,x+.046f,sh.roof+.066f,1.46f,charcoal);
+            if(!distant)box(side*.932f-.037f,.238f,-.823f,side*.932f+.037f,.293f,.823f,rail);
+        }
+        for(float z:{-.343f,1.13f})box(-.624f,1.845f,z,.624f,1.894f,z+.077f,rail);
+        box(-.483f,1.89f,-.495f,.483f,2.066f,1.331f,charcoal);
+        box(-.452f,2.065f,-.432f,.452f,2.112f,1.277f,aero);
+        break;
+    case Saloon:
+        box(-.53f,sh.roof-.022f,-.393f,.53f,sh.roof+.004f,.491f,glass);
+        if(!distant) {
+            box(-.79f,.355f,2.211f,.79f,.384f,2.224f,trim);
+            box(-.52f,.37f,-2.245f,.52f,.601f,-2.231f,aero);
+            for(int i=-7;i<=7;++i)
+                box(.064f*i-.009f,.384f,-2.248f,.064f*i+.009f,.595f,-2.245f,rail);
+        }
+        break;
+    case Flatbed:
+        box(-.784f,.30f,-.63f,.784f,.661f,2.117f,aero);
+        box(-.929f,.63f,-.642f,.929f,.772f,2.158f,rail);
+        box(-.893f,.77f,-.643f,.893f,1.678f,-.534f,charcoal);
+        box(-.914f,.761f,2.073f,.914f,1.14f,2.147f,rail);
+        for(float side:{-1.f,1.f}){
+            float x=.89f*side;
+            box(x-.034f,.76f,-.619f,x+.034f,1.14f,2.09f,rail);
+            if(!distant)for(float z:{-.58f,.28f,1.14f,2.011f}){
+                box(x-.046f,.71f,z,x+.046f,1.156f,z+.043f,charcoal);
+                box(x-.049f,.727f,z,x+.049f,.774f,z+.036f,amber);
+            }
+        }
+        for(float z:{-.413f,.72f}) {
+            box(-.711f,.772f,z,.711f,1.352f,z+.94f,{.54f,.36f,.208f});
+            if(!distant)box(-.716f,.77f,z+.43f,.716f,1.365f,z+.468f,amber);
+        }
+        break;
+    }
+}
+
 void shell(int body, Color paint, bool distant=false) {
     const Shape sh=shapes[body];
-    const bool rig=body==5;
+    const bool rig=body==5||body==Flatbed;
     const float tail=rig ? -.62f : 2.18f;
     Ring rings[] {waist(-2.22f,.78f,sh.hood-.08f,.32f),
                   waist(-1.95f,.91f,sh.hood,.25f),
@@ -242,14 +375,33 @@ void shell(int body, Color paint, bool distant=false) {
     color(paint,1.21f); quad(tl,tr,rr,rl);
     color(aero); quad(fl,fr,tr,tl); quad(rl,rr,br,bl); quad(fl,tl,rl,bl); quad(fr,tr,rr,br);
     window(fl,fr,tr,tl,{0,.005f,-.010f},.047f,.953f,.07f,.91f,true);
-    window(bl,br,rr,rl,{0,.006f,.010f},.061f,.939f,.12f,.94f,true);
+    if(body==Courier) {
+        color(paint,.87f);
+        quad(bl,br,rr,rl);
+        color(aero);
+        quad({-.012f,sh.rear,bl.z+.008f},{.012f,sh.rear,bl.z+.008f},
+             {.012f,sh.roof,rl.z+.008f},{-.012f,sh.roof,rl.z+.008f});
+    } else window(bl,br,rr,rl,{0,.006f,.010f},.061f,.939f,.12f,.94f,true);
     for (const float sign : {-1.f,1.f}) {
         const V a=sign<0?fl:fr, b=sign<0?bl:br, c=sign<0?rl:rr, d=sign<0?tl:tr;
-        window(a,b,c,d,{sign*.012f,0,0},.08f,.56f,.12f,.91f,false);
-        if(body==7||body==3||body==4) {
+        if(body==Courier) {
+            color(paint,sign>0?.87f:.75f);
+            quad(a,b,c,d);
+            window(a,b,c,d,{sign*.016f,0,0},.04f,.335f,.06f,.78f,false);
+            color({.945f,.55f,.12f});
+            const V st{sign*.015f,0,0};
+            auto stripe=[&](float u,float v){
+                V p=blend(blend(a,b,u),blend(d,c,u),v);
+                return V{p.x+st.x,p.y,p.z};
+            };
+            quad(stripe(.362f,.41f),stripe(1,.57f),stripe(1,.68f),stripe(.362f,.515f));
+        } else {
+            window(a,b,c,d,{sign*.012f,0,0},.08f,.56f,.12f,.91f,false);
+        }
+        if(body==7||body==3||body==4||body==Expedition) {
             window(a,b,c,d,{sign*.012f,0,0},.59f,.79f,.12f,.91f,false);
             window(a,b,c,d,{sign*.012f,0,0},.82f,.94f,.12f,.91f,false);
-        } else window(a,b,c,d,{sign*.012f,0,0},.59f,.94f,.12f,.91f,false);
+        } else if(body!=Courier)window(a,b,c,d,{sign*.012f,0,0},.59f,.94f,.12f,.91f,false);
         color(paint,.42f);
         quad({sign*.925f,.35f,-.91f},{sign*.914f,.43f,-.72f},
              {sign*.914f,.46f,.81f},{sign*.936f,.34f,1.03f});
@@ -260,10 +412,11 @@ void shell(int body, Color paint, bool distant=false) {
     glEnd();
 
     finishBody(body,sh,paint,distant);
+    if(body>=Cab)fleetTrim(body,sh,paint,distant);
     if(distant) {
         // Subpixel trim and cabin fittings are omitted beyond the near range.
         // The silhouette, window shape, color and light positions stay identical.
-        if(rig) box(-.92f,.57f,-.63f,.92f,2.37f,2.13f,
+        if(body==5) box(-.92f,.57f,-.63f,.92f,2.37f,2.13f,
             {paint.r*.32f+.25f,paint.g*.32f+.26f,paint.b*.32f+.25f});
         box(-.89f,.015f,sh.axle-.13f,.89f,.34f,sh.axle+.14f,rubber);
         box(-.21f,.49f,2.183f,.21f,.605f,2.199f,trim);
@@ -306,7 +459,7 @@ void shell(int body, Color paint, bool distant=false) {
     for (int i=0;i<5;++i)
         box(-.146f+i*.063f,.518f,2.197f,-.120f+i*.063f,.57f,2.205f,aero);
 
-    if (rig) {
+    if (body==5) {
         const Color panel{paint.r*.32f+.25f,paint.g*.32f+.26f,paint.b*.32f+.25f};
         box(-.92f,.57f,-.63f,.92f,2.37f,2.13f,panel);
         box(-.84f,.64f,2.125f,.84f,2.30f,2.152f,{.37f,.41f,.43f});
@@ -343,7 +496,7 @@ void groundShadow() {
     glDepthMask(GL_TRUE);
 }
 
-void buildWheel(int segments) {
+void buildWheel(int segments,int style=0) {
     for (int i=0;i<segments;++i) {
         const float a=static_cast<float>(i*2*kPi/segments);
         const float b=static_cast<float>((i+1)*2*kPi/segments);
@@ -362,7 +515,13 @@ void buildWheel(int segments) {
         color(trim,.89f);
         quad(p(.156f,.18f,a),p(.156f,.18f,b),p(.156f,.11f,b),p(.156f,.11f,a));
         color(trim,1.06f);
-        if(i%(segments>=30?6:2)==0){
+        if(style&&i%(style==1?5:style==2?3:6)==0){
+            const float spoke=style==1?.11f:style==2?.058f:.20f;
+            const float offset=style==2?.14f:0.f;
+            color(style==1?Color{.45f,.50f,.54f}:style==2?trim:Color{.89f,.86f,.78f});
+            quad(p(.161f,.16f,a-.27f),p(.161f,.16f,a+.27f),
+                 p(.155f,.68f,a+offset+spoke),p(.155f,.68f,a+offset-spoke));
+        }else if(!style&&i%(segments>=30?6:2)==0){
             for(float offset:{-.079f,.079f}){
                 quad(p(.161f,.16f,a+offset-.14f),p(.161f,.16f,a+offset+.14f),
                      p(.155f,.67f,a+2*offset+.05f),p(.155f,.67f,a+2*offset-.05f));
@@ -374,8 +533,8 @@ void buildWheel(int segments) {
 
 void lamps(const Shape& sh, bool brake, bool front, float night, int signal, float signalTime, bool glow, bool truck,const CarModel* model=nullptr) {
     const float back=truck ? .465f : sh.rear-.24f;
-    const Color red=brake ? Color{1.f,.13f,.11f} : Color{.82f,.13f,.12f};
-    const Color white{.33f+night*.66f,.38f+night*.62f,.42f+night*.58f};
+    const Color red=model&&model->taillamp?rgbColor(model->taillamp):brake ? Color{1.f,.13f,.11f} : Color{.82f,.13f,.12f};
+    const Color white=model&&model->headlamp?rgbColor(model->headlamp):Color{.33f+night*.66f,.38f+night*.62f,.42f+night*.58f};
     for (float side : {-1.f,1.f}) {
         const float lo=std::min(side*.41f,side*.805f), hi=std::max(side*.41f,side*.805f);
         glBegin(GL_QUADS);
@@ -384,7 +543,7 @@ void lamps(const Shape& sh, bool brake, bool front, float night, int signal, flo
         color(aero);
         quad({lo-.037f,y-.023f,z},{hi+.027f,y-.023f,z},{hi+.027f,y+.096f,z},{lo-.037f,y+.096f,z});
         const float top=y+(brake ? .069f : .053f);
-        color(front ? white : red);
+        color(front ? white : red,model?(front?.4f+.6f*night:brake?1.25f:.8f):1.f);
         quad({lo,y,z+(front ? -.004f : .005f)},{hi,y,z+(front ? -.004f : .005f)},
              {hi,top,z+(front ? -.004f : .005f)},{lo,top,z+(front ? -.004f : .005f)});
         if(!model&&glow) {
@@ -638,7 +797,7 @@ unsigned Vehicles::compileModel(const CarModel& model) {
         glBegin(GL_TRIANGLES);
         for(const auto& t:*model.body) {
             const unsigned c=t.rgb;
-            color(c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
+            color(c==0x3000000?rgbColor(model.trim<=0xffffff?model.trim:0x99a8b5):c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
             for(auto v:t.v) glVertex3f(v.x,v.y,v.z);
         }
         glEnd();
@@ -650,7 +809,7 @@ unsigned Vehicles::compileModel(const CarModel& model) {
 void Vehicles::init() {
     for(int i=0;i<7;++i) compileCar(i);
     bodies_ = glGenLists(2*shellCount*kPaintCount);
-    wheels_ = glGenLists(2);
+    wheels_ = glGenLists(5);
     shadow_=glGenLists(1);
     if(shadow_) {glNewList(shadow_,GL_COMPILE); groundShadow(); glEndList();}
     // Height attenuation for headlight spill across the rear of traffic.
@@ -670,18 +829,18 @@ void Vehicles::init() {
         for (int b=0;b<shellCount;++b)
             for (int p=0;p<kPaintCount;++p) {
                 glNewList(bodies_+b*kPaintCount+p,GL_COMPILE);
-                shell(b,paintColors[p]);
+                shell(b,shellPaint(b,p));
                 glEndList();
                 glNewList(bodies_+(shellCount+b)*kPaintCount+p,GL_COMPILE);
-                shell(b,paintColors[p],true);
+                shell(b,shellPaint(b,p),true);
                 glTexCoord2f(0,0);
                 lamps(shapes[b],false,false,0,0,0,false,b==5);
                 glEndList();
             }
     if (wheels_)
-        for (int i=0;i<2;++i) {
+        for (int i=0;i<5;++i) {
             glNewList(wheels_+i,GL_COMPILE);
-            buildWheel(i ? 30 : 10);
+            buildWheel(i ? 30 : 10,i?i-1:0);
             glEndList();
         }
 }
@@ -691,7 +850,7 @@ void Vehicles::release() {
     releaseTeam();
     for(auto& base:custom_) { if(base) glDeleteLists(base,kPaintCount); base=0; }
     if (bodies_) glDeleteLists(bodies_,2*shellCount*kPaintCount);
-    if (wheels_) glDeleteLists(wheels_,2);
+    if (wheels_) glDeleteLists(wheels_,5);
     if(shadow_) glDeleteLists(shadow_,1);
     if(lightRamp_) glDeleteTextures(1,&lightRamp_);
     bodies_=wheels_=shadow_=lightRamp_=0;
@@ -747,7 +906,7 @@ void Vehicles::headlights(double s,float lateral,float yaw,float night,const std
             float shadow=std::clamp((d-c.z+.85f)/1.45f,0.f,1.f);
             fade=std::min(fade,1-.975f*shadow*(1-edgeLight*edgeLight*(3-2*edgeLight)));
         }
-        color(high_?Color{.82f,.91f,1.f}:Color{1.f,.92f,.75f},1,
+        color(model.headlamp?rgbColor(model.headlamp):high_?Color{.82f,.91f,1.f}:Color{1.f,.92f,.75f},1,
               power*sample[2]*std::pow(1-ratio*ratio,2.f)*fade);
         vert({x,.012f,trackZ(ahead,s)});
     };
@@ -783,12 +942,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     const auto& model=player?(seat_<0?content.player:team_[seat_]):content.traffic[base];
     const unsigned custom=player?(seat_<0?custom_[6]:teamLists_[seat_]):custom_[base];
     // Derive variants from the replicated traffic ID without consuming simulation RNG.
-    int b=base;
-    if(!custom&&player)b=nativeShell(model,base);
-    else if(!custom&&car.id){
-        if(base==0&&car.id%3==0)b=6;
-        if(base==1&&car.id%4==1)b=7;
-    }
+    const int b=custom?base:player?nativeShell(model,base):trafficShell(base,car.id);
     Shape shape=shapes[b];
     const float lengthScale=car.halfLength/2.22f, widthScale=car.halfWidth/.94f;
     if(custom) {
@@ -798,7 +952,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     const float track=custom?model.track/widthScale:.823f;
     const float distance=static_cast<float>(car.s-origin);
     const auto axle=[&](float sign) { if(custom) return (sign<0?-model.front:model.rear)/lengthScale; return sign*shape.axle+(b==0&&sign>0?.14f:0.f); };
-    if (distance < -70 || distance > (detail<=0 ? 550 : 910)) return;
+    if (distance < -70 || distance > (detail<=0 ? 550 : detail>=3 ? 1260 : 910)) return;
     const float signalTime=car.signal?car.signalTime:frameTime_;
     const float yaw=-static_cast<float>((roadHeading(car.s)+car.yaw)*180/kPi);
     glPushMatrix();
@@ -817,7 +971,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     glTranslatef(trackX(car.s,car.x,origin),0,trackZ(car.s,origin));
     glRotatef(yaw,0,1,0);
     glScalef(car.halfWidth/.94f,1,car.halfLength/2.22f);
-    const bool distant=!ghost&&distance>(detail==2?155:detail==1?117:96);
+    const bool distant=!ghost&&distance>(detail>=3?210:detail==2?155:detail==1?117:96);
     if(distant&&bodies_&&!custom) {
         glTexCoord2f(night,0);
         glCallList(bodies_+(shellCount+b)*kPaintCount+p);
@@ -872,7 +1026,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         glScalef(1/widthScale,1,1/lengthScale);
         glCallList(custom+p);
         glPopMatrix();
-    } else if (bodies_) glCallList(bodies_+b*kPaintCount+p); else shell(b,paintColors[p]);
+    } else if (bodies_) glCallList(bodies_+b*kPaintCount+p); else shell(b,shellPaint(b,p));
     if(night>.01f&&lightRamp_) {
         if(beamActive_&&distance>1&&distance<92) glDisable(GL_TEXTURE_GEN_T);
         glTexCoord2f(0,0);
@@ -886,6 +1040,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         return;
     }
     const int fine=detail>0&&distance<43;
+    const int rimStyle=custom?int(model.rims):b==Expedition||b==Pickup?3:b==Saloon||b==Cab?2:b==Metro||b==6?1:0;
     const float turn=static_cast<float>(std::fmod(-car.s*180/(kPi*shape.tire),360.0));
     for (float side : {-1.f,1.f}) {
         for (float ax : {-1.f,1.f}) {
@@ -895,7 +1050,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             if (ax<0 && player) glRotatef(-steer*(15.f-9.f*std::clamp(car.speed/42.f,0.f,1.f)),0,1,0);
             glRotatef(turn,1,0,0);
             glScalef(side,shape.tire,shape.tire);
-            if (wheels_) glCallList(wheels_+fine); else buildWheel(fine ? 20 : 10);
+            if (wheels_) glCallList(wheels_+(fine?1+rimStyle:0)); else buildWheel(fine ? 30 : 10,fine?rimStyle:0);
             glPopMatrix();
         }
     }
@@ -1031,7 +1186,9 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     glRotatef(motion_.pitch*.57f,1,0,0);
     glTranslatef(.34f,-1.14f,-.14f);
     const auto& model=seat_<0?content.player:team_[seat_];
-    const Cabin spec=model.body?Cabin::Custom:model.style==CarModel::Style::Kestrel?Cabin::Rally:
+    const Cabin spec=model.cabin==CarModel::Cabin::Touring?Cabin::Touring:
+        model.cabin==CarModel::Cabin::Rally?Cabin::Rally:
+        model.cabin==CarModel::Cabin::Coupe?Cabin::Coupe:model.body?Cabin::Custom:model.style==CarModel::Style::Kestrel?Cabin::Rally:
         (model.name=="Sable GT"||model.style==CarModel::Style::Arden)?Cabin::Touring:
         model.name=="Rally RS"?Cabin::Rally:Cabin::Coupe;
     const bool touring=spec==Cabin::Touring;
@@ -1043,7 +1200,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     const Color satin=touring?Color{.56f*shade,.47f*shade,.38f*shade}:Color{.36f*shade,.42f*shade,.48f*shade};
     const Color shadow{.026f,.036f,.046f};
     const Color paint=paintColors[paintIndex(playerPaint_)];
-    const Color accent=touring?Color{1,.78f,.47f}:spec==Cabin::Rally?Color{1,.42f,.16f}:
+    const Color accent=model.trim<=0xffffff?rgbColor(model.trim):touring?Color{1,.78f,.47f}:spec==Cabin::Rally?Color{1,.42f,.16f}:
         spec==Cabin::Custom?Color{.36f+.62f*paint.r,.36f+.62f*paint.g,.36f+.62f*paint.b}:Color{.28f,.90f,.79f};
     // Continuous firewall, footwell, lower dash, transmission tunnel and roof.
     box(-.86f,.08f,-1.12f,.86f,.765f,-.69f,leather);

@@ -33,8 +33,8 @@ int main(){
     auto ready=[&]{guest.players[guest.me].ready=true;other.players[other.me].ready=true;
         return wait([&]{return host.players[1].ready&&host.players[2].ready;});};
     check(ready(),"Ready");
-    host.collisions=true;host.rulesChanged();
-    check(wait([&]{return guest.collisions&&other.collisions&&!guest.players[guest.me].ready&&!other.players[other.me].ready;}),"Rules reset readiness");
+    host.traffic=2;host.collisions=true;host.rulesChanged();
+    check(wait([&]{return guest.traffic==2&&other.traffic==2&&guest.collisions&&other.collisions&&!guest.players[guest.me].ready&&!other.players[other.me].ready;}),"Rules reset readiness");
     check(ready(),"Ready after settings change");
     host.start();
     std::array<CarModel,4> models{};

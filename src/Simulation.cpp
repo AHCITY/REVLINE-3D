@@ -18,8 +18,7 @@ constexpr float razorClearance = 0.52f;
 
 constexpr std::array<float, 6> redlineSpeed{17, 29, 40, 53, 67, 86};
 constexpr std::array<float, 6> driveForce{7.0f, 7.9f, 7.5f, 6.7f, 5.9f, 5.45f};
-constexpr std::array<float, 6> vehicleWidths{0.88f, 0.91f, 0.88f, 0.99f, 1.01f, 1.15f};
-constexpr std::array<float, 6> vehicleLengths{2.16f, 2.34f, 1.98f, 2.43f, 2.75f, 4.40f};
+
 constexpr std::array<float, 4> laneSpeeds{34.5f, 31.3f, 28.2f, 24.7f};
 
 float unit(float v) { return std::clamp(v, 0.0f, 1.0f); }
@@ -29,8 +28,7 @@ float smooth(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
 
 void Sim::reset(Mode selectedMode, std::uint32_t selectedSeed) {
     tuning_=content.player.tuning.resolve(content.tune);
-    halfWidth_=content.player.halfWidth;
-    halfLength_=content.player.halfLength;
+    fit(content.player);
     trafficLimit_=trafficPerSeat;
     mode = selectedMode;
     seed = selectedSeed;
@@ -63,8 +61,10 @@ void Sim::start(Mode selectedMode, std::uint32_t selectedSeed) {
     constexpr std::array<double, 12> distances{68, 119, 156, 222, 273, 325, 385, 424, 478, 545, 609, 664};
     constexpr std::array<int, 4> firstLanes{3, 2, 0, 1};
     for (std::size_t i = 0; i < distances.size(); ++i) {
+        if(traffic==0&&i%3==1)continue;
         int lane = i < firstLanes.size() ? firstLanes[i] : static_cast<int>(random() * kLaneCount);
         spawn(distances[i] + (random() - 0.5f) * 12.0f, lane);
+        if(traffic==2&&i%2==1)spawn(distances[i]+24,(lane+2)%kLaneCount);
     }
 }
 
@@ -394,14 +394,14 @@ void Sim::updateTraffic(const Racers& racers) {
             if (delta <= 0 || delta > 115) continue;
             if (!occupies(drivers_[j], driver.lane) && !occupies(drivers_[j], driver.targetLane)) continue;
             const float gap = static_cast<float>(delta) - car.halfLength - other.halfLength;
-            const float follow = (0.75f - 0.17f * difficulty) * car.speed + 4.0f;
+            const float follow = (0.70f + .02f * (car.id%6) - 0.15f * difficulty) * car.speed + 4.0f;
             goal = std::min(goal, other.speed + (gap - follow) * 0.55f);
         }
         for(int j=0;j<racers.count;++j) {
             const auto& racer=*racers.active[j];
             const auto& human=racer.player;
             const double delta=human.s-car.s;
-            const float width=trafficLimit_==trafficPerSeat?1.85f:racer.halfWidth_+car.halfWidth+.08f;
+            const float width=racer.halfWidth_+car.halfWidth+.08f;
             if (delta<=0 || delta>=100 || std::abs(human.x-car.x)>=width) continue;
             const float gap=static_cast<float>(delta)-car.halfLength-racer.halfLength_;
             if (human.speed < car.speed + 3.0f)
@@ -451,14 +451,14 @@ void Sim::updatePopulation() {
             drivers_.pop_back();
             continue;
         }
-        if (delta >= 0) ++ahead;
-        else ++behind;
+        if(delta<0) ++behind;
+        else if(delta<760) ++ahead;
         ++i;
     }
 
     spawnTime_ -= dt;
     rearSpawnTime_ -= dt;
-    const int target = 9 + static_cast<int>(density * 24.0f);
+    const int target = populationTarget();
     if (spawnTime_ <= 0 && ahead < target) {
         int firstLane = static_cast<int>(random() * kLaneCount);
         const double at = player.s + 620.0 + random() * 77.0;
@@ -490,8 +490,10 @@ bool Sim::resolveTraffic(Sim& world,int seat,bool project) {
     const auto& traffic=world.cars;
     for (std::size_t i = 0; i < traffic.size(); ++i) {
         const Car& car = traffic[i];
-        const float length = car.halfLength + halfLength_;
-        const float width = car.halfWidth + halfWidth_;
+        const Footprint self{player.s,player.x,player.yaw,halfWidth_,halfLength_,noseInset_,tailInset_};
+        const Footprint other=trafficContact(car);
+        const float length=self.spanTo(other);
+        const float width=other.width+halfWidth_;
         const double delta = player.s - car.s;
         const float cross = player.x - car.x;
         auto& driver=world.drivers_[i].pass[seat];
@@ -501,8 +503,7 @@ bool Sim::resolveTraffic(Sim& world,int seat,bool project) {
         // Once a pair hits, finish this tick's pileup correction to the normal
         // separation margin even if an earlier iteration has cleared the paint.
         if(!(project&&driver.touching&&driver.contactTick==world.ticks_)&&
-           !bumperContact({player.s,player.x,player.yaw,halfWidth_,halfLength_},
-                          {car.s,car.x,car.yaw,car.halfWidth,car.halfLength}))continue;
+           !bumperContact(self,other))continue;
         contact = true;
         const bool firstContact=!driver.touching;
         driver.touching=true;
@@ -546,7 +547,9 @@ void Sim::scorePasses(const Player& before,Sim& world,int seat,bool contact) {
         Pass& driver = world.drivers_[i].pass[seat];
         if (driver.passed) continue;
         const double delta = player.s - car.s;
-        const double span = car.halfLength + halfLength_;
+        const Footprint self{player.s,player.x,player.yaw,halfWidth_,halfLength_,noseInset_,tailInset_};
+        const Footprint other=trafficContact(car);
+        const double span=self.spanTo(other);
         if (delta <= -span) {
             driver.approached = true;
             driver.clearance = 100.0f;
@@ -555,7 +558,7 @@ void Sim::scorePasses(const Player& before,Sim& world,int seat,bool contact) {
         }
         if (!driver.approached) continue;
         if (delta < span) {
-            const float clearance = std::abs(player.x - car.x) - car.halfWidth - halfWidth_;
+            const float clearance = std::abs(player.x - car.x) - other.width - halfWidth_;
             driver.clearance = std::min(driver.clearance, clearance);
             driver.invalidPass |= player.offRoad || before.offRoad || contact;
             continue;
@@ -711,6 +714,20 @@ bool Sim::verify(std::ostream& report) {
     sim.impactLock_ = 0;
     sim.hit(1.0f);
     check(sim.finished && sim.crashed, "Zero integrity ends a scored run");
+    std::array<size_t,3> initial{};
+    for(int preset=0;preset<3;++preset) {
+        sim.traffic=preset;
+        sim.start(Mode::Flow,42);
+        initial[preset]=sim.cars.size();
+        bool safe=true;
+        for(int frame=0;frame<2400;++frame){
+            sim.step({});
+            safe&=sim.cars.size()<=trafficPerSeat;
+        }
+        check(safe,"Traffic density stays within the per-view budget");
+    }
+    check(initial[0]<initial[1]&&initial[1]<initial[2],"Density changes the starting grid");
+    sim.traffic=1;
     sim.start(Mode::Practice, 12);
     sim.hit(1.0f);
     check(sim.impacts == 1 && !sim.finished && sim.player.integrity == 1, "Practice keeps driving after a crash");

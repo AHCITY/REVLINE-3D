@@ -42,6 +42,14 @@ struct CarModel {
     enum class Style { Standard, Sable, Rally, Kestrel, Arden };
     Style style=Style::Standard;
     CarTuning tuning;
+    // Finish belongs to a model, never the shared OBJ. Keep automatic colours
+    // distinct from black trim and from the permitted illuminated colours.
+    enum class Rims { Default, Sport, Touring, Rally };
+    enum class Cabin { Default, Coupe, Touring, Rally };
+    Rims rims=Rims::Default;
+    Cabin cabin=Cabin::Default;
+    unsigned trim=0x1000000, headlamp=0, taillamp=0;
+    float sideInset=0, frontInset=0, rearInset=0;
 };
 struct Prop {
     Mesh mesh;

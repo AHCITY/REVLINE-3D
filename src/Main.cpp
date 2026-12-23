@@ -45,6 +45,7 @@ void diagnose(const char* event,const std::string& detail) noexcept {
 
 constexpr std::uint32_t rushSeed=0xB46A0C63u;
 constexpr std::uint32_t verificationSeed=2174336076u;
+const char* trafficName(int v){return v==0?"Light":v==2?"Dense":"Medium";}
 const char* yesNo(bool value) { return value ? "On" : "Off"; }
 const char* displayTitle(DisplayMode mode) {
     if(mode==DisplayMode::Borderless) return "Borderless Fullscreen";
@@ -313,6 +314,7 @@ void Game::start(Mode mode,std::uint32_t seed) {
     }
     coop_=false;
     sim_.handling(profile_.settings.classicHandling,profile_.settings.weather);
+    sim_.traffic=profile_.settings.traffic;
     sim_.start(mode,seed);
     previous_=sim_.player;
     world_.resetCamera();
@@ -406,7 +408,7 @@ MenuView Game::menu() const {
             choice("Engine volume",std::to_string(s.engine)+"%"),
             choice("Steering sensitivity",std::to_string(s.sensitivity)+"%"),
             choice("Handling",s.classicHandling?"Classic 1.2":"Sport"),
-            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),row("Vehicle"),row("Back")};
+            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),choice("Traffic density",trafficName(s.traffic)),row("Vehicle"),row("Back")};
         break;
     }
     case Screen::DriverControls:
@@ -470,6 +472,7 @@ void Game::settings(int row,int change) {
     case 8: s.sensitivity=std::clamp(s.sensitivity+change*10,0,100); break;
     case 9: s.classicHandling=!s.classicHandling; break;
     case 10: s.classicHud=!s.classicHud; break;
+    case 11: s.traffic=cycle(s.traffic,change,3);sim_.traffic=s.traffic;break;
     default: return;
     }
     sim_.handling(s.classicHandling,s.weather);
@@ -478,7 +481,7 @@ void Game::settings(int row,int change) {
 }
 void Game::back() {
     if(screen_==Screen::Network){networkBack();return;}
-    if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=11;return;}
+    if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=12;return;}
     if(screen_==Screen::DriverControls){go(Screen::Pause);focus_=4;seat_=-1;return;}
     if(screen_==Screen::Controls&&haveRun_){
         if(networkDrive_){savedCrew_.solo=crew_.solo;saveError_=!savedCrew_.save(crewPath_);}
@@ -507,7 +510,7 @@ void Game::back() {
         saveCrew();
         if(seat_>=0) {go(Screen::Seat);focus_=5;break;}
         go(Screen::Home);focus_=7;break;
-    case Screen::Seat: saveCrew();go(Screen::Lobby);focus_=5+seat_;break;
+    case Screen::Seat: saveCrew();go(Screen::Lobby);focus_=6+seat_;break;
     case Screen::TeamResults: toLobby(); break;
     case Screen::Lobby:
         saveCrew(); seat_=-1;haveRun_=coop_=false;
@@ -570,8 +573,8 @@ void Game::activate(int direction) {
         } else back();
         break;
     case Screen::Settings:
-        if(focus_==12) back();
-        else if(focus_==11)go(Screen::Vehicle);
+        if(focus_==13) back();
+        else if(focus_==12)go(Screen::Vehicle);
         else if(focus_==1) {
             proposedDisplay_=profile_.settings.display;
             displayNotice_.clear();
@@ -694,7 +697,7 @@ void Game::update(const Buttons& b,double dt) {
                      static_cast<int>(b.hit(VK_LEFT)||b.pad(XINPUT_GAMEPAD_DPAD_LEFT));
     if(change&&(screen_==Screen::Network||screen_==Screen::Vehicle||screen_==Screen::Seat||screen_==Screen::Lobby||screen_==Screen::Controls)&&
        current.rows[focus_].adjustable) {activate(change);++uiEvent_;return;}
-    if(change&&screen_==Screen::Settings&&focus_<11) {settings(focus_,change);++uiEvent_;}
+    if(change&&screen_==Screen::Settings&&focus_<12) {settings(focus_,change);++uiEvent_;}
     if(change&&screen_==Screen::Display&&focus_<2) {displayChoice(focus_,change);++uiEvent_;}
     if(change&&screen_==Screen::Garage&&focus_<total-1) {activate(change); ++uiEvent_;}
     if(change&&screen_==Screen::Records&&focus_==0) {activate();++uiEvent_;}
@@ -1195,9 +1198,32 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         lead.x=lead.previousX=sim_.player.x;
         lead.s=lead.previousS=sim_.player.s+7;
         check(snapshot(L"02-close-beam.bmp"),"close lead vehicle in low beam");
+        // Render stable network IDs for the near traffic variants.
+        const int kinds[][3]={{1,1,1},{0,2,3},{3,4,5}};
+        const unsigned ids[][3]={{5,7,6},{3,4,1},{2,10,13}};
+        for(int row=0;row<3;++row){
+            sim_.cars.clear();
+            for(int k=0;k<3;++k){
+                Car v;
+                int n=kinds[row][k];
+                v.id=ids[row][k]; v.body=Body(n);
+                v.halfWidth=vehicleWidths[n];v.halfLength=vehicleLengths[n];
+                v.s=v.previousS=sim_.player.s+6+v.halfLength;
+                v.x=v.previousX=sim_.player.x+(k-1)*3.43f;
+                v.paint=(k+row*3+1)%kPaintCount;
+                sim_.cars.push_back(v);
+            }
+            render(1.f/60);
+            check(desktop_.capture(directory/("traffic-"+std::to_string(row)+".bmp"))&&glGetError()==GL_NO_ERROR,
+                "render replicated vehicle variants");
+        }
         sim_.cars=std::move(prior);lightOverride_=-1;
     }
     if(!profileOnly) {
+        settings(11,1);
+        Profile trafficProfile(directory/L"test-profile.txt");
+        check(trafficProfile.load()&&trafficProfile.settings.traffic==2,"Density preference survives restart");
+        settings(11,-1);
         settings(10,1);
         check(profile_.settings.classicHud&&snapshot(L"02-classic.bmp"),"Classic HUD is selectable");
         settings(9,1);
