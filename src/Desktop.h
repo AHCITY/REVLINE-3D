@@ -46,7 +46,8 @@ public:
     Desktop(const Desktop&)=delete;
     Desktop& operator=(const Desktop&)=delete;
     ~Desktop();
-    bool open(bool hidden,int width,int height);
+    bool msaa{};
+    bool open(bool hidden,int width,int height,bool ultra=false);
     void display(bool fullscreen,int width,int height);
     bool applyDisplay(const DisplayConfig& config);
     bool exclusiveSupported() const;

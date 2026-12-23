@@ -75,7 +75,7 @@ Desktop::~Desktop() {
     if(video_) SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
-bool Desktop::open(bool hiddenWindow,int w,int h) {
+bool Desktop::open(bool hiddenWindow,int w,int h,bool ultra) {
     hidden=hiddenWindow;
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL,"1");
@@ -93,11 +93,19 @@ bool Desktop::open(bool hiddenWindow,int w,int h) {
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE,8);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,0);
-    window=SDL_CreateWindow("Revline",w,h,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN|
-        (hidden?SDL_WINDOW_BORDERLESS:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY));
-    if(!window) return false;
-    gl_=SDL_GL_CreateContext(window);
-    if(!gl_) return false;
+    auto create=[&](int samples){
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS,samples?1:0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES,samples);
+        window=SDL_CreateWindow("Revline",w,h,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN|
+            (hidden?SDL_WINDOW_BORDERLESS:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY));
+        if(!window)return false;
+        gl_=SDL_GL_CreateContext(window);
+        if(!gl_){SDL_DestroyWindow(window);window=nullptr;return false;}
+        int actual=0;
+        msaa=samples&&SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES,&actual)&&actual>=2;
+        return true;
+    };
+    if(!(ultra&&create(4))&&!create(0))return false;
     if(!hidden) {
         SDL_SetWindowMinimumSize(window,640,360);
         if(!SDL_ShowWindow(window)) return false;

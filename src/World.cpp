@@ -1001,7 +1001,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         if(galleryRoof(s)) gallery(s,start);
     }
 
-    if(stock) {
+    if(stock||region==4) {
         const auto seed=hash(static_cast<std::uint32_t>(index)+3482u);
         const double at=start+18+42*random(seed);
         const float z=trackZ(at,start),x=trackX(at,0,start);
@@ -1063,14 +1063,39 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
             const int side=i%3==0 ? -1 : 1;
             const auto steel=rgb(99,116,122);
             const float shift=side*blend(31,84,random(seed+12));
-            if(stock&&districtWeight(s,isHarbor)>.98f) {
+            if((stock||region==4)&&districtWeight(s,isHarbor)>.98f) {
                 // Staggered frontage leaves openings to the cranes and skyline.
                 const double at=start+10+20*i;
                 float cx=trackX(at,0,start),cz=trackZ(at,start);
                 const int bank=(i%2==0)?1:-1;
                 if(region==4) {
-                    arcade(cx+bank*16.9f,cz,bank,seed,quality);
-                    if(i%2)conifer(cx-bank*15.3f,-.92f,cz,6+random(seed+17)*4,seed);
+                    // Reserve the whole frontage bay around mapped landmarks.
+                    auto freeBay=[&](int sign){
+                        for(const auto& prop:content.props)
+                            if(sign*prop.lateral>0&&std::abs(prop.lateral)<36&&
+                               std::abs(std::remainder(at-prop.at,districtLength*(content.stages.empty()?6:content.stages.size())))<18)return false;
+                        return true;
+                    };
+                    if(freeBay(bank))arcade(cx+bank*17.9f,cz,bank,seed,quality);
+                    if(freeBay(-bank)){
+                        float edge=cx-bank*14.9f;
+                        box(edge,-.86f,cz,5,.41f,17,shade(steel,.78f));
+                        if(i%2||seed%5<3)conifer(edge,-.46f,cz,5+random(seed+17)*4,seed);
+                        if(quality){
+                            box(edge,-.45f,cz+6,.14f,4,.14f,steel);
+                            box(edge,3.48f,cz+6,.49f,.19f,.49f,rgb(246,201,135));
+                            box(edge,-.46f,cz-5,2.1f,.88f,5,shade(hexRgb(content.foliage),.82f));
+                        }
+                        if(seed%4!=1){
+                            float h=7+random(seed+9)*13;
+                            float base=edge-bank*8;
+                            box(base,-.85f,cz,9,h,14,shade(steel,.62f));
+                            box(base,h-.86f,cz,9.35f,.32f,14.4f,steel);
+                            for(float y=1;y<h-2;y+=3.1f)
+                                facade(base,cz,-bank,9,14,y,y+1.13f,.06f,.94f,
+                                       random(seed+int(y))>.73f?rgb(192,149,94):rgb(49,84,100));
+                        }
+                    }
                 } else if(i%2==1) {
                     freight(cx+bank*16,cz,bank,-.84f,seed,quality);
                     if(random(seed+14)>.38f)freight(cx+bank*16,cz,bank,2,seed+17,quality);
@@ -1083,7 +1108,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 quad(x+shift-9,2.9f,z+8.53f,x+shift+9,2.9f,z+8.53f,x+shift+9,3.13f,z+8.53f,x+shift-9,3.13f,z+8.53f);
                 warehouse(x+shift,z,side,dark,quality);
                 freight(x+side*16,z,side,-.8f,seed,quality);
-                if(quality==2&&std::abs(shift)>36)
+                if(quality>=2&&std::abs(shift)>36)
                     freight(x+side*20,z,side,-.8f,seed+28,quality);
             } else {
                 const float h=blend(17,region==4 ? 66.0f : 38.0f,random(seed+3));
@@ -1117,7 +1142,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 if(ridge) conifer(x+blend(12.5f,37,random(seed+16)),-.89f,z+13,height*.8f,seed+41);
             }
             if(coast && quality && districtWeight(s,isCoast)>.995f) {
-                for(unsigned j=0;j<(quality==2 ? 10u : 4u);++j) {
+                for(unsigned j=0;j<(quality>=2 ? 10u : 4u);++j) {
                     const float waterX=x+blend(18,164,random(seed+413+j*19));
                     const float length=blend(2.4f,12,random(seed+17+j*99));
                     const float waterZ=z+blend(-8,8,random(seed+28+j*13));
@@ -1154,7 +1179,7 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
     const auto first=static_cast<std::int64_t>(std::floor((s-75)/sectorLength));
     const auto last=static_cast<std::int64_t>(std::floor((s+distance)/sectorLength));
     for(auto index=first;index<=last;++index) {
-        const int detail=index*sectorLength-s>(quality==2?380.0:325.0) ? 0 : quality;
+        const int detail=index*sectorLength-s>(quality==3?525.:quality>=2?380.0:325.0) ? 0 : quality;
         // Adjacent views can see the same stretch at different detail levels.
         // Retain both versions and evict only the least recently drawn sector.
         auto* chosen=&sectors_[0];
@@ -1181,7 +1206,7 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
 void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
     if(night_<.08f && quality==0) return;
     const auto firstLamp=static_cast<std::int64_t>(std::floor((s-26)/10));
-    constexpr std::array<float,3> glowRadius{105.0f,224.0f,310.0f};
+    constexpr std::array<float,4> glowRadius{105.0f,224.0f,310.0f,435.f};
     const auto lastLamp=static_cast<std::int64_t>(std::ceil((s+std::min(distance,glowRadius[quality]))/10));
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
@@ -1213,6 +1238,12 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
         }
         color(light,.25f+night_*.29f);
         softQuad(x,7.21f,z+.17f,1.25f,1.13f);
+        if(quality==3&&night_>.28f){
+            color(light,.052f+rain_*.084f);
+            softQuad(x,6.9f,z+.14f,3.6f,3.22f);
+            color(light,.026f+rain_*.058f);
+            softQuad(x-side*1.2f,3.48f,z,3.55f,4.26f);
+        }
     }
     glEnd();
     glDisable(GL_TEXTURE_2D);
@@ -1224,7 +1255,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     if (width<=0 || height<=0) return;
     if(std::abs(cameraOrigin_-view.s)>75){glassWet_=0;wiperPhase_=0;}
     updateCamera(view);
-    const int quality=std::clamp(view.quality,0,2);
+    const int quality=std::clamp(view.quality,0,3);
     loadTextures(quality);
     night_=nightAt(view.s);
     rain_=view.weather ? rainAt(view.s) : 0.0f;
@@ -1239,7 +1270,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
         wiperPhase_+=dt*(.40+.57*glassWet_);
         if(wiperPhase_>=1)wiperPhase_=glassWet_>.03f?wiperPhase_-1.:0.;
     }
-    constexpr std::array<float,3> draws={515,745,995};
+    constexpr std::array<float,4> draws={515,745,995,1210};
     // Fade to the horizon before the last visible sector, then skip fully
     // obscured sectors. Keep the sky and the nearby traffic range independent.
     const float distance=draws[quality]*.925f*content.drawScale-rain_*109;
@@ -1288,7 +1319,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     glFogf(GL_FOG_END,fogDistance);
     const GLfloat fog[]={sky.r,sky.g,sky.b,1};
     glFogfv(GL_FOG_COLOR,fog);
-    glHint(GL_FOG_HINT,quality==2 ? GL_NICEST : GL_FASTEST);
+    glHint(GL_FOG_HINT,quality>=2 ? GL_NICEST : GL_FASTEST);
     drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
 }

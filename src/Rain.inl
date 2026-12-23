@@ -47,6 +47,14 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
         auto spray=[&](double at,float lateral,float speed,float width,float length){
             if(speed<11||at<v.s-2||at>v.s+76)return;
             const float x=trackX(at,lateral,v.s),z=trackZ(at,v.s)+length;
+            if(q==3&&at>v.s+3){
+                for(float side:{-1.f,1.f}){
+                    float mid=x+side*width*.66f;
+                    glColor4f(.94f,.085f,.035f,.43f*rain_);
+                    texPoint(mid-.38f,.016f,z,0,0);texPoint(mid+.38f,.016f,z,1,0);
+                    texPoint(mid+.55f,.016f,z+4,1,1);texPoint(mid-.55f,.016f,z+4,0,1);
+                }
+            }
             for(float side:{-1.f,1.f})for(int j=0;j<3;++j){
                 float f=wrap(rainTravel_*3.2+j/3.+side*.16);
                 float w=.47f+f*.72f;

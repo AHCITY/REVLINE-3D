@@ -981,6 +981,13 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         return;
     }
     if(distance<155) {
+        if(detail==3&&distance<90){
+            glPushMatrix();
+            glTranslatef((1-night)*1.25f,.001f,.42f);
+            glScalef(1.10f,1,1.16f);
+            if(shadow_)glCallList(shadow_);
+            glPopMatrix();
+        }
         if(shadow_) glCallList(shadow_);
         else groundShadow();
     }

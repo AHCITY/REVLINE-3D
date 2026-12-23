@@ -192,7 +192,7 @@ bool Game::open(bool hidden) {
         if(!startupNotice_.empty())diagnose("profile",startupNotice_);
     }
     auto& config=profile_.settings.display;
-    if(!desktop_.open(hidden,1280,720)) return false;
+    if(!desktop_.open(hidden,1280,720,profile_.settings.quality==3)) return false;
     if(!ui_.init()) { ui_.release(); SDL_SetError("Cannot load interface fonts or textures. Check the assets folder.");return false; }
     crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
     restoreGarage(false);
@@ -399,7 +399,8 @@ MenuView Game::menu() const {
         view.rows={row("Retry this seed"),row(sim_.mode==Mode::Rush?"Local records":"New run"),row("Main menu")};
         break;
     case Screen::Settings: {
-        const char* quality[]={"Low","Standard","High"};
+        const char* quality[]={"Low","Standard","High","Ultra"};
+        if(s.quality==3&&!desktop_.msaa)view.tip="Ultra is active. Restart for 4x anti-aliasing on supported displays.";
         view.rows={choice("Graphics",quality[s.quality]),row("Display"),
             choice("Weather effects",yesNo(s.weather)),choice("Default camera",cameraTitle(s.camera)),
             choice("First-person FOV",std::to_string(s.firstPersonFov)+" deg"),
@@ -462,7 +463,7 @@ MenuView Game::menu() const {
 void Game::settings(int row,int change) {
     auto& s=profile_.settings;
     switch(row) {
-    case 0: s.quality=cycle(s.quality,change,3); break;
+    case 0: s.quality=cycle(s.quality,change,4); break;
     case 2: s.weather=!s.weather; break;
     case 3: s.camera=cycle(s.camera,change,4); break;
     case 4: s.firstPersonFov=std::clamp(s.firstPersonFov+change*2,50,95); break;
@@ -707,6 +708,7 @@ void Game::update(const Buttons& b,double dt) {
 void Game::frame(const RoadView& view,bool benchmark) {
     const bool previewing=screen_==Screen::Seat;
     const int paint=previewing?crew_.seats[seat_].paint:profile_.settings.paint;
+    if(desktop_.msaa){if(view.quality==3)glEnable(0x809D);else glDisable(0x809D);}
     vehicles_.useCar(previewing?seat_:-1);
     vehicles_.setFrame(view.menu?static_cast<float>(demoS_/18):sim_.elapsed,paint);
     if(!view.menu&&view.camera==1)vehicles_.wings(sim_.cars,view.s,view.lateral,view.yaw,0,0);
@@ -1317,7 +1319,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     check(screen_==Screen::Settings,"settings opens from pause");
     const int oldQuality=profile_.settings.quality;
     press(VK_LEFT);
-    check(profile_.settings.quality==cycle(oldQuality,-1,3),"graphics setting changes through real menu input");
+    check(profile_.settings.quality==cycle(oldQuality,-1,4),"graphics setting changes through real menu input");
     check(snapshot(L"08-settings.bmp"),"settings and graphics value render");
     press(VK_ESCAPE);press(VK_ESCAPE);
     check(screen_==Screen::Driving,"settings returns to paused run, then resumes");
@@ -1470,6 +1472,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     for(int q=0;q<3;++q) bench(1280,720,q);
     bench(1920,1080,1);
     bench(1920,1080,2);
+    bench(1920,1080,3);
     if(!profileOnly) check(verifyTeam(directory,report),"local multiplayer integration");
     check(glGetError()==GL_NO_ERROR,"OpenGL reported no errors throughout rendering");
     shutdown();

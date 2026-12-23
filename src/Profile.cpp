@@ -32,7 +32,7 @@ bool Profile::load() {
         next.display.width=std::clamp(next.display.width,640,16384);
         next.display.height=std::clamp(next.display.height,360,8640);
     }
-    next.quality=std::clamp(next.quality,0,2);
+    next.quality=std::clamp(next.quality,0,3);
     next.camera=std::clamp(next.camera,0,3);
     next.paint=std::clamp(next.paint,0,kPaintCount-1);
     next.vehiclePack=0; // Reserved v2 field. Retire the Road Collection without losing scores or paint.

@@ -248,6 +248,7 @@ void Game::renderTeam(float dt) {
     const int n=team_.count,W=desktop_.width,H=desktop_.height;
     auto tiles=splitTiles(W,H,n,crew_.layout);
     if(networkDrive_){tiles={};tiles[net_.me]={0,0,W,H};}
+    if(desktop_.msaa){if(s.quality==3)glEnable(0x809D);else glDisable(0x809D);}
     const bool live=screen_==Screen::Driving;
     const float blend=live&&!networkDrive_?static_cast<float>(std::clamp(accumulator_/kStep,0.,1.)):1.f;
     // Sample all vehicles once. Mirrors, other players and the cameras see the same tick.
