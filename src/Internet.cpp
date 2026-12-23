@@ -72,13 +72,11 @@ struct Peer {
     bool announced=false,opened=false;
     size_t sent=0,received=0;
     ~Peer(){
-        // Stop accepting channels before releasing the last owning handles.
-        try {
-            if(pc)pc->resetCallbacks();
-            auto ch=std::atomic_exchange(&channel,Channel{});
-            if(ch)ch->close();
-            if(pc)pc->close();
-        } catch(const std::exception&) {}
+        // PeerConnection destruction stops SCTP and schedules channel shutdown.
+        // Do not concurrently request a stream reset on a closing association.
+        if(pc)pc->resetCallbacks();
+        pc.reset();
+        std::atomic_store(&channel,Channel{});
     }
 };
 
