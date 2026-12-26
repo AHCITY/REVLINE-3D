@@ -1,4 +1,5 @@
 #include "Sound.h"
+#include "Content.h"
 
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -95,10 +96,13 @@ struct Stereo {
 
 #include "DriveAudio.inl"
 
+using MixBuffer=std::array<Stereo,kBlockFrames>;
 class Mixer {
 public:
     void controls(const SoundState& state);
-    void render(Block& block);
+    void render(Block& block,MixBuffer* sum=nullptr,float gain=1,float pan=0);
+    void listener(unsigned seat){ random_^=0x9e3779b9u*seat; }
+    void musicTarget(float level){wantedMusic_=level;}
 
 private:
     DriveAudio audio_;
@@ -133,6 +137,17 @@ private:
     float crashThud_{}, crashGrind_{}, crashPhase_{};
     float cueAge_{1}, cueTop_{}, cueRoot_{}, cueRootPhase_{}, cueTopPhase_{};
     float click_{}, clickPhase_{};
+    double cursor_[4]{0,0,0,1e9};
+    float sample(int i,float rate=1){
+        const auto& clip=content.samples[i];
+        auto& pos=cursor_[i];
+        if(clip.empty()||pos>=clip.size())return 0;
+        size_t j=size_t(pos);
+        float out=clip[j]+(clip[(j+1)%clip.size()]-clip[j])*float(pos-j);
+        pos+=rate;
+        if(i!=3&&pos>=clip.size())pos-=clip.size();
+        return out;
+    }
 
     unsigned songFrame_{};
     std::array<float, 4> padPhase_{}, padFrequency_{};
@@ -178,7 +193,8 @@ void Mixer::controls(const SoundState& state) {
         cueRootPhase_ = cueTopPhase_ = 0;
     }
     if (state.uiEvent && state.uiEvent != lastClick_) {
-        click_ = 1;
+        click_ = content.samples[3].empty()?1:0;
+        cursor_[3]=0;
         clickPhase_ = 0;
     }
     driving_ = wantedRun_ > 0;
@@ -235,7 +251,7 @@ void Mixer::roadTone(Stereo& mix, float speed, float slip, float cabin, float wh
     const float phase = nextPhase(skidPhase_, 390 + 430 * skid + 80 * rough);
     const float squeal = rough * .63f + waves_.sine(phase) * .25f
                        + waves_.sine(phase * 2 + .21f) * .12f;
-    mix.centre(squeal * skid * .23f * density * (1 - .37f * cabin));
+    mix.centre(squeal * skid * .115f * density * (1 - .37f * cabin));
 }
 
 float Mixer::trafficTone(float whiten) {
@@ -361,13 +377,13 @@ void Mixer::dynamic(Stereo& mix,float white) {
     float grain=follow(d.rubber,noise(),.145f);
     float phase=nextPhase(d.skid,530+397*skid+108*grain+52*waves_.sine(nextPhase(d.drift,8.3f)));
     float scrub=.17f*grain+.077f*waves_.sine(phase+grain*.22f)+.029f*waves_.sine(phase*2);
-    mix.pan(skid*scrub*(1-.34f*cabin_),-side*.68f);
+    mix.pan(.5f*skid*scrub*(1-.34f*cabin_),-side*.68f);
     mix.centre(cabin_*d.tick*(.063f*waves_.sine(nextPhase(d.tickPhase,d.tickHz))+.074f*white));
     decay(d.tick,.9963f);
     mix.left*=amount_;mix.right*=amount_;
 }
 
-void Mixer::render(Block& block) {
+void Mixer::render(Block& block,MixBuffer* sum,float gain,float pan) {
     for (int frame = 0; frame < kBlockFrames; ++frame) {
         follow(rpm_, targets_.rpm, .00135f);
         follow(load_, targets_.load, .0011f);
@@ -412,6 +428,13 @@ void Mixer::render(Block& block) {
             mix.centre(events(whiten, passing));
         }
         if (menu_ > .001f) music(mix, menu_);
+        // Additive, predecoded sample layers in both mixer presets.
+        if(amount_>.0001f){
+            if(!content.samples[0].empty())mix.centre(sample(0,range(rpm_/3600.f,.35f,2.6f))*amount_*engine_*(.13f+.14f*load_));
+            if(!content.samples[1].empty())mix.pan(sample(1,range(1+targets_.trafficClosing*.008f,.55f,1.5f))*trafficGain_*amount_*.35f,trafficPan_);
+            if(!content.samples[2].empty())mix.centre(sample(2)*amount_*.13f*(1-.55f*cabin_));
+        }
+        if(!content.samples[3].empty())mix.centre(sample(3)*.3f);
 
         if(!targets_.classic){
             // Stereo-linked soft knee preserves direction on simultaneous peaks.
@@ -420,10 +443,54 @@ void Mixer::render(Block& block) {
             float attenuation=1/(1+excess*.83f);
             mix.left*=attenuation; mix.right*=attenuation;
         }
+        if(sum){
+            (*sum)[frame].left+=mix.left*master_*gain*(1-.55f*pan);
+            (*sum)[frame].right+=mix.right*master_*gain*(1+.55f*pan);
+            continue;
+        }
         block[frame * 2] = pcm(mix.left * master_);
         block[frame * 2 + 1] = pcm(mix.right * master_);
     }
 }
+
+// Independent resamplers, filter history, shifts, horn envelopes and cabin for
+// every seat. Share only the immutable bank and the final stereo output.
+struct SceneMixer {
+    std::array<Mixer,4> listeners;
+    MixBuffer sum{};
+    std::array<float,4> pan{};
+    int count=1;
+    float gain=1;
+    SceneMixer(){for(unsigned i=1;i<listeners.size();++i)listeners[i].listener(i);}
+    void controls(const SoundScene& scene){
+        count=std::clamp(scene.count,1,4);
+        pan=scene.pan;
+        bool live=false;
+        for(int i=0;i<count;++i){
+            listeners[i].controls(scene.seats[i]);
+            live|=scene.seats[i].driving;
+        }
+        gain=1/std::sqrt(float(count));
+        if(count>1){
+            const float music=scene.seats[0].paused?.64f:live?0.f:1.f;
+            listeners[0].musicTarget(music/gain);
+            for(int i=1;i<count;++i)listeners[i].musicTarget(0);
+        }
+    }
+    void render(Block& block){
+        if(count==1){listeners[0].render(block);return;}
+        sum.fill({});
+        for(int i=0;i<count;++i)
+            listeners[i].render(block,&sum,gain,range(pan[i],-.6f,.6f));
+        for(int i=0;i<kBlockFrames;++i){
+            const auto& s=sum[i];
+            float peak=std::max(std::abs(s.left),std::abs(s.right));
+            float scale=1/(1+std::max(0.f,peak-.85f)*.86f);
+            block[i*2]=pcm(s.left*scale);
+            block[i*2+1]=pcm(s.right*scale);
+        }
+    }
+};
 
 double rms(const Block& block) {
     double sum = 0;
@@ -464,17 +531,17 @@ double eventRms(const SoundState& first, const SoundState& triggered) {
 
 struct Sound::Output {
     SDL_AudioStream* stream{};
-    Mixer mixer;
+    SceneMixer mixer;
     Block block{};
     std::atomic<unsigned> submitted{},errors{};
 
     // The game thread and audio callback each own a slot. Publish the most
     // recent complete state through a third slot without blocking either thread.
     static constexpr unsigned dirty=4;
-    std::array<SoundState,3> states{};
+    std::array<SoundScene,3> states{};
     unsigned writer=0,reader=1;
     std::atomic<unsigned> pending{2};
-    void publish(const SoundState& state) {
+    void publish(const SoundScene& state) {
         states[writer]=state;
         writer=pending.exchange(writer|dirty,std::memory_order_acq_rel)&~dirty;
     }
@@ -507,7 +574,7 @@ bool Sound::init() {
     SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,"512",SDL_HINT_DEFAULT);
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
     output_=std::make_unique<Output>();
-    output_->states[output_->reader].mute=true;
+    output_->states[output_->reader].seats[0].mute=true;
     const SDL_AudioSpec spec{SDL_AUDIO_S16,2,kSampleRate};
     output_->stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                                               &spec,Output::play,output_.get());
@@ -519,7 +586,10 @@ bool Sound::init() {
 }
 
 void Sound::update(const SoundState& state) {
-    if(output_) output_->publish(state);
+    if(output_){SoundScene scene;scene.seats[0]=state;output_->publish(scene);}
+}
+void Sound::updateScene(const SoundScene& scene){
+    if(output_)output_->publish(scene);
 }
 
 Sound::Stats Sound::stats() const {
@@ -664,7 +734,40 @@ bool verifySound(std::ostream& report) {
     state=baseline;state.voice=Voice::Rally;state.rain=1;
     const bool fallback=eventRms(baseline,state)==0;
     report<<(fallback?"PASS ":"FAIL ")<<"Classic mix independent of new layers\n";
-    return levels && cues && variants && spatial && fallback;
+    bool split=true;
+    for(bool classic:{false,true})for(int n=2;n<=4;++n){
+        SoundScene scene;
+        scene.count=n;
+        for(int i=0;i<n;++i){
+            auto& s=scene.seats[i];
+            s.driving=true;s.classic=classic;s.voice=Voice(i);
+            s.rpm=1800+950*i;s.load=.75f;s.speed=25;
+            scene.pan[i]=i%2?.5f:-.5f;
+        }
+        auto renderScene=[](const SoundScene& input){
+            auto bus=std::make_unique<SceneMixer>();
+            Block result{};
+            bus->controls(input);
+            for(int j=0;j<24;++j)bus->render(result);
+            return result;
+        };
+        auto reference=renderScene(scene);
+        for(int seat=0;seat<n;++seat){
+            auto changed=scene;
+            changed.seats[seat].rpm+=1650;
+            auto other=renderScene(changed);
+            double delta=0;
+            for(size_t i=0;i<other.size();++i){
+                double diff=double(reference[i])-other[i];delta+=diff*diff;
+                split&=std::abs(int(other[i]))<32767;
+            }
+            split&=std::sqrt(delta/other.size())>150;
+        }
+        for(auto& s:scene.seats)s.mute=true;
+        split&=rms(renderScene(scene))==0;
+    }
+    report<<(split?"PASS ":"FAIL ")<<"independent engines for every seat, 2-4 local drivers, Classic and Dynamic, mute and headroom\n";
+    return levels && cues && variants && spatial && fallback && split;
 }
 
 } // namespace median

@@ -42,7 +42,7 @@ void regular(const fs::path& path,bool directory) {
             "missing or linked file/directory");
 }
 // Read exactly one bounded buffer. Hash and parse the same bytes on both platforms.
-std::string readFile(const fs::path& dir,const std::string& name,size_t limit) {
+std::string readFile(const fs::path& dir,const std::string& name,size_t limit,bool binary=false) {
     require(token(name),"invalid local filename");
     auto file=dir/name;
     regular(file,false);
@@ -51,10 +51,10 @@ std::string readFile(const fs::path& dir,const std::string& name,size_t limit) {
     std::ifstream in(file,std::ios::binary);
     std::string data(static_cast<size_t>(length),'\0');
     require(in.read(data.data(),data.size())&&in.peek()==std::char_traits<char>::eof()
-            &&!in.bad()&&data.find('\0')==data.npos,"unreadable or invalid "+name);
+            &&!in.bad()&&(binary||data.find('\0')==data.npos),"unreadable or invalid "+name);
     return data;
 }
-float value(const std::string& s,float lo,float hi) {
+float value(const std::string& s,double lo,double hi) {
     std::istringstream stream(s);
     double x;
     require((stream>>x)&&stream.eof()&&std::isfinite(x)&&x>=lo&&x<=hi,"invalid number "+s);
@@ -102,6 +102,19 @@ bool setTune(Tune& tune,const std::string& k,const std::string& v) {
 
 void setFinish(CarModel& model,const std::string& key,const std::string& v) {
     const auto field=key.substr(key.rfind('.')+1);
+    const auto bounded=[&](double lo,double hi) {
+        try {return value(v,lo,hi);}
+        catch(const std::runtime_error&) {
+            std::ostringstream error;
+            error<<key<<" expects a number from "<<lo<<" to "<<hi;
+            throw std::runtime_error(error.str());
+        }
+    };
+    if(field=="stance") {model.stance=bounded(-.045,.045);return;}
+    if(field=="tire_width") {model.tireWidth=bounded(.85,1.18);return;}
+    if(field=="lamp_offset") {model.lampOffset=bounded(-.05,.05);return;}
+    if(field=="lamp_width") {model.lampWidth=bounded(.65,1.15);return;}
+    if(field=="lamp_height") {model.lampHeight=bounded(.7,1.25);return;}
     if(field=="rims") {
         if(v=="sport") model.rims=CarModel::Rims::Sport;
         else if(v=="touring") model.rims=CarModel::Rims::Touring;
@@ -112,6 +125,26 @@ void setFinish(CarModel& model,const std::string& key,const std::string& v) {
         else if(v=="touring") model.cabin=CarModel::Cabin::Touring;
         else if(v=="rally") model.cabin=CarModel::Cabin::Rally;
         else throw std::runtime_error(key+" expects coupe, touring or rally");
+    } else if(field=="steering") {
+        if(v=="sport") model.steering=CarModel::Steering::Sport;
+        else if(v=="touring") model.steering=CarModel::Steering::Touring;
+        else if(v=="rally") model.steering=CarModel::Steering::Rally;
+        else if(v=="classic") model.steering=CarModel::Steering::Classic;
+        else throw std::runtime_error(key+" expects sport, touring, rally or classic");
+    } else if(field=="cluster") {
+        if(v=="twin") model.cluster=CarModel::Cluster::Twin;
+        else if(v=="sport") model.cluster=CarModel::Cluster::Sport;
+        else if(v=="digital") model.cluster=CarModel::Cluster::Digital;
+        else throw std::runtime_error(key+" expects twin, sport or digital");
+    } else if(field=="accessory") {
+        if(v=="gauge") model.accessory=CarModel::Accessory::Gauge;
+        else if(v=="miniature") model.accessory=CarModel::Accessory::Miniature;
+        else if(v=="none") model.accessory=CarModel::Accessory::None;
+        else throw std::runtime_error(key+" expects gauge, miniature or none");
+    } else if(field=="lamp_shape") {
+        if(v=="round") model.roundLamps=true;
+        else if(v=="bar") model.roundLamps=false;
+        else throw std::runtime_error(key+" expects bar or round");
     } else if(field=="contact") {
         const auto parts=split(v,',');
         const auto how=key+" expects side,front,rear in metres (0-0.05, 0-0.10, 0-0.10)";
@@ -127,6 +160,14 @@ void setFinish(CarModel& model,const std::string& key,const std::string& v) {
         catch(const std::runtime_error&) { throw std::runtime_error(key+" expects six hexadecimal RGB digits"); }
         const unsigned r=rgb>>16,g=(rgb>>8)&255,b=rgb&255;
         if(field=="trim") model.trim=rgb;
+        else if(field=="underglow") model.underglow=rgb;
+        else if(field=="rim_color") model.rimColor=rgb;
+        else if(field=="dash") model.dash=rgb;
+        else if(field=="upholstery") model.upholstery=rgb;
+        else if(field=="wheel") model.wheel=rgb;
+        else if(field=="stitch") model.stitch=rgb;
+        else if(field=="instruments") model.instruments=rgb;
+        else if(field=="ambient") model.ambient=rgb;
         else if(field=="headlamp") {
             require(r>=176&&g>=176&&b>=128,key+" must be a light tint (RGB minimum 176,176,128)");
             model.headlamp=rgb;
@@ -137,6 +178,7 @@ void setFinish(CarModel& model,const std::string& key,const std::string& v) {
     }
 }
 
+#include "ModMedia.inl"
 struct Loader {
     fs::path folder;
     Usage& usage;
@@ -227,6 +269,18 @@ struct Loader {
                 std::abs(rear-m.halfLength)<.13f&&height>1,"car bounds disagree with declared size");
         m.frontZ=(front+.012f)*2.22f/m.halfLength;
         m.rearZ=(rear+.012f)*2.22f/m.halfLength;
+        // Clip triangles at the hood mount. Include a margin for pitch and
+        // roll so tall windscreens cannot cross the eye under braking.
+        const float plane=-m.hoodMount()+.12f;
+        for(const auto& triangle:*m.body)for(int i=0;i<3;++i){
+            auto a=triangle.v[i],b=triangle.v[(i+1)%3];
+            if(a.z>plane)continue;
+            m.hoodTop=std::max(m.hoodTop,a.y);
+            if(b.z>plane){
+                float t=(plane-a.z)/(b.z-a.z);
+                m.hoodTop=std::max(m.hoodTop,a.y+t*(b.y-a.y));
+            }
+        }
         return m;
     }
 
@@ -296,6 +350,21 @@ struct Loader {
             else if(k=="hide_score") next.hideScore=integer(v,0,1);
             else if(k=="hide_dial") next.hideDial=integer(v,0,1);
             else if(k=="hide_status") next.hideStatus=integer(v,0,1);
+            else if(k=="hud_mode"){
+                require(v=="replace"||v=="overlay","hud_mode must be replace or overlay");
+                next.fullHud=v=="replace";
+                if(next.fullHud)require(std::any_of(m.entries.begin(),m.entries.end(),[](const auto& p){
+                    return p.first=="element"&&p.second.rfind("hud,",0)==0;
+                }),"A replacement HUD needs at least one hud element");
+            }
+            else if(k=="element")addElement(next,v);
+            else if(k.rfind("audio.",0)==0){
+                const int i=k=="audio.engine"?0:k=="audio.traffic"?1:k=="audio.environment"?2:3;
+                require(v.size()>4&&v.substr(v.size()-4)==".wav","use a local .wav file");
+                auto raw=readFile(folder,v,std::min<size_t>(2u<<20,Usage::maxBytes-usage.bytes),true);
+                usage.bytes+=raw.size();
+                next.samples[i]=pcm(raw,v);
+            }
             else if(k=="widget") {
                 auto a=split(v,',');
                 const std::set<std::string> fields={"speed","gear","rpm","score","distance","time","district","load","combo","integrity"};

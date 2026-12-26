@@ -67,6 +67,9 @@ public:
     void resize(int width, int height);
     void splitHud(int w,int h,const RunView&,const SplitHud&);
     void hud(const RunView& run) const;
+    void award(const char* name,const char* goal,float age) const;
+    bool popup{};
+    std::array<std::string,4> actionLabels;
     void menu(const MenuView& menu) const;
     int clickDirection(const MenuView& menu,int pixelX) const;
     int hit(const MenuView& menu, int pixelX,int pixelY) const;
@@ -87,6 +90,7 @@ private:
     float width_{1280},height_{720},scale_{1};
 
     bool loadFont(Font& font,int pixels,int weight);
+    void modHud(const RunView&) const;
     void drawInstruments(const RunView& run) const;
     void begin() const;
     void end() const;

@@ -28,10 +28,26 @@ int main() {
         };
         auto model=std::string("capabilities=vehicle,physics\ncar=GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n");
         for(auto id:{"quick","tour"}) {
-            make(id,model+std::string("vehicle.power=")+(id==std::string("quick")?"1.35":"0.75"));
+            make(id,model+(id==std::string("quick")?
+                "vehicle.power=1.35\nfinish.steering=classic\nfinish.cluster=digital\nfinish.accessory=gauge\n"
+                "finish.wheel=000000\nfinish.ambient=623AF6\nfinish.rim_color=ECECEC\nfinish.underglow=13579A\n"
+                "finish.stance=-0.045\nfinish.lamp_width=1.15\nfinish.tire_width=0.85\nfinish.lamp_shape=round":
+                "vehicle.power=0.75"));
             fs::copy_file(fs::path("mods")/"sprint.gt"/"sprint.obj",root/id/"sprint.obj");
         }
         make("base","capabilities=physics,traffic\ntraffic_density=1.1\npower=1.15\nbrakes=0.9");
+        make("panel","capabilities=hud,audio\nhud_mode=replace\n"
+            "element=hud,dial,rpm,40,40,120,120,ffaa55,255,8000\n"
+            "element=popup,action,weather,30,30,300,22,ffffff,255,1\n"
+            "audio.ui=click.wav\naudio.traffic=click.wav\naudio.environment=click.wav\naudio.engine=click.wav");
+        std::string wav="RIFF";
+        auto le=[&](int v,int n){for(int i=0;i<n;++i)wav+=char(v>>(i*8));};
+        le(4836,4);wav+="WAVEfmt ";le(16,4);le(1,2);le(1,2);le(48000,4);
+        le(96000,4);le(2,2);le(16,2);wav+="data";le(4800,4);
+        for(int i=0;i<2400;++i)le(8192,2);
+        std::ofstream(root/"panel"/"click.wav",std::ios::binary)<<wav;
+        CHECK(mount("panel\n")==Digest{}&&content.fullHud&&content.elements.size()==2);
+        for(auto& clip:content.samples)CHECK(clip.size()==2400&&clip[480]==.25f);
         make("hud","capabilities=hud\naccent=cc0088");
         CHECK(mount("hud\n")==Digest{});
         auto a=mount("tour\nbase\nquick\n");
@@ -39,6 +55,14 @@ int main() {
         CHECK(a==mount("quick\nhud\nbase\ntour\n"));
         CHECK(content.garage.size()==3&&content.garage[1].id=="quick");
         auto quick=content.garage[1].car,slow=content.garage[2].car;
+        CHECK(quick.hoodTop>0&&quick.hoodEye()>quick.hoodTop+.5f);
+        for(auto& t:*quick.body)for(auto point:t.v)
+            if(point.z<-quick.hoodMount())CHECK(point.y<quick.hoodEye()-.5f);
+        CHECK(quick.cluster==CarModel::Cluster::Digital&&quick.steering==CarModel::Steering::Classic);
+        CHECK(quick.accessory==CarModel::Accessory::Gauge&&quick.wheel==0&&quick.ambient==0x623AF6);
+        CHECK(quick.rimColor==0xECECEC&&quick.underglow==0x13579A&&quick.roundLamps);
+        CHECK(quick.stance==-.045f&&quick.tireWidth==.85f&&quick.lampWidth==1.15f);
+        CHECK(slow.cluster==CarModel::Cluster::Default&&slow.ambient>0xffffff&&!slow.roundLamps);
         CHECK(quick.tuning.resolve(content.tune).brake==.9f);
         CHECK(content.player.tuning.resolve(content.tune).drive==1.15f);
         std::array<CarModel,4> cars{quick,slow};
@@ -64,8 +88,24 @@ int main() {
         bad(model+"budget.mesh_bytes=33554433");
         bad(model+"vehicle.power=1e99");
         bad(model+"finish.contact=0,1,0");
+        bad("capabilities=hud\nhud_mode=replace");
+        bad("capabilities=hud\nelement=hud,text,rpm,0,0,120,20,ffffff,255,1,speed,99,10");
+        bad("capabilities=hud\nelement=hud,dial,rpm,0,0,80,70,ffaa44,255,8000");
+        bad("capabilities=hud\nelement=popup,action,shell,0,0,100,22,ffffff,255,1");
+        bad("capabilities=audio\naudio.ui=../menu.wav");
+        std::ofstream(root/"bad"/"click.wav",std::ios::binary)<<"RIFF";
+        bad("capabilities=audio\naudio.ui=click.wav");
         bad(model+"finish.headlamp=FF0000");
         bad(model+"finish.cabin=unsupported");
+        bad(model+"finish.steering=0");
+        bad(model+"finish.cluster=unknown");
+        bad(model+"finish.accessory=../object");
+        bad(model+"finish.dash=0xFF0000");
+        bad(model+"finish.ambient=ZZZZZZ");
+        bad(model+"finish.lamp_offset=nan");
+        bad(model+"finish.tire_width=1.181");
+        bad(model+"finish.stance=-0.046");
+        bad(model+"finish.lamp_shape=file");
         bad(model+"fleet.1.rims=touring");
         bad("capabilities=vehicle\nfinish.rims=sport");
         bad("capabilities=hud\ntraffic_speed=1.2");

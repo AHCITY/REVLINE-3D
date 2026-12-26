@@ -63,8 +63,19 @@ void Sim::start(Mode selectedMode, std::uint32_t selectedSeed) {
     for (std::size_t i = 0; i < distances.size(); ++i) {
         if(traffic==0&&i%3==1)continue;
         int lane = i < firstLanes.size() ? firstLanes[i] : static_cast<int>(random() * kLaneCount);
-        spawn(distances[i] + (random() - 0.5f) * 12.0f, lane);
-        if(traffic==2&&i%2==1)spawn(distances[i]+24,(lane+2)%kLaneCount);
+        const double at=distances[i]+(random()-.5f)*12.;
+        if(!spawn(at,lane)&&traffic==2){
+            for(int n=1;n<kLaneCount;++n){
+                lane=(lane+1)%kLaneCount;
+                if(spawn(at,lane))break;
+            }
+        }
+        if(traffic==2&&i>0){
+            // Keep the first pass open. Stagger the following pairs and leave
+            // two free lanes, using the normal occupancy checks for both cars.
+            const int side=(lane+(i%3==0?1:2))%kLaneCount;
+            spawn(distances[i]+9.+random()*12.,side);
+        }
     }
 }
 
@@ -465,7 +476,7 @@ void Sim::updatePopulation() {
         for (int lane = 0; lane < kLaneCount; ++lane) {
             if (spawn(at, (firstLane + lane) % kLaneCount)) break;
         }
-        spawnTime_ = 0.34f + random() * (0.44f - difficulty * 0.22f);
+        spawnTime_ = spawnDelay(random());
     }
     if (rearSpawnTime_ <= 0 && behind < 4 && player.speed < 32.0f) {
         spawn(player.s - 114.0 - 13.0 * random(), static_cast<int>(random() * kLaneCount));
@@ -727,6 +738,8 @@ bool Sim::verify(std::ostream& report) {
         check(safe,"Traffic density stays within the per-view budget");
     }
     check(initial[0]<initial[1]&&initial[1]<initial[2],"Density changes the starting grid");
+    check(initial[2]>=20&&sim.populationTarget()>=22&&sim.populationTarget()<=37,
+          "Dense opens with staggered traffic and keeps headroom for rear spawns");
     sim.traffic=1;
     sim.start(Mode::Practice, 12);
     sim.hit(1.0f);

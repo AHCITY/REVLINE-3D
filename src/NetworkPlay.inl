@@ -1,9 +1,27 @@
 // The network screens use the same input routing and row geometry as solo.
+constexpr int issuesPerPage=7;
 void Game::networkMenu(MenuView& v) const {
     auto add=[&](std::string label,std::string value="",bool adjust=false){
         v.rows.push_back({label,value,"",adjust});
     };
     v.notice=warning_.empty()?net_.status():warning_;
+    if(!modIssues_.empty()){
+        const int first=modPage_*issuesPerPage;
+        const int count=std::min(issuesPerPage,int(modIssues_.size())-first);
+        v.heading="Mod differences";
+        for(int i=0;i<count;++i){
+            const auto& issue=modIssues_[first+i];
+            add(issue.id.size()>20?issue.id.substr(0,18)+"...":issue.id,issue.problem);
+        }
+        if(int(modIssues_.size())>issuesPerPage)
+            add("Page",std::to_string(modPage_+1)+" / "+std::to_string((modIssues_.size()+issuesPerPage-1)/issuesPerPage),true);
+        add("Back");
+        if(focus_>=0&&focus_<count){
+            const auto& issue=modIssues_[first+focus_];
+            v.tip=issue.id;v.notice=issue.action;
+        }else v.notice="Match the host's mods in Manager, then relaunch.";
+        return;
+    }
     if(net_.connected()){
         const bool results=net_.stage==Room::Results;
         v.heading=results?"Results":net_.online?"Online room":"LAN room";
@@ -46,6 +64,8 @@ void Game::networkMenu(MenuView& v) const {
             add("Mode",modeTitle(net_.mode),net_.host);
             add("Player collisions",yesNo(net_.collisions),net_.host);
             add("Traffic density",trafficName(net_.traffic),net_.host);
+            add("Handling",net_.classic?"Classic 1.2":"Sport",net_.host);
+            add("Weather",yesNo(net_.weather),net_.host);
             add("Leave room");
             v.tip=net_.host&&net_.online&&!net_.status().empty()&&net_.count==1?"Opening room...":net_.privateRoom?"Private    /    Code   "+net_.code:net_.online?"Public    /    Channel   "+net_.code:"Public    /    Local network";
         }
@@ -92,6 +112,15 @@ void Game::connectRoom(bool host,uint64_t address,std::string code){
 }
 void Game::networkAction(int change){
     warning_.clear();
+    if(!modIssues_.empty()){
+        const int count=std::min(issuesPerPage,int(modIssues_.size())-modPage_*issuesPerPage);
+        const int pages=(int(modIssues_.size())+issuesPerPage-1)/issuesPerPage;
+        if(focus_==count&&pages>1){
+            modPage_=cycle(modPage_,change,pages);
+            focus_=std::min(issuesPerPage,int(modIssues_.size())-modPage_*issuesPerPage);
+        }else if(focus_>=count)networkBack();
+        return;
+    }
     auto edit=[&](int type){netEdit_=type;typed_.clear();};
     if(net_.stage==Room::Joining){networkBack();return;}
     if(net_.stage==Room::Search){
@@ -100,7 +129,7 @@ void Game::networkAction(int change){
         else networkBack();
     }else if(net_.stage==Room::Lobby){
         auto& p=net_.players[net_.me];
-        if(focus_==5)networkBack();
+        if(focus_==7)networkBack();
         else if(!focus_){
             if(net_.host){
                 net_.start();
@@ -112,6 +141,8 @@ void Game::networkAction(int change){
             if(focus_==2)net_.mode=Mode(cycle(int(net_.mode),change,3));
             if(focus_==3)net_.collisions=!net_.collisions;
             if(focus_==4)net_.traffic=cycle(net_.traffic,change,3);
+            if(focus_==5)net_.classic=!net_.classic;
+            if(focus_==6)net_.weather=!net_.weather;
             if(net_.competitive&&net_.mode==Mode::Practice)net_.mode=change<0?Mode::Rush:Mode::Flow;
         }
     }else if(net_.stage==Room::Results){
@@ -169,6 +200,7 @@ void Game::endNetworkDrive(){
 }
 void Game::networkBack(){
     netEdit_=0;
+    if(!modIssues_.empty()){modIssues_.clear();modPage_=focus_=0;warning_.clear();return;}
     if(net_.stage!=Room::Idle){net_.close();endNetworkDrive();}
     else if(netPage_){netPage_=0;go(Screen::Network);}
     else {go(Screen::Home);focus_=4;}
@@ -210,7 +242,8 @@ void Game::networkTick(const Buttons& b,double dt){
     if(!net_.error.empty()){
         auto message=net_.error;
         diagnose("network.disconnect",message);
-        networkBack();warning_=message;return;
+        auto issues=std::move(net_.modIssues);
+        networkBack();modIssues_=std::move(issues);modPage_=0;warning_=message;return;
     }
     if(net_.connected()&&net_.stage==Room::Lobby&&networkDrive_)endNetworkDrive();
     if(net_.inGame()&&(!networkDrive_||driveRound_!=net_.round))setupNetworkDrive();

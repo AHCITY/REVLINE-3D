@@ -112,7 +112,7 @@ car=Sprint GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62
 
 Values are name, OBJ file, full width, full length, tire radius, front and rear axle distances from center, half track, front and rear lamp heights. Units are metres. Center the exterior at X/Z zero with +Y up, -Z forward, ground at Y zero. Use width 1.5–2.3, length 3.6–5.4, radius 0.24–0.45, axle distances from 0.7 to half length minus tire radius, half track from 0.54 to half width. Lamp heights start at 0.35 front and 0.4 rear, up to 1 and 1.1. Body Y spans 0.05–2.55 with roof above 1.0. Match the declared bounds within 0.16 m sideways and 0.13 m at each end. Omit wheels and lights. The game supplies them, a common cockpit and road-aligned collision bounds.
 
-**Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Geometry uses flat lighting. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face and 2,500 triangles per traffic model. API 1 allows 40,000 vertices and 16,000 triangles per file, 40,000 triangles per package. API 1 supports 2 MiB per OBJ. Both APIs support 256 KiB per manifest.
+**Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Standard rendering uses baked shading. Ultra derives face normals from vehicle triangles and applies a per-car paint and trim finish on supported GPUs. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face and 2,500 triangles per traffic model. API 1 allows 40,000 vertices and 16,000 triangles per file, 40,000 triangles per package. API 1 supports 2 MiB per OBJ. Both APIs support 256 KiB per manifest.
 
 **Routes.** Supply `route` as 4–512 comma-separated lateral offsets in metres with `spacing` of 80–1000 m between control points. The game interpolates a periodic cubic spline, including the last-to-first joint. If validation rejects a bend, use smaller offsets or larger spacing. Routes remain level, endless, four-lane highways. Align spacing × point count with stage_length × stage count to repeat the same combination of bends and scenery.
 
@@ -175,3 +175,42 @@ finish.headlamp=FFEDCB
 finish.taillamp=FF271A
 finish.contact=0.01,0.03,0.02
 ```
+
+## API 2 · Independent HUDs and driving panels
+
+Install the [Relay example](examples/relay.hud/mod.ini) through Manager. Enable it and launch a drive. **F10** opens and closes the panel. **Escape** closes it before pausing. Workshop's HUD and vehicle templates also demonstrate the new fields.
+
+Use `capabilities=hud`. Choose `hud_mode=overlay` (default) or `hud_mode=replace` for an independent layout in Sport, Classic and split screen. Replacement requires a hud element. Menus, mandatory warnings and race start remain game-owned. Legacy widget entries still work on the original Sport layout.
+
+```ini
+element=hud,dial,rpm,1050,500,190,190,FFA645,255,8000
+element=hud,label,SHIFT,1120,639,70,20,FFFFFF,255,1,rpm,7000,12000
+element=popup,panel,-,440,280,400,120,101820,240,1
+element=popup,action,weather,470,320,340,28,FFBB77,255,1
+```
+
+Each element takes `layer,type,field,x,y,width,height,RRGGBB,opacity,maximum`. Coordinates start at the top left of a centered 1280×720 canvas scaled uniformly per viewport. Layers are hud and popup. Later lines draw above earlier ones in each layer. Allow up to 96 total. Opacity ranges from 1 to 255. Use a positive maximum for gauges and 1 for labels. Append `,field,low,high` for inclusive visibility conditions on visual elements.
+
+- Use panel with a dash as the field, label with printable ASCII up to 64 characters without commas, or text with telemetry. Text height is 10–128.
+- Use bar, lights or dial for numeric telemetry. Dials are square, at least 48 units wide. Telemetry includes speed (km/h), mph, rpm, gear, distance (km), time (seconds), integrity (percent), score, best, chain, combo, load (lateral g), fps and district (text only).
+- Popup actions are weather (F6), fps (F7), camera_fx (F8) and layout (F9, Classic HUD). Each may appear once. Keys assigned to driving take priority. Online weather belongs to the host. Replacement layouts lock the Classic switch. Actions update saved preferences. Packages cannot run scripts, intercept arbitrary controls or issue system commands.
+
+## API 2 · Vehicle finishes and sound
+
+**Try [Ember GT](examples/ember.gt/mod.ini).** Drag the entire ember.gt folder onto RevlineManager, enable it, choose Play and select Ember GT in the Garage. Switch to cockpit view for the digital speedometer, RPM gauge and stitched wheel. Try Graphite at night to see the amber lighting. The example reuses the CC0 Strata RS body with trim tags and keeps stock handling.
+
+To experiment, change one finish value at a time, reinstall the folder and relaunch. For a separate car, change the folder, id, name and car display name together. Switch finish.accessory from gauge to miniature to replace the single dash pod. The instrument cluster is separate from the on-screen HUD. Use finish.trim for tagged trim, finish.cabin for coupe, touring or rally, and finish.headlamp / finish.taillamp for light tints. Headlamp RGB minimums are 176, 176, 128. Tail lights require red at least 192 and green and blue at most 80.
+
+Use `capabilities=vehicle` and a car or player OBJ declaration. Add these keys to mod.ini. Reinstall the same ID to update. Geometry still uses the OBJ dimensions and axle data defined above.
+
+| Key after finish. | Accepted values |
+|---|---|
+| steering / cluster / accessory | sport, touring, rally, classic / twin, sport, digital / gauge, miniature, none |
+| dash, upholstery, wheel, stitch, instruments, ambient | Individual six-digit RGB colors. Wheel here means steering wheel. |
+| rims, rim_color, tire_width, stance | sport, touring or rally, RGB (000000 automatic), width multiplier 0.85–1.18, offset per side −0.045 to 0.045 m. Visual only. |
+| lamp_shape, lamp_offset, lamp_width, lamp_height | bar or round, ±0.05 normalized body distance, width 0.65–1.15, height 0.70–1.25. Offset also moves the beam origin. |
+| underglow | RGB, 000000 off |
+
+Exterior fields also work with the matching fleet.N prefix on traffic models. Accessories and instrument designs have fixed mounting points to keep the sight line clear. This version supports parameterized wheels and lamps, without arbitrary component meshes.
+
+Use `capabilities=audio` for local sound layers. Each of `audio.engine`, `audio.traffic`, `audio.environment` and `audio.ui` takes a local filename such as `motor.wav`. Bundle files beside mod.ini. Use 48 kHz mono 16-bit PCM WAV, 0.05–20 seconds and at most 2 MiB per clip. Engine loops follow RPM (reference 3600 RPM), traffic follows proximity and pan, and ambience follows cabin damping. These three mix with existing sounds. UI replaces the click. Clips decode before playback. HUD-only and audio-only packages do not require matching multiplayer installs.

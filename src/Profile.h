@@ -26,6 +26,7 @@ struct Record {
 class Profile {
 public:
     Settings settings;
+    unsigned achievements{};
     std::array<std::array<Record,5>,2> records{};
 
     explicit Profile(std::filesystem::path path) : path_(std::move(path)) {}

@@ -1,4 +1,5 @@
 #pragma once
+#include "Ultra.h"
 
 #include "GameTypes.h"
 
@@ -72,6 +73,12 @@ struct CameraState {
 
 class WorldRenderer : private CameraState {
 public:
+    struct StreetLight { float x,z,strength; bool cool; };
+    StreetLight streetLight(double s,double origin) const;
+    float eyeOffsetX()const{return float(eyeX_-cameraOriginX_);}
+    float eyeOffsetZ()const{return float(cameraOrigin_-eyeS_);}
+    float eyeHeight()const{return eyeY_;}
+    Ultra ultra;
     WorldRenderer() = default;
     WorldRenderer(const WorldRenderer&) = delete;
     WorldRenderer& operator=(const WorldRenderer&) = delete;

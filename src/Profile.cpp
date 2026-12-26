@@ -65,6 +65,8 @@ bool Profile::load() {
         next.classicHandling=handling;
         next.classicHud=hud;
     }
+    unsigned bits{};
+    achievements=(file>>marker && marker=="AWARDS" && file>>bits)?bits:0;
     settings=next;
     records=rows;
     return true;
@@ -88,11 +90,11 @@ std::string Profile::loadOrRecover() {
         // Never overwrite evidence or replace a profile we could not back up.
         if(fs::file_size(path_,ec)>65536||ec||!fs::copy_file(path_,damaged,fs::copy_options::none,ec)){
             readOnly_=true;
-            if(recovered){settings=last.settings;records=last.records;}
+            if(recovered){settings=last.settings;records=last.records;achievements=last.achievements;}
             return "Damaged profile. Saving disabled to preserve your files.";
         }
     }
-    if(recovered){settings=last.settings;records=last.records;}
+    if(recovered){settings=last.settings;records=last.records;achievements=last.achievements;}
     if(!save())return "Profile recovery could not save. Check file permissions.";
     return recovered?"Restored the last valid profile backup.":"Profile unreadable. Original saved as .damaged. Using defaults.";
 }
@@ -117,6 +119,7 @@ bool Profile::save() const {
                 file << r.score << ' ' << r.chain << ' ' << r.close << ' ' << r.seconds
                      << ' ' << r.distance << ' ' << r.seed << '\n';
         file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<' '<<s.classicAudio<<' '<<s.traffic<<'\n';
+        file<<"AWARDS "<<achievements<<'\n';
         file.close();
         if (!file) return false;
     }

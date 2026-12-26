@@ -359,6 +359,7 @@ void Interface::dialFace(float rpm) const {
     glDisable(GL_TEXTURE_2D);
 }
 
+#include "ModHud.inl"
 void Interface::drawInstruments(const RunView& r) const {
     begin();
     const Player& p=*r.player;
@@ -454,6 +455,7 @@ void Interface::drawInstruments(const RunView& r) const {
         if(f=="integrity") value=fixed(p.integrity*100,0)+"%";
         text(w.x*width_/1280,w.y*height_/720,value,w.size,w.color,w.size>32?2:1);
     }
+    modHud(r);
     if(r.showFps) text(margin,115,fixed(r.fps,0)+" FPS    P95 "+fixed(r.p95)+" ms",13,kSoft,1);
     if(p.offRoad) center(width_*.5f,height_*.71f,"SHOULDER    /    SCORE PAUSED",15,kAmber,1);
     if(r.cameraAge<1.1f) {
@@ -473,6 +475,12 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
     const float x=16, edge=width_-x, bottom=height_-16;
     const auto color=s.tint;
     const bool rush=r.mode==Mode::Rush;
+    if(content.fullHud){
+        modHud(r);
+        if(r.showFps)right(edge,8,fixed(r.fps,0)+" FPS",13,kWhite,1);
+        if(!s.connection.empty())center(width_*.5f,70,s.connection,14,kAmber,1);
+        if(p.offRoad)center(width_*.5f,height_*.7f,"SHOULDER",14,kAmber,1);
+    } else {
     gradient(0,0,width_,101,0x020811f0,0x02081100,true);
     rect(0,0,width_,2,color);
     rect(0,0,2,height_,0x030a12ef);rect(width_-2,0,2,height_,0x030a12ef);
@@ -533,6 +541,8 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
             text(x+11,bottom-31,p.offRoad?"SHOULDER":cameraTitle(r.camera),16,p.offRoad?kAmber:kWhite,1);
         }
     }
+    modHud(r);
+    }
     if(s.start>0||s.out) {
         const float mid=width_/2,cy=height_*.45f;
         const std::string message=s.out?"OUT":
@@ -548,8 +558,27 @@ void Interface::splitHud(int w,int h,const RunView& r,const SplitHud& s) {
     scale_=scale;width_=sw;height_=sh;
 }
 
+void Interface::award(const char* name,const char* goal,float age) const {
+    const float a=std::clamp(std::min(age*5.f,(3.6f-age)*2.5f),0.f,1.f);
+    auto fade=[a](unsigned c){return (c&0xffffff00u)|unsigned((c&255)*a);};
+    begin();
+    const float x=24,y=height_*.52f+8*(1-a);
+    chip(x,y,290,76,fade(kPanel));
+    rect(x,y,3,76,fade(kMint));
+    text(x+15,y+8,"ACHIEVEMENT UNLOCKED",12,fade(kMint),1);
+    text(x+15,y+25,name,19,fade(kWhite),1);
+    text(x+15,y+50,goal,14,fade(kSoft));
+    end();
+}
+
 void Interface::hud(const RunView& r) const {
     if(!r.player) return;
+    if(content.fullHud){
+        begin();modHud(r);
+        if(r.showFps)right(width_-18,6,fixed(r.fps,0)+" FPS",13,kWhite,1);
+        if(r.player->offRoad)center(width_*.5f,height_*.7f,"SHOULDER    /    SCORE PAUSED",15,kAmber,1);
+        end();return;
+    }
     if(!r.classicHud) {drawInstruments(r);return;}
     begin();
     const auto& p=*r.player;
@@ -607,6 +636,7 @@ void Interface::hud(const RunView& r) const {
         glVertex2f(bar+12,bottom-5);
         glEnd();
     }
+    modHud(r);
     end();
 }
 
@@ -666,6 +696,9 @@ void Interface::menu(const MenuView& m) const {
     if(m.screen==Screen::Records&&m.profile) {
         const auto& ranks=m.profile->records[static_cast<int>(m.recordMode)];
         text(x,y+165,modeTitle(m.recordMode),22,kMint,1);
+        int earned=0;
+        for(unsigned b=m.profile->achievements;b;b&=b-1)++earned;
+        right(x+620,y+168,std::to_string(earned)+" / 20   ACHIEVEMENTS",15,kMint,1);
         text(x+57,y+220,"SCORE",13,kSoft,1);
         text(x+241,y+220,"DISTANCE",13,kSoft,1);
         text(x+370,y+220,"CLOSE",13,kSoft,1);

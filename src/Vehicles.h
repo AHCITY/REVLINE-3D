@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace median {
+class WorldRenderer;
 
 const char* paintName(int paint);
 
@@ -17,25 +18,26 @@ struct BodyMotion {
 
 class Vehicles {
 public:
-    void init();
+    void init(WorldRenderer& world);
     void release();
     void selectPlayer();
     bool playerReady() const;
     void prepareTeam(const std::array<CarModel,4>& models,int count);
     void useCar(int seat) { seat_=seat; }
-    void setFrame(float seconds, int paint) { frameTime_=seconds; playerPaint_=paint; }
+    void setFrame(float seconds, int paint) { beamCount_=0; frameTime_=seconds; playerPaint_=paint; }
     void setMotion(BodyMotion motion, bool lights, bool high) {
         motion_=motion; lights_=lights; high_=high;
     }
     void beginCars(float night) const;
     void draw(const Car& car, double origin, float night, int detail, bool player = false,
-              float steer = 0,bool ghost=false) const;
+              float steer = 0,bool ghost=false,bool hoodOnly=false) const;
     void headlights(double s, float lateral, float yaw, float night, const std::vector<Car>* traffic);
     void wings(const std::vector<Car>& cars,double s,float x,float yaw,int vx,int vy);
     void rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split,float yaw,bool cabin,float side=0);
     void cockpit(const Player& player, float night,const std::vector<Car>& cars) const;
 
 private:
+    WorldRenderer* world_{};
     unsigned compileModel(const CarModel& model);
     void compileCar(int i);
     void releaseTeam();
@@ -47,6 +49,9 @@ private:
     bool lights_{}, high_{};
     mutable bool beamActive_{};
     mutable bool beamHigh_{};
+    struct Beam {double s;float x,sn,cs,reach,stop,power;};
+    std::array<Beam,4> beams_{};
+    size_t beamCount_{};
     float beamX_{}, beamSn_{}, beamCs_{}, beamReach_{41}, beamStop_{};
     Mesh boundPlayer_;
     std::array<unsigned,7> custom_{};

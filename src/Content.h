@@ -37,6 +37,13 @@ struct CarModel {
     float halfWidth=.92f, halfLength=2.22f, tire=.335f, front=1.31f, rear=1.45f;
     float frontZ=2.229f, rearZ=2.194f;
     float beamHeight=.53f, tailHeight=.56f, track=.823f;
+    // Visual only. The loader measures the actual forward mesh at this mount.
+    float hoodTop=0;
+    float hoodMount()const{return halfLength*.49f;}
+    float hoodEye()const{
+        float surface=hoodTop>0?hoodTop:beamHeight+.25f;
+        return surface+.43f+.07f*halfLength;
+    }
     std::string name="Coupe";
     // Built-in visual styles reuse existing simulation and network body classes.
     enum class Style { Standard, Sable, Rally, Kestrel, Arden };
@@ -50,6 +57,17 @@ struct CarModel {
     Cabin cabin=Cabin::Default;
     unsigned trim=0x1000000, headlamp=0, taillamp=0;
     float sideInset=0, frontInset=0, rearInset=0;
+    unsigned underglow=0, rimColor=0;
+    float stance=0, tireWidth=1, lampOffset=0, lampWidth=1, lampHeight=1;
+    bool roundLamps=false;
+    enum class Steering { Default, Sport, Touring, Rally, Classic };
+    enum class Cluster { Default, Twin, Sport, Digital };
+    enum class Accessory { None, Gauge, Miniature };
+    Steering steering=Steering::Default;
+    Cluster cluster=Cluster::Default;
+    Accessory accessory=Accessory::None;
+    unsigned dash=0x1000000, upholstery=0x1000000, wheel=0x1000000;
+    unsigned stitch=0x1000000, instruments=0x1000000, ambient=0x1000000;
 };
 struct Prop {
     Mesh mesh;
@@ -70,7 +88,19 @@ struct ModIdentity {
     std::string id,version;
     Digest digest{};
 };
+struct HudElement {
+    bool popup{};
+    std::string kind,field;
+    float x,y,w,h,limit;
+    unsigned rgba;
+    std::string condition;
+    float low=0,high=0;
+};
 struct Content {
+    std::vector<HudElement> elements;
+    bool fullHud=false;
+    // PCM is decoded and bounded before the audio device opens.
+    std::array<std::vector<float>,4> samples;
     Digest fingerprint{};
     std::vector<ModIdentity> sharedMods;
     std::map<std::string,std::string> sharedOwners;

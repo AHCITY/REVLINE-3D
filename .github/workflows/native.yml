@@ -1,7 +1,7 @@
 name: Native
 on:
   push:
-    branches: [main, codex/native-2, codex/manager-v2]
+    branches: [main, codex/native-2, codex/manager-v2, codex/ultra-rendering]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -64,6 +64,8 @@ jobs:
             ./Revline/RevlineManager --verify check
             ./Revline/Revline --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
           fi
+          test -s Revline/examples/ember.gt/ember.obj
+          test -s Revline/examples/relay.hud/mod.ini
           test -s Revline/assets/Motors.pcm
           test -s Revline/licenses/datachannel.txt
           test -s Revline/licenses/Dear-ImGui.txt
@@ -130,3 +132,37 @@ jobs:
                   print('host' if host else 'guest', 'timed out', flush=True)
                   passed = False
           raise SystemExit(0 if passed else 1)
+  release:
+    needs: [native, crossplay]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.2.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: Revline-*
+          merge-multiple: true
+      - name: Verify both packages and publish together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          win=Revline-2.2.0-Windows-x64.zip
+          linux=Revline-2.2.0-Linux-x86_64.tar.gz
+          sha256sum -c "$win.sha256" "$linux.sha256"
+          cat > notes.md <<'NOTES'
+          ## What's new
+          - Ultra now adds vehicle paint finishes, stronger ground contact and wet-road lamp reflections. High and lower retain their existing rendering paths.
+          - Earn 20 local achievements in solo Flow and Rush. Chain overtakes, complete clean runs and master close passes. Unlocks fade quietly and your total appears in Local Records.
+          - Modders can customize vehicle materials, engine audio and driving HUDs. See Modding.md and the included Ember GT and Relay HUD examples.
+          ## Fixes
+          - Restored independent engine audio for all two to four local split-screen drivers in Classic and Dynamic audio modes.
+          - Improved hood camera clearance, reduced tire scrub volume and refined multiplayer room settings.
+          ## Install
+          Extract your platform archive into a fresh folder. Both builds include Content Manager. Keep matching versions and gameplay mods for crossplay. Achievements are stored locally with your profile. Practice and multiplayer do not unlock them.
+          NOTES
+          gh release create v2.2.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Revline 2.2.0" \
+            --notes-file notes.md \
+            "$win" "$win.sha256" "$linux" "$linux.sha256"

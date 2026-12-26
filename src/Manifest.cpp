@@ -129,7 +129,8 @@ const std::map<std::string,std::string> domains={
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
     {"foliage","environment"},{"trees","environment"},
     {"fps_limit","performance"},{"draw_scale","performance"},
-    {"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
+    {"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
+    {"audio.environment","audio"},{"audio.ui","audio"},{"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
 };
 std::string domain(const std::string& key) {
@@ -141,7 +142,12 @@ std::string domain(const std::string& key) {
         const auto name=key.substr(fleet?8:7);
         if(name=="contact") return "physics";
         if(name=="trim"||name=="rims"||name=="headlamp"||name=="taillamp"||
-           (!fleet&&name=="cabin")) return "vehicle";
+           name=="underglow"||name=="rim_color"||name=="stance"||name=="tire_width"||
+           name=="lamp_offset"||name=="lamp_width"||name=="lamp_height"||name=="lamp_shape")
+            return "vehicle";
+        if(!fleet&&(name=="cabin"||name=="steering"||name=="cluster"||name=="accessory"||
+           name=="dash"||name=="upholstery"||name=="wheel"||name=="stitch"||
+           name=="instruments"||name=="ambient")) return "vehicle";
         return "";
     }
     if(begins(key,"traffic.")) {
@@ -200,7 +206,7 @@ Manifest parseManifest(const std::string& text) {
         check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
         auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
         check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
-        if(key!="prop"&&key!="widget"&&key!="stage")
+        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage")
             check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
         m.entries.emplace_back(std::move(key),std::move(value));
     }
@@ -253,6 +259,7 @@ Manifest parseManifest(const std::string& text) {
             continue;
         }
         auto type=domain(key);
+        if(key=="element"||key=="hud_mode"||type=="audio") check(m.api==2,key+" requires API 2.");
         check(!type.empty(),"Unsupported key '"+key+"'.");
         m.capabilities.insert(type);
         m.gameplay|=synchronizedKey(key);
@@ -273,7 +280,7 @@ Manifest parseManifest(const std::string& text) {
             // its settings through its single player claim.
             continue;
         }
-        if(key!="car"&&key!="prop"&&key!="widget") m.claims.insert(key);
+        if(key!="car"&&key!="prop"&&key!="widget"&&key!="element") m.claims.insert(key);
     }
     if(m.api==2) {
         for(auto& name:m.capabilities)

@@ -24,6 +24,42 @@
 namespace median {
 namespace {
 using Clock=std::chrono::steady_clock;
+struct Award {const char* title;const char* goal;};
+constexpr Award awards[]={
+    {"Finding Rhythm","Chain 3 overtakes"},
+    {"Slipstream","Chain 8 overtakes"},
+    {"Thread the Needle","Chain 15 overtakes"},
+    {"Unbroken","Chain 25 overtakes"},
+    {"Close Call","Make 3 close passes in one run"},
+    {"Inches Apart","Make 12 close passes in one run"},
+    {"Precision Driver","Make 30 close passes in one run"},
+    {"On the Edge","Make 2 razor passes in one run"},
+    {"Scalpel","Make 8 razor passes in one run"},
+    {"Moving Up","Pass 15 cars in one run"},
+    {"Clear Ahead","Pass 50 cars in one run"},
+    {"Centurion","Pass 100 cars in one run"},
+    {"Clean Start","Drive 2 km without an impact"},
+    {"Untouched","Drive 8 km without an impact"},
+    {"Long Haul","Drive 15 km in one run"},
+    {"Five Figures","Score 10,000 in one run"},
+    {"Personal Summit","Score 50,000 in one run"},
+    {"Against the Clock","Finish Rush with 10 passes"},
+    {"Perfect Rush","Finish Rush clean with 20 passes"},
+    {"Rush Hour","Pass 25 cars clean in dense traffic"}
+};
+unsigned earnedAwards(const Sim& s){
+    if(s.mode==Mode::Practice)return 0;
+    const bool clean=s.impacts==0, rush=s.mode==Mode::Rush&&s.finished&&!s.crashed&&s.elapsed>=89.9f;
+    const bool hit[]={s.bestCombo>=3,s.bestCombo>=8,s.bestCombo>=15,s.bestCombo>=25,
+        s.closePasses>=3,s.closePasses>=12,s.closePasses>=30,s.razorPasses>=2,s.razorPasses>=8,
+        s.passes>=15,s.passes>=50,s.passes>=100,clean&&s.player.s>=2000,clean&&s.player.s>=8000,
+        s.player.s>=15000,s.score>=10000,s.score>=50000,rush&&s.passes>=10,
+        rush&&clean&&s.passes>=20,s.traffic==2&&clean&&s.passes>=25};
+    static_assert(std::size(hit)==std::size(awards));
+    unsigned result=0;
+    for(unsigned i=0;i<std::size(hit);++i)if(hit[i])result|=1u<<i;
+    return result;
+}
 
 // Main-thread events only. Never write per-frame state, invite codes or packets.
 std::filesystem::path diagnosticsRoot;
@@ -108,6 +144,8 @@ private:
     std::filesystem::path crewPath_;
     Crew crew_,savedCrew_;
     Room net_;
+    std::vector<ModIssue> modIssues_;
+    int modPage_{};
     bool networkDrive_{},web_{},private_{};
     int netPage_{},netEdit_{},channel_{1};
     uint32_t driveRound_{};
@@ -151,6 +189,8 @@ private:
     Desktop desktop_;
     Interface ui_;
     Profile profile_;
+    unsigned pendingAwards_{};
+    float awardAge_{};
     Vehicles vehicles_;
     WorldRenderer world_;
     Sim sim_;
@@ -196,7 +236,7 @@ bool Game::open(bool hidden) {
     if(!ui_.init()) { ui_.release(); SDL_SetError("Cannot load interface fonts or textures. Check the assets folder.");return false; }
     crew_.load(crewPath_,profile_.settings.paint,profile_.settings.camera);
     restoreGarage(false);
-    vehicles_.init();
+    vehicles_.init(world_);
     driver_.paint=profile_.settings.paint;
     driver_.name=crew_.seats[0].name;
     if(hidden) {crew_.solo=defaults(0);}
@@ -401,6 +441,8 @@ MenuView Game::menu() const {
     case Screen::Settings: {
         const char* quality[]={"Low","Standard","High","Ultra"};
         if(s.quality==3&&!desktop_.msaa)view.tip="Ultra is active. Restart for 4x anti-aliasing on supported displays.";
+        if(focus_==6)view.tip="All game audio, including music and engines.";
+        if(focus_==7)view.tip="Player engines only. Music, horns and road sounds stay at their current level.";
         view.rows={choice("Graphics",quality[s.quality]),row("Display"),
             choice("Weather effects",yesNo(s.weather)),choice("Default camera",cameraTitle(s.camera)),
             choice("First-person FOV",std::to_string(s.firstPersonFov)+" deg"),
@@ -468,8 +510,8 @@ void Game::settings(int row,int change) {
     case 3: s.camera=cycle(s.camera,change,4); break;
     case 4: s.firstPersonFov=std::clamp(s.firstPersonFov+change*2,50,95); break;
     case 5: s.chaseFov=std::clamp(s.chaseFov+change*2,45,80); break;
-    case 6: s.volume=std::clamp(s.volume+change*10,0,100); break;
-    case 7: s.engine=std::clamp(s.engine+change*10,0,100); break;
+    case 6: s.volume=std::clamp(s.volume+change*5,0,100); break;
+    case 7: s.engine=std::clamp(s.engine+change*5,0,100); break;
     case 8: s.sensitivity=std::clamp(s.sensitivity+change*10,0,100); break;
     case 9: s.classicHandling=!s.classicHandling; break;
     case 10: s.classicHud=!s.classicHud; break;
@@ -477,7 +519,7 @@ void Game::settings(int row,int change) {
     default: return;
     }
     sim_.handling(s.classicHandling,s.weather);
-    if(coop_) team_.handling(s.classicHandling,s.weather);
+    if(coop_&&!networkDrive_) team_.handling(s.classicHandling,s.weather);
     persist();
 }
 void Game::back() {
@@ -635,6 +677,35 @@ void Game::update(const Buttons& b,double dt) {
         previewDisplay(config);
         return;
     }
+    if(screen_!=Screen::Driving)ui_.popup=false;
+    else if(!content.elements.empty()){
+        if(b.hit(VK_F10)&&std::any_of(content.elements.begin(),content.elements.end(),[](const auto& item){return item.popup;}))
+            ui_.popup=!ui_.popup;
+        if(ui_.popup){
+            if(b.hit(VK_ESCAPE)){ui_.popup=false;return;}
+            auto& s=profile_.settings;
+            for(const auto& item:content.elements)if(item.kind=="action"){
+                int i=item.field=="weather"?0:item.field=="fps"?1:item.field=="camera_fx"?2:3;
+                int key=VK_F6+i;
+                auto bound=[&](const Controls& c){return c.device<2&&std::find(c.binds.begin(),c.binds.end(),key)!=c.binds.end();};
+                bool blocked=bound(crew_.solo);
+                if(coop_&&!networkDrive_){
+                    blocked=false;
+                    for(int j=0;j<crew_.count;++j)blocked|=bound(crew_.seats[j].input);
+                }
+                bool* setting[]={&s.weather,&s.fps,&s.cameraFx,&s.classicHud};
+                const char* title[]={"Weather","FPS","Camera FX","Classic HUD"};
+                bool locked=(i==0&&(networkDrive_||net_.stage!=Room::Idle))||(i==3&&content.fullHud);
+                if(!locked&&!blocked&&b.hit(key)){
+                    *setting[i]=!*setting[i];
+                    if(i==0){sim_.handling(s.classicHandling,s.weather);if(coop_)team_.handling(s.classicHandling,s.weather);}
+                    ++uiEvent_;persist();
+                }
+                ui_.actionLabels[i]="F"+std::to_string(6+i)+"   "+title[i]+"   "+
+                    (locked?(i==0?"Host controlled":"Custom"):blocked?"Key in use":*setting[i]?"On":"Off");
+            }
+        }
+    }
     if(b.hit(VK_F2)) {profile_.settings.fps=!profile_.settings.fps; persist();}
     if(b.hit(VK_ESCAPE)||b.pad(XINPUT_GAMEPAD_START)||
         (screen_!=Screen::Driving&&b.pad(XINPUT_GAMEPAD_B))) {
@@ -667,6 +738,12 @@ void Game::update(const Buttons& b,double dt) {
         while(accumulator_>=kStep) {
             previous_=sim_.player;
             sim_.step(input);
+            const unsigned unlocked=earnedAwards(sim_)&~profile_.achievements;
+            if(unlocked){
+                profile_.achievements|=unlocked;
+                pendingAwards_|=unlocked;
+                persist();
+            }
             motion_.step(previous_,sim_.player);
             soloIndicator_.tick(sim_.player.steer,profile_.settings.autoBlinkers);
             accumulator_-=kStep;
@@ -711,20 +788,8 @@ void Game::frame(const RoadView& view,bool benchmark) {
     if(desktop_.msaa){if(view.quality==3)glEnable(0x809D);else glDisable(0x809D);}
     vehicles_.useCar(previewing?seat_:-1);
     vehicles_.setFrame(view.menu?static_cast<float>(demoS_/18):sim_.elapsed,paint);
-    if(!view.menu&&view.camera==1)vehicles_.wings(sim_.cars,view.s,view.lateral,view.yaw,0,0);
-    world_.draw(view,desktop_.width,desktop_.height);
-    const float night=world_.night();
-    const bool lights=view.menu?night>.32f:beams(night);
-    vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
-    if(lights) {
-        vehicles_.headlights(view.s,view.lateral,view.yaw,night,
-            view.menu||benchmark?nullptr:&sim_.cars);
-    }
-    vehicles_.beginCars(night);
-    const auto drawTraffic=[&](const Car& car) {
-        if(world_.visible(car.s,car.x,1.10f,car.halfLength+1))
-            vehicles_.draw(car,view.s,night,view.quality,false,0,world_.cameraIndex()==0&&car.s<view.s&&car.s>view.s-11&&std::abs(car.x-view.lateral)<1.9f);
-    };
+    // One render sample for body, mirrors, light blockers and water effects.
+    visibleTraffic_.clear();
     if(view.menu||benchmark) {
         const int count=benchmark?43:15;
         for(int i=count;i>0;--i) {
@@ -733,7 +798,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
             Car car{view.s+offset,laneX(lane),26.f,0,.91f,2.19f,
                     static_cast<Body>(i%6),(i*5)%kPaintCount,0,i%4==0};
             if(i%6==5) {car.halfLength=4.1f;car.halfWidth=1.12f;}
-            drawTraffic(car);
+            visibleTraffic_.push_back(car);
         }
     } else {
         const auto blend=screen_==Screen::Driving
@@ -742,8 +807,19 @@ void Game::frame(const RoadView& view,bool benchmark) {
             car.s=car.previousS+(car.s-car.previousS)*blend;
             car.x=mix(car.previousX,car.x,blend);
             car.yaw=mix(car.previousYaw,car.yaw,blend);
-            drawTraffic(car);
+            visibleTraffic_.push_back(car);
         }
+    }
+    if(!view.menu&&view.camera==1)vehicles_.wings(visibleTraffic_,view.s,view.lateral,view.yaw,0,0);
+    world_.draw(view,desktop_.width,desktop_.height);
+    const float night=world_.night();
+    const bool lights=view.menu?night>.32f:beams(night);
+    vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
+    if(lights) vehicles_.headlights(view.s,view.lateral,view.yaw,night,&visibleTraffic_);
+    vehicles_.beginCars(night);
+    for(const auto& car:visibleTraffic_) {
+        if(world_.visible(car.s,car.x,1.10f,car.halfLength+1))
+            vehicles_.draw(car,view.s,night,view.quality,false,0,world_.cameraIndex()==0&&car.s<view.s&&car.s>view.s-11&&std::abs(car.x-view.lateral)<1.9f);
     }
     const int camera=world_.cameraIndex();
     const bool cockpit=!view.menu&&camera==1;
@@ -755,19 +831,21 @@ void Game::frame(const RoadView& view,bool benchmark) {
         own.halfWidth=models_[seat_].halfWidth; own.halfLength=models_[seat_].halfLength;
     }
     if(view.menu||camera==0||camera==2) {
-        vehicles_.draw(own,view.s,night,view.quality,true,view.steer);
+        vehicles_.draw(own,view.s,night,view.quality,true,view.steer,false,!view.menu&&camera==2);
     }
     glDisable(GL_TEXTURE_2D);
-    world_.precipitation(view,sim_.cars);
+    if(camera==0)visibleTraffic_.push_back(own);
+    world_.precipitation(view,visibleTraffic_);
+    if(camera==0)visibleTraffic_.pop_back();
     if(cockpit) {
         Player cabin=sim_.player;
         cabin.s=view.s; cabin.x=view.lateral; cabin.yaw=view.yaw;
         if(!view.cameraFx)vehicles_.setMotion({},lights,flashTime_>0);
-        vehicles_.cockpit(cabin,night,sim_.cars);
+        vehicles_.cockpit(cabin,night,visibleTraffic_);
     }
     world_.drawEffects(view,desktop_.width,desktop_.height);
     if(!benchmark&&!showroom_&&screen_==Screen::Driving)
-        vehicles_.rearView(sim_.cars,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false,view.yaw,cockpit);
+        vehicles_.rearView(visibleTraffic_,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false,view.yaw,cockpit);
     const RunView r=run();
     if(showroom_) return;
     if(screen_==Screen::Driving) ui_.hud(r);
@@ -812,6 +890,13 @@ void Game::render(float dt) {
         view.loadSide=p.lateralG;view.loadLong=p.longitudinalG;view.heave=motion_.lift;
     }
     frame(view);
+    if(pendingAwards_&&(screen_==Screen::Driving||screen_==Screen::Results)){
+        unsigned i=0;
+        while(!(pendingAwards_&(1u<<i)))++i;
+        ui_.award(awards[i].title,awards[i].goal,awardAge_);
+        awardAge_+=std::clamp(dt,0.f,.1f);
+        if(awardAge_>=3.6f){pendingAwards_&=pendingAwards_-1;awardAge_=0;}
+    }
 }
 Voice engineVoice(const CarModel& model) {
     if(model.style==CarModel::Style::Arden||model.name=="Sable GT")return Voice::Sable;
@@ -849,6 +934,45 @@ void Game::audio() {
             a.trafficPan=std::clamp((c.x-sim_.player.x)/5.f,-1.f,1.f);
             a.trafficClosing=std::abs(sim_.player.speed-c.speed);
         }
+    }
+    if(coop_&&haveRun_&&!networkDrive_&&team_.count>=2){
+        SoundScene scene;
+        scene.count=team_.count;
+        const auto tiles=splitTiles(desktop_.width,desktop_.height,team_.count,crew_.layout);
+        for(int i=0;i<scene.count;++i){
+            const auto& racer=team_.racers[i];
+            const auto& p=racer.player;
+            auto& seat=scene.seats[i];
+            seat=a;
+            seat.voice=engineVoice(models_[i]);
+            seat.camera=static_cast<Camera>(state_[i].camera);
+            seat.driving=screen_==Screen::Driving&&!racer.finished&&!racer.crashed;
+            seat.rpm=p.rpm;seat.speed=p.speed;seat.load=p.load;seat.gear=p.gear;
+            seat.slip=p.slip;seat.offRoad=p.offRoad;seat.impact=p.impact;
+            seat.lateral=p.lateralG;
+            seat.horn=seat.localHorn=seat.driving&&state_[i].horn>0;
+            seat.indicator=state_[i].indicator.side?state_[i].indicator.age:-1.f;
+            seat.grade=teamGrade_;
+            if(i)seat.uiEvent=seat.scoreEvent=0;
+            seat.rain=profile_.settings.weather?content.condition(p.s,true):0;
+            seat.shelter=std::clamp((17.f-float(std::abs(std::remainder(p.s-300.,530.))))/11.f,0.f,1.f);
+            const auto& tile=tiles[i];
+            scene.pan[i]=(2.f*tile.x+tile.w)/std::max(1,desktop_.width)-1;
+            if(!seat.driving)continue;
+            float nearest=36;
+            for(const auto& c:team_.racers[0].cars){
+                if(!seat.classic)seat.observe(p,c);
+                float gap=float(c.s-p.s);
+                if(std::abs(gap)>=nearest)continue;
+                nearest=std::abs(gap);
+                seat.trafficDistance=gap;
+                seat.trafficPan=std::clamp((c.x-p.x)/6.f,-1.f,1.f);
+                seat.trafficClosing=std::abs(p.speed-c.speed);
+            }
+        }
+        sound_.updateScene(scene);
+        crashTransition_=false;
+        return;
     }
     if(coop_&&haveRun_) {
         int lead=networkDrive_?net_.me:0;
@@ -1131,6 +1255,54 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     };
     report<<"GPU "<<reinterpret_cast<const char*>(glGetString(GL_RENDERER))
           <<" / OpenGL "<<reinterpret_cast<const char*>(glGetString(GL_VERSION))<<'\n';
+    const auto benchmark=[&] {
+        const auto bench=[&](int w,int h,int q) {
+            desktop_.display(false,w,h);
+            ui_.resize(desktop_.width,desktop_.height);
+            RoadView view;
+            view.quality=q; view.camera=0; view.s=5740; view.speed=63; view.lateral=-1.75f;
+            world_.resetCamera();
+            for(int n=0;n<(smoke_?2:30);++n) frame(view,true);
+            check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
+            if(q==3){
+                report<<"Ultra material path "<<(world_.ultra.ready?"active":"legacy")<<'\n';
+                if(!profileOnly){
+                    check(desktop_.capture(directory/L"cp2-wet.bmp"),"Ultra wet traffic");
+                    for(int camera:{0,2,1}){
+                        view.s=118;view.camera=camera;world_.resetCamera();
+                        frame(view,true);
+                        check(desktop_.capture(directory/("cp2-day-"+std::to_string(camera)+".bmp")),"Ultra daylight");
+                    }
+                    const int savedPaint=profile_.settings.paint;
+                    view.camera=0;view.menu=view.garage=view.showroom=showroom_=true;
+                    for(int paint:{0,2,3,6}){
+                        profile_.settings.paint=paint;
+                        world_.resetCamera();
+                        frame(view,true);
+                        check(desktop_.capture(directory/("cp2-paint-"+std::to_string(paint)+".bmp")),"Ultra finish");
+                    }
+                    profile_.settings.paint=savedPaint;
+                    view.menu=view.garage=view.showroom=showroom_=false;
+                    view.s=5740;view.camera=0;world_.resetCamera();
+                    frame(view,true);
+                }
+            }
+            if(!smoke_) profileRender(report,desktop_.width,desktop_.height,q,[&] {
+                view.s+=view.speed/60.0;
+                frame(view,true);
+            });
+            if(!profileOnly&&q==1&&w==1280) check(desktop_.capture(directory/L"07-rain-night.bmp"),"wet night render capture");
+        };
+        for(int q=0;q<3;++q) bench(1280,720,q);
+        bench(1920,1080,1);
+        bench(1920,1080,2);
+        bench(1920,1080,3);
+    };
+    if(profileOnly) {
+        benchmark();
+        check(glGetError()==GL_NO_ERROR,"benchmark OpenGL state");
+        return pass;
+    }
     const auto legacyPath=directory/L"legacy-profile.txt";
     {
         std::ofstream legacy(legacyPath);
@@ -1213,6 +1385,24 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     }
     press(VK_RETURN);
     check(screen_==Screen::Driving&&sim_.mode==Mode::Flow,"Enter starts a rolling Endless run");
+    {
+        auto saved=content.elements;
+        bool full=content.fullHud,weather=profile_.settings.weather;
+        content.fullHud=true;
+        content.elements={{false,"dial","rpm",40,40,130,130,8000,0xffaa44ff},
+            {true,"panel","-",520,210,240,300,1,0xff6600ff},
+            {true,"action","weather",536,225,206,24,1,0xffffffff}};
+        press(VK_F10);
+        render(.016);
+        unsigned char pixel[4]{};
+        glReadPixels(desktop_.width/2,desktop_.height/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+        check(ui_.popup&&pixel[0]>235&&pixel[1]>85&&pixel[2]<25,"custom HUD popup reaches framebuffer");
+        press(VK_F6);
+        check(profile_.settings.weather!=weather,"mod action changes solo weather");
+        press(VK_F6);press(VK_ESCAPE);
+        check(!ui_.popup&&screen_==Screen::Driving&&profile_.settings.weather==weather,"popup closes without pausing");
+        content.fullHud=full;content.elements=std::move(saved);
+    }
     Buttons throttle; throttle.held['W']=true;
     for(int i=0;i<360&&screen_==Screen::Driving&&sim_.score==0;++i) update(throttle,1.0/60);
     check(sim_.score>0&&sim_.passes>0,"normal throttle input reaches an overtake and increases the score");
@@ -1250,6 +1440,17 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         sim_.cars=std::move(prior);lightOverride_=-1;
     }
     if(!profileOnly) {
+        const int master=profile_.settings.volume,motor=profile_.settings.engine;
+        const int masterStep=master>=5?-1:1,motorStep=motor>=5?-1:1;
+        Profile soundProfile(directory/L"test-profile.txt");
+        settings(6,masterStep);
+        check(soundProfile.load()&&soundProfile.settings.volume==master+5*masterStep&&soundProfile.settings.engine==motor,
+              "Master adjustment preserves the saved engine level");
+        settings(6,-masterStep);
+        settings(7,motorStep);
+        check(soundProfile.load()&&soundProfile.settings.volume==master&&soundProfile.settings.engine==motor+5*motorStep,
+              "Engine adjustment preserves the saved master level");
+        settings(7,-motorStep);
         settings(11,1);
         Profile trafficProfile(directory/L"test-profile.txt");
         check(trafficProfile.load()&&trafficProfile.settings.traffic==2,"Density preference survives restart");
@@ -1293,7 +1494,8 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     check(snapshot(L"03-tight.bmp"),"minimum cockpit FOV");
     profile_.settings.firstPersonFov=72;
     press('V');
-    check(profile_.settings.camera==2&&snapshot(L"04-hood.bmp"),"hood rendering");
+    world_.resetCamera();
+    check(profile_.settings.camera==2&&snapshot(L"04-hood.bmp")&&world_.cameraIndex()==2,"hood rendering");
     press('V');
     check(profile_.settings.camera==3&&snapshot(L"05-bumper.bmp"),"bumper rendering");
     press(VK_ESCAPE);
@@ -1308,6 +1510,22 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
     check(screen_==Screen::Results&&profile_.best(Mode::Flow)>0,"End run saves a scored result");
     check(snapshot(L"06-results.bmp"),"results rendering");
+    {
+        Sim probe;
+        probe.bestCombo=2;
+        check(!earnedAwards(probe),"No early unlock");
+        probe.bestCombo=3;
+        check(earnedAwards(probe)==1,"First chain threshold");
+        probe.mode=Mode::Practice;
+        check(!earnedAwards(probe),"Practice excluded");
+        probe.mode=Mode::Rush;probe.finished=true;probe.elapsed=90;probe.passes=25;probe.traffic=2;
+        check((earnedAwards(probe)>>17)==7,"Rush and traffic awards");
+        probe.impacts=1;
+        check((earnedAwards(probe)>>17)==1,"Impact invalidates clean awards");
+        Profile a(directory/"awards.txt"),b(directory/"awards.txt");
+        a.achievements=earnedAwards(probe);
+        check(a.save()&&b.load()&&b.achievements==a.achievements,"Achievement persistence");
+    }
     Profile roundTrip(directory/L"test-profile.txt");
     check(roundTrip.load()&&roundTrip.best(Mode::Flow)==sim_.score&&roundTrip.settings.camera==3,
           "saved high score and camera reload from disk");
@@ -1455,24 +1673,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(desktop_.capture(directory/("district-"+std::to_string(region)+".bmp")),"stock district rendering");
     }
     }
-    const auto bench=[&](int w,int h,int q) {
-        desktop_.display(false,w,h);
-        ui_.resize(desktop_.width,desktop_.height);
-        RoadView view;
-        view.quality=q; view.camera=0; view.s=5740; view.speed=63; view.lateral=-1.75f;
-        world_.resetCamera();
-        for(int n=0;n<(smoke_?2:30);++n) frame(view,true);
-        check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
-        if(!smoke_) profileRender(report,desktop_.width,desktop_.height,q,[&] {
-            view.s+=view.speed/60.0;
-            frame(view,true);
-        });
-        if(q==1&&w==1280) check(desktop_.capture(directory/L"07-rain-night.bmp"),"wet night render capture");
-    };
-    for(int q=0;q<3;++q) bench(1280,720,q);
-    bench(1920,1080,1);
-    bench(1920,1080,2);
-    bench(1920,1080,3);
+    benchmark();
     if(!profileOnly) check(verifyTeam(directory,report),"local multiplayer integration");
     check(glGetError()==GL_NO_ERROR,"OpenGL reported no errors throughout rendering");
     shutdown();

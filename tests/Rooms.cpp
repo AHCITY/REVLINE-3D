@@ -33,8 +33,10 @@ int main(){
     auto ready=[&]{guest.players[guest.me].ready=true;other.players[other.me].ready=true;
         return wait([&]{return host.players[1].ready&&host.players[2].ready;});};
     check(ready(),"Ready");
-    host.traffic=2;host.collisions=true;host.rulesChanged();
-    check(wait([&]{return guest.traffic==2&&other.traffic==2&&guest.collisions&&other.collisions&&!guest.players[guest.me].ready&&!other.players[other.me].ready;}),"Rules reset readiness");
+    host.traffic=2;host.collisions=true;host.weather=false;host.classic=true;host.rulesChanged();
+    check(wait([&]{return guest.traffic==2&&other.traffic==2&&guest.collisions&&other.collisions&&
+        guest.classic&&other.classic&&!guest.weather&&!other.weather&&
+        !guest.players[guest.me].ready&&!other.players[other.me].ready;}),"Host traffic, handling, weather and collisions reset readiness");
     check(ready(),"Ready after settings change");
     host.start();
     std::array<CarModel,4> models{};
@@ -102,7 +104,9 @@ int main(){
         const bool rejected=!guest.connected()&&host.count==1&&guest.error.find(detail)!=std::string::npos;
         if(!reply||!(detail.empty()?accepted:rejected))std::cerr<<"Host "<<host.error<<" Guest "<<guest.error<<'\n';
         check(reply&&(detail.empty()?accepted:rejected),label);
+        auto issues=guest.modIssues;
         host.close();guest.close();
+        return issues;
     };
     connect(shared,reversed,"","Mixed API load order and guest HUD do not block play");
     connect(Content{},hud,"","A stock host accepts a local-only HUD");
@@ -134,6 +138,18 @@ int main(){
     last.sharedMods.back().digest[0]^=1;
     last.fingerprint[0]^=1;
     connect(many,last,"Modified content    /    item227","Last synchronized package diagnosed");
+    auto mixed=many;
+    mixed.sharedMods.erase(mixed.sharedMods.begin());
+    mixed.sharedMods.front().version="2.0.0";
+    mixed.sharedMods.front().digest[0]^=1;
+    mixed.sharedMods.back().digest[0]^=1;
+    mixed.sharedMods.push_back({"zaddon","1.0.0",{}});
+    mixed.fingerprint[0]^=1;
+    const auto issues=connect(many,mixed,"Missing mod    /    item100","Large mismatch report over multiple packets");
+    check(issues.size()==4&&issues[0].id=="item100"&&issues[0].problem=="Missing"&&
+          issues[1].id=="item101"&&issues[1].problem=="Version"&&issues[1].action.find("1.0.0")!=std::string::npos&&
+          issues[2].id=="item227"&&issues[2].problem=="Modified"&&issues[3].id=="zaddon"&&issues[3].problem=="Extra",
+          "List every mismatch without treating shifted package indices as changes");
     content={};
     host.open(false,true,"",{"River",0,0},3);
     auto raw=lan(false);

@@ -91,7 +91,7 @@ Package parse(const fs::path& file) {
     for(const auto& dep:p.manifest.required) p.needs.push_back(dep.id);
     p.kind=fields["x.type"];
     if (p.kind.empty()) p.kind=(p.claims.count("stage")||p.claims.count("route"))?"Highway":fields.count("car")||fields.count("player")?"Car":
-        fields.count("widget")||fields.count("accent")||dial?"Instruments":
+        p.manifest.capabilities.count("audio")?"Audio":fields.count("element")||fields.count("widget")||fields.count("accent")||dial?"Instruments":
         fields.count("fps_limit")||fields.count("draw_scale")?"Performance":traffic?"Traffic":"Environment";
     p.summary=fields["x.summary"]; p.description=fields["x.description"]; p.license=fields["license"];
     require(p.kind.size()<=42&&p.summary.size()<=240&&p.description.size()<=4000,"Catalogue text is too long.");
@@ -299,6 +299,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         for(auto& name:p.gallery) expect(name);
         if(!p.icon.empty()) expect(p.icon);
         for(auto& [key,value]:p.manifest.entries) {
+            if(key.rfind("audio.",0)==0)expect(value);
             if(key=="prop") expect(split(value,',').at(0));
             if(key=="car"||key=="player"||key.rfind("traffic.",0)==0) {
                 auto parts=split(value,',');
@@ -323,7 +324,8 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
             if(ref!=needed.end()) require(ref->second==name,"Filename case mismatch: "+name);
             bool picture=ref!=needed.end()&&image(name);
             bool model=suffix==".obj"&&(!single||ref!=needed.end());
-            if(!picture&&!model&&!(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
+            bool sound=suffix==".wav"&&ref!=needed.end();
+            if(!picture&&!model&&!sound&&!(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
             require(seen.insert(folded).second,"Duplicate filename: "+name);
             auto data=read(child.path(),(picture?12:model?8:2)*MiB);
             account(data.size());

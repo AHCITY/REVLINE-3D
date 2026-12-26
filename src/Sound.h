@@ -43,6 +43,13 @@ struct SoundState {
     unsigned uiEvent{};
 };
 
+// Publish all local listeners in one transaction. Network peers still use one listener.
+struct SoundScene {
+    std::array<SoundState,4> seats{};
+    std::array<float,4> pan{};
+    int count=1;
+};
+
 class Sound {
 public:
     Sound();
@@ -52,6 +59,7 @@ public:
 
     bool init();
     void update(const SoundState& state);
+    void updateScene(const SoundScene& scene);
     void shutdown();
 
     struct Stats {
