@@ -544,8 +544,12 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     float height=view.menu ? 3.85f : heights[index];
     float tilt=(view.menu ? pitch[0] : pitch[index])+shake*.19f;
     const CarModel& model=view.car?*view.car:content.player;
+    if(index==2&&!view.menu){
+        ahead=model.hoodMount();
+        height=model.hoodEye()+view.heave*.45f;
+        tilt=-.058f-.054f*std::max(0.f,height-1.45f);
+    }
     if((model.body||view.car)&&!view.menu) {
-        if(index==2) {ahead=model.front-.12f; height=std::max(1.22f,model.beamHeight+.62f);}
         if(index==3) ahead=model.halfLength+.15f;
         if(index==0) ahead-=model.halfLength-2.22f;
     }
@@ -1203,6 +1207,19 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
     }
 }
 
+WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) const {
+    // The same poles as compileSector. Fade to zero before a nearest-light switch.
+    auto tick=static_cast<std::int64_t>(std::floor(s/10));
+    auto a=tick,b=tick+1;
+    while(!hasLamp(a))--a;
+    while(!hasLamp(b))++b;
+    auto i=s-a*10.<b*10.-s?a:b;
+    const double here=i*10.;
+    float weight=1-smooth(.12f,.5f,float(std::abs(here-s)/((b-a)*10.)));
+    return {trackX(here,i%8==0?7.82f:-7.82f,origin),trackZ(here,origin),
+            weight*exposureAt(here),district(here)==4};
+}
+
 void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
     if(night_<.08f && quality==0) return;
     const auto firstLamp=static_cast<std::int64_t>(std::floor((s-26)/10));
@@ -1320,6 +1337,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     const GLfloat fog[]={sky.r,sky.g,sky.b,1};
     glFogfv(GL_FOG_COLOR,fog);
     glHint(GL_FOG_HINT,quality>=2 ? GL_NICEST : GL_FASTEST);
+    if(ultra.enable(quality==3))ultra.frame(night_,rain_,districtWeight(view.s,isHarbor));
     drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
 }
@@ -1372,6 +1390,7 @@ void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const
 }
 
 void WorldRenderer::release() {
+    ultra.release();
     for(auto& sector:sectors_) {
         if(sector.list) glDeleteLists(sector.list,1);
         sector={};

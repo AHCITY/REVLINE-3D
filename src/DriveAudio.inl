@@ -88,7 +88,7 @@ struct WeatherEar {
         decay(drip,.994f);
         follow(spray,white,.29f);
         return speed*(speed*(.31f-.15f*cabin)*gust+(.32f+.11f*cabin)*rumble
-            +(.27f+slip*.28f)*rubber+shoulder*(.41f*rumble+.15f*spray))
+            +(.27f+slip*.14f)*rubber+shoulder*(.41f*rumble+.15f*spray))
             +wet*((.027f+.12f*speed)*mist+drip*.13f*spray)*(1-.3f*cabin);
     }
 };

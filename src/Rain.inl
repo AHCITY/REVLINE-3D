@@ -47,7 +47,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
         auto spray=[&](double at,float lateral,float speed,float width,float length){
             if(speed<11||at<v.s-2||at>v.s+76)return;
             const float x=trackX(at,lateral,v.s),z=trackZ(at,v.s)+length;
-            if(q==3&&at>v.s+3){
+            if(q==3&&!ultra.ready&&at>v.s+3){
                 for(float side:{-1.f,1.f}){
                     float mid=x+side*width*.66f;
                     glColor4f(.94f,.085f,.035f,.43f*rain_);
@@ -63,10 +63,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             }
         };
         for(const auto& c:traffic)spray(c.s,c.x,c.speed,c.halfWidth,c.halfLength);
-        if(cameraIndex_==0){
-            const auto& m=v.car?*v.car:content.player;
-            spray(v.s,v.lateral,v.speed,m.halfWidth,m.halfLength);
-        }
+
         glEnd();glDisable(GL_TEXTURE_2D);
     }
     if(cabin&&(glassWet_>.02f||wiperPhase_>0)){

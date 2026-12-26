@@ -25,7 +25,13 @@ std::string starter(const std::string& id,const std::string& kind) {
     std::string text="api=2\nid="+id+"\nversion=1.0.0\ngame=>=2.0.0 <3.0.0\nname="+id+"\n";
     if(kind=="hud") text+=
         "capabilities=hud\nx.type=Instruments\nx.summary=Ice blue instruments with a compact district label.\n"
-        "accent=82e4ff\nredline=ff6540\ndial_scale=0.95\nwidget=district,45,115,18,82e4ff\n";
+        "accent=82e4ff\nredline=ff6540\ndial_scale=0.95\nwidget=district,45,115,18,82e4ff\n"
+        "element=popup,panel,-,462,239,356,242,101820,244,1\n"
+        "element=popup,label,DRIVE SETTINGS   /   F10,485,260,310,18,82e4ff,255,1\n"
+        "element=popup,action,weather,485,304,310,22,ffffff,255,1\n"
+        "element=popup,action,fps,485,344,310,22,ffffff,255,1\n"
+        "element=popup,action,camera_fx,485,384,310,22,ffffff,255,1\n"
+        "element=popup,action,layout,485,424,310,22,ffffff,255,1\n";
     else if(kind=="route") text+=
         "capabilities=map\nx.type=Highway\nx.summary=Two linked districts with a late rain shower.\n"
         "spacing=300\nroute=0,35,90,105,72,18,-27,-38\nstage_length=1600\n"
@@ -38,6 +44,10 @@ std::string starter(const std::string& id,const std::string& kind) {
         "x.description=Based on Sprint GT by Median Shift (CC0-1.0). Replaces traffic coupes.\n"
         "car=Sprint Touring,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n"
         "finish.cabin=touring\nfinish.rims=touring\nfinish.trim=D4AA75\n"
+        "finish.steering=classic\nfinish.cluster=twin\nfinish.accessory=gauge\n"
+        "finish.dash=242731\nfinish.upholstery=513124\nfinish.wheel=281D18\n"
+        "finish.stitch=D4AA75\nfinish.instruments=FFDEA8\nfinish.ambient=D98040\n"
+        "finish.rim_color=B2A997\nfinish.tire_width=1.04\nfinish.lamp_shape=round\n"
         "finish.headlamp=FFEBC0\nfinish.taillamp=FF2821\nfinish.contact=0.01,0.03,0.02\n"
         "traffic.0=Sprint Sport,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n"
         "fleet.0.rims=sport\nfleet.0.trim=B6C3D6\nfleet.0.headlamp=DDEEFF\nfleet.0.taillamp=F52018\n";
@@ -59,7 +69,8 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
     for(auto& [key,value]:m.entries) {
         bool car=key=="car"||key=="player"||key.rfind("traffic.",0)==0;
         bool gallery=key=="x.previews"||key=="x.cover"||key=="x.icon";
-        if(!car&&key!="prop"&&!(gallery&&media)) continue;
+        bool audio=key.rfind("audio.",0)==0;
+        if(!audio&&!car&&key!="prop"&&!(gallery&&media)) continue;
         std::istringstream parts(value);
         std::string part;
         if(car) std::getline(parts,part,',');
@@ -70,7 +81,7 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
             require(name.size()<=64&&name.find_first_of(".-_")!=0&&
                     name.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")==name.npos,
                     "Invalid asset filename.");
-            if(!gallery) require(fs::path(name).extension()==".obj","Expected OBJ.");
+            if(!gallery) require(fs::path(name).extension()==(audio?".wav":".obj"),"Unexpected media extension.");
             files.insert(name);
             if(!gallery) break;
         }

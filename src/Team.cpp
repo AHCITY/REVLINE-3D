@@ -81,7 +81,7 @@ void Team::populate() {
         r.rearSpawnTime_-=static_cast<float>(kStep);
         if(r.spawnTime_<=0 && ahead[i]<r.populationTarget()) {
             insert(r.player.s+620.+77.*world.random());
-            r.spawnTime_=.34f+world.random()*(.44f-.22f*r.difficulty);
+            r.spawnTime_=r.spawnDelay(world.random());
         }
         if(r.rearSpawnTime_<=0 && behind[i]<4 && r.player.speed<32) {
             insert(r.player.s-114.-13.*world.random());

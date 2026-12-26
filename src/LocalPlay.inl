@@ -335,7 +335,7 @@ void Game::renderTeam(float dt) {
         vehicles_.useCar(k);
         vehicles_.setMotion(d.motion,lights(k),d.flash>0);
         const int camera=world_.cameraIndex();
-        if(camera==0||camera==2) vehicles_.draw(car,v.s,night,v.quality,true,p.steer);
+        if(camera==0||camera==2) vehicles_.draw(car,v.s,night,v.quality,true,p.steer,false,camera==2);
         glDisable(GL_TEXTURE_2D);
         world_.precipitation(v,visibleTraffic_);
         if(camera==1) {

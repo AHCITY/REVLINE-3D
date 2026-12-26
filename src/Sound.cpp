@@ -1,4 +1,5 @@
 #include "Sound.h"
+#include "Content.h"
 
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -133,6 +134,17 @@ private:
     float crashThud_{}, crashGrind_{}, crashPhase_{};
     float cueAge_{1}, cueTop_{}, cueRoot_{}, cueRootPhase_{}, cueTopPhase_{};
     float click_{}, clickPhase_{};
+    double cursor_[4]{0,0,0,1e9};
+    float sample(int i,float rate=1){
+        const auto& clip=content.samples[i];
+        auto& pos=cursor_[i];
+        if(clip.empty()||pos>=clip.size())return 0;
+        size_t j=size_t(pos);
+        float out=clip[j]+(clip[(j+1)%clip.size()]-clip[j])*float(pos-j);
+        pos+=rate;
+        if(i!=3&&pos>=clip.size())pos-=clip.size();
+        return out;
+    }
 
     unsigned songFrame_{};
     std::array<float, 4> padPhase_{}, padFrequency_{};
@@ -178,7 +190,8 @@ void Mixer::controls(const SoundState& state) {
         cueRootPhase_ = cueTopPhase_ = 0;
     }
     if (state.uiEvent && state.uiEvent != lastClick_) {
-        click_ = 1;
+        click_ = content.samples[3].empty()?1:0;
+        cursor_[3]=0;
         clickPhase_ = 0;
     }
     driving_ = wantedRun_ > 0;
@@ -235,7 +248,7 @@ void Mixer::roadTone(Stereo& mix, float speed, float slip, float cabin, float wh
     const float phase = nextPhase(skidPhase_, 390 + 430 * skid + 80 * rough);
     const float squeal = rough * .63f + waves_.sine(phase) * .25f
                        + waves_.sine(phase * 2 + .21f) * .12f;
-    mix.centre(squeal * skid * .23f * density * (1 - .37f * cabin));
+    mix.centre(squeal * skid * .115f * density * (1 - .37f * cabin));
 }
 
 float Mixer::trafficTone(float whiten) {
@@ -361,7 +374,7 @@ void Mixer::dynamic(Stereo& mix,float white) {
     float grain=follow(d.rubber,noise(),.145f);
     float phase=nextPhase(d.skid,530+397*skid+108*grain+52*waves_.sine(nextPhase(d.drift,8.3f)));
     float scrub=.17f*grain+.077f*waves_.sine(phase+grain*.22f)+.029f*waves_.sine(phase*2);
-    mix.pan(skid*scrub*(1-.34f*cabin_),-side*.68f);
+    mix.pan(.5f*skid*scrub*(1-.34f*cabin_),-side*.68f);
     mix.centre(cabin_*d.tick*(.063f*waves_.sine(nextPhase(d.tickPhase,d.tickHz))+.074f*white));
     decay(d.tick,.9963f);
     mix.left*=amount_;mix.right*=amount_;
@@ -412,6 +425,13 @@ void Mixer::render(Block& block) {
             mix.centre(events(whiten, passing));
         }
         if (menu_ > .001f) music(mix, menu_);
+        // Additive, predecoded sample layers in both mixer presets.
+        if(amount_>.0001f){
+            if(!content.samples[0].empty())mix.centre(sample(0,range(rpm_/3600.f,.35f,2.6f))*amount_*engine_*(.13f+.14f*load_));
+            if(!content.samples[1].empty())mix.pan(sample(1,range(1+targets_.trafficClosing*.008f,.55f,1.5f))*trafficGain_*amount_*.35f,trafficPan_);
+            if(!content.samples[2].empty())mix.centre(sample(2)*amount_*.13f*(1-.55f*cabin_));
+        }
+        if(!content.samples[3].empty())mix.centre(sample(3)*.3f);
 
         if(!targets_.classic){
             // Stereo-linked soft knee preserves direction on simultaneous peaks.

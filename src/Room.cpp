@@ -43,8 +43,9 @@ constexpr int joinRevision=3, maxShared=maxActivePackages;
 // At most 128 diagnostic prefixes fit in one small message, including driver,
 // code, full SHA-256 profile digest and timestamp. No package fragmentation.
 static_assert(13+13+1+32+1+8*maxShared+16+4<=1200);
-enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed };
-enum Refusal { WrongBuild=1, InProgress, Full, DifferentMod, DifferentSetup };
+enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed, ModQuery };
+enum Refusal { WrongBuild=1, InProgress, Full, DifferentMod, DifferentSetup, ModPage };
+constexpr size_t reportBytes=1200;
 struct Packet : std::string {
     template<class T> void put(T v){append(reinterpret_cast<const char*>(&v),sizeof v);}
     void byte(int v){push_back(static_cast<char>(v));}
@@ -198,14 +199,29 @@ void Room::drop(int i,Team& world){
 void Room::parse(uint64_t from,const std::string& data,Team& world) {
     if(!from||data.size()<13||data.size()>1400||data.compare(0,4,protocol))return;
     Reader r{data};
-    int type=r.byte(Closed);uint64_t token=r.get<uint64_t>();
+    int type=r.byte(ModQuery);uint64_t token=r.get<uint64_t>();
     if(!token||!r.ok)return;
     if(host){
-        if(type==Join||type==Find){
+        if(type==Join||type==Find||type==ModQuery){
             // Leave driving packets unaffected even during busy LAN discovery.
             if(now-inviteWindow>=1000){inviteWindow=now;invites=0;}
             if(invites>=48)return;
             ++invites;
+        }
+        // Optional diagnostics after a refused join. Require the invitation
+        // and a full-sized request so a reply can never amplify LAN traffic.
+        if(type==ModQuery){
+            if(data.size()!=reportBytes||r.str(12)!=code)return;
+            const size_t first=r.byte(maxShared-1);
+            if(!r.ok||first>sharedMods.size())return;
+            Packet page(Denied,token);
+            page.byte(ModPage);page.byte(int(first));page.byte(int(sharedMods.size()));
+            for(size_t j=first;j<sharedMods.size();++j){
+                const auto& m=sharedMods[j];
+                if(page.size()+10+m.id.size()+m.version.size()>reportBytes)break;
+                page.str(m.id);page.str(m.version);page.put(hint(m));
+            }
+            send(from,page);return;
         }
         if(type==Find&&!online&&stage==Lobby){
             if(privateRoom){
@@ -294,13 +310,52 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     }
     if(stage==Search||(serverAddr&&from!=serverAddr))return;
     if(type==Denied&&stage==Joining){
-        int why=r.byte(DifferentSetup);
+        int why=r.byte(ModPage);
         if(why==DifferentMod) {
             const size_t index=r.byte(maxShared-1);
             auto required=r.str(64,true),version=r.str(64,true);
             if(!r.done()||index>sharedMods.size()||required.empty()!=version.empty()||
                (required.empty()&&index==sharedMods.size()))return;
-            error=modNotice(sharedMods,index,required,version);
+            if(firstMismatch.empty()){
+                firstMismatch=modNotice(sharedMods,index,required,version);
+                reportSince=now;reportSent=now-400;
+            }
+            return;
+        }
+        if(why==ModPage&&!firstMismatch.empty()){
+            const size_t first=r.byte(maxShared-1);
+            const int total=r.byte(maxShared);
+            if(!r.ok||first!=requiredMods.size()||int(first)>total||
+               (reportTotal>=0&&total!=reportTotal))return;
+            // Parse an entire ordered page before committing it. Only the
+            // package fields are remote. Every displayed action is local.
+            std::vector<ModIdentity> page;
+            while(r.ok&&!r.done()&&int(first+page.size())<total){
+                ModIdentity m{r.str(64,true),r.str(64,true),{}};
+                const auto digest=r.get<uint64_t>();
+                if(!r.ok||m.id.empty()||m.version.empty()||
+                   (!page.empty()?m.id<=page.back().id:first&&m.id<=requiredMods.back().id))return;
+                std::memcpy(m.digest.data(),&digest,sizeof digest);
+                page.push_back(std::move(m));
+            }
+            if(!r.done()||(page.empty()&&int(first)!=total))return;
+            requiredMods.insert(requiredMods.end(),page.begin(),page.end());
+            reportTotal=total;reportSent=now-400;reportSince=now;
+            if(int(requiredMods.size())!=total)return;
+            auto own=sharedMods.begin();
+            auto extra=[&](){modIssues.push_back({own->id,"Extra","Disable this mod in Manager."});++own;};
+            for(const auto& m:requiredMods){
+                while(own!=sharedMods.end()&&own->id<m.id)extra();
+                if(own==sharedMods.end()||own->id!=m.id){
+                    modIssues.push_back({m.id,"Missing","Install and enable version "+m.version+"."});
+                    continue;
+                }
+                if(own->version!=m.version)modIssues.push_back({m.id,"Version","Switch to version "+m.version+"."});
+                else if(hint(*own)!=hint(m))modIssues.push_back({m.id,"Modified","Reinstall the host's copy and match its settings."});
+                ++own;
+            }
+            while(own!=sharedMods.end())extra();
+            error=firstMismatch;
             return;
         }
         if(!r.done())return;
@@ -373,13 +428,26 @@ void Room::poll(Team& world){
     if(!st.empty()&&st[0]=='!'){error=st.substr(1);return;}
     if(now-noteTime>4500)notice.clear();
     uint64_t from=0;std::string packet;
-    for(int i=0;i<96&&link->receive(from,packet);++i)parse(from,packet,world);
+    for(int i=0;i<96&&link->receive(from,packet);++i){
+        parse(from,packet,world);
+        if(!error.empty())return;
+    }
     if(stage==Search){
         found.erase(std::remove_if(found.begin(),found.end(),[&](const Listing& l){return now-l.last>3000;}),found.end());
         if(now-lastSend>=700){send(0,Packet(Find,key));lastSend=now;}
         return;
     }
     if(!host){
+        // Successful joins are unchanged. Old hosts ignore the optional
+        // query, so fall back to the original single diagnostic on timeout.
+        if(stage==Joining&&!firstMismatch.empty()){
+            if(now-reportSince>1250||now-lastHost>10000){error=firstMismatch;return;}
+            if(now-reportSent>=400){
+                Packet query(ModQuery,key);query.str(code);query.byte(int(requiredMods.size()));
+                query.resize(reportBytes);send(serverAddr,query);reportSent=now;
+            }
+            return;
+        }
         if(inGame()&&now-lastValid>12500&&!(stage==Results&&world.finished)){
             error="Drive data interrupted. Rejoin the next lobby.";return;
         }

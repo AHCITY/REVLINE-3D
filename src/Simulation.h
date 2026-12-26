@@ -93,7 +93,14 @@ private:
     }
     int populationTarget()const {
         const int base=9+int(density*24);
-        return traffic==0?(base*2+1)/3:traffic==2?std::min(37,base+6):base;
+        // Reserve seven slots for passing cars and rear traffic even at peak density.
+        return traffic==0?(base*2+1)/3:traffic==2?std::min(37,22+int(density*18)):base;
+    }
+    float spawnDelay(float jitter)const {
+        // At 250 km/h the player catches two or more cars per second in Dense.
+        // Replenish ahead of the visible road without shortening safe lane gaps.
+        if(traffic==2)return .20f+jitter*(.26f-.12f*difficulty);
+        return .34f+jitter*(.44f-.22f*difficulty);
     }
     static constexpr std::size_t trafficPerSeat = 44;
     std::size_t trafficLimit_ = trafficPerSeat;

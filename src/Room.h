@@ -22,6 +22,7 @@ struct Listing {
     std::string name;
     int count{};
 };
+struct ModIssue {std::string id,problem,action;};
 class Room {
 public:
     enum Stage {Idle,Search,Joining,Lobby,Drive,Results};
@@ -34,6 +35,7 @@ public:
     float countdown{};
     std::array<Pilot,4> players{};
     std::vector<Listing> found;
+    std::vector<ModIssue> modIssues;
     std::string code,error,notice;
     uint32_t now{},lastHost{};
     unsigned stateHz{},stateCount{},sampleStart{};
@@ -65,6 +67,10 @@ private:
     // Freeze the mounted set before opening a transport. No file I/O during negotiation.
     Digest fingerprint{};
     std::vector<ModIdentity> sharedMods;
+    std::vector<ModIdentity> requiredMods;
+    std::string firstMismatch;
+    uint32_t reportSince{},reportSent{};
+    int reportTotal{-1};
     uint32_t inviteWindow{};
     unsigned invites{};
     void parse(uint64_t from,const std::string& packet,Team& world);
