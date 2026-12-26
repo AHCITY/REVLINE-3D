@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   native:
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Patch 2.2.0 sport paddles and network HUD') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -166,3 +167,54 @@ jobs:
             --title "Revline 2.2.0" \
             --notes-file notes.md \
             "$win" "$win.sha256" "$linux" "$linux.sha256"
+
+  patch-build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Patch 2.2.0 sport paddles and network HUD'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Linux build and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri
+      - name: Configure
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 4
+      - run: cmake --build build --target portable
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Revline-${{ runner.os }}
+          path: build/Revline-*
+          if-no-files-found: error
+          compression-level: 0
+  patch-publish:
+    needs: patch-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: Revline-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view v2.2.0 --json body --jq .body > notes.md
+          sed -i 's/^- Modders can/- Updated Modding API 2. Modders can/' notes.md
+          gh release upload v2.2.0 Revline-2.2.0-* --clobber
+          gh release edit v2.2.0 --notes-file notes.md

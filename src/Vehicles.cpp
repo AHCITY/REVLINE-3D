@@ -703,14 +703,15 @@ void wheelRim(float steering,Steering spec,Color accent,Color hide,float shade) 
     glPushMatrix();
     glTranslatef(-.34f,.851f,-.435f);
     glRotatef(-14,1,0,0);
+    glRotatef(-std::clamp(steering,-1.f,1.f)*53,0,0,1);
     if(spec==Steering::Sport) for(float side:{-1.f,1.f}) {
         const float x=.127f*side;
+        box(x-.009f,-.021f,-.022f,x+.009f,-.004f,.021f,rubber);
         box(x-.012f,-.025f,-.027f,x+.012f,.055f,-.018f,metal);
         box(x-.007f,.039f,-.018f,x+.007f,.042f,-.016f,rubber);
         if(side>0)box(x-.0015f,.034f,-.018f,x+.0015f,.047f,-.016f,rubber);
     }
     // Leave a clear sightline above the spokes at full input.
-    glRotatef(-std::clamp(steering,-1.f,1.f)*53,0,0,1);
     const auto point=[&](float t,float r,float z) {
         float y=std::sin(t);
         if(classic&&r>.1f) r=.18f+(r-.18f)*.74f;

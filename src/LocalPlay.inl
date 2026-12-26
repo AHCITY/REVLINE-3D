@@ -362,8 +362,6 @@ void Game::renderTeam(float dt) {
                 }
                 r.showFps=s.fps;
                 panel.connection=net_.status();
-                if(s.fps&&!net_.host&&panel.connection.empty())
-                    panel.connection="NET   "+std::to_string(net_.stateHz)+" Hz    AGE   "+std::to_string(net_.snapshotAge())+" ms";
                 if(!connected(crew_.solo.device,desktop_.keys))panel.connection="Reconnect controller";
             }
             int marks=0;
