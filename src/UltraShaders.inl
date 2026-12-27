@@ -38,7 +38,20 @@ void main(){
     float lampPower=tint.w*frame.x*112./max(38.,dot(lamp,lamp));
     vec3 L=normalize(lamp);
     vec3 base=c*c;
-    if(enamel&&metal>.05){
+    float ao=1.;
+    if(pbrEnabled&&!glass){
+        // Bind in object space, so highlights respond to lighting and steering
+        // while metallic pigment and the normal pattern follow each panel.
+        vec2 panel=pbrUV(position,partNormal)*(alloy?vec2(.88,3.8):vec2(1.35));
+        vec4 relief=texture2D(pbrNormal,panel);
+        vec3 orm=texture2D(pbrORM,panel).rgb;
+        N=pbrBump(N,eye*mat3(view),panel,(relief.xy*2.-1.)*(rubber?.48:alloy?.21:.095));
+        float flake=relief.a-.5;
+        base*=1.+flake*(metal*.64+.06);
+        metal=clamp(metal*orm.b/.74,0.,1.);
+        r=clamp(r+(orm.g-.57)*(rubber?.93:.62),.14,.95);
+        ao=orm.r;
+    }else if(enamel&&metal>.05){
         vec2 panel=vec2(position.x+position.z*.73,position.y+position.z*.41-position.x*.22);
         float grainValue=noiseAt(panel*2.3)-.5;
         base*=1.+grainValue*metal*.56;
@@ -52,11 +65,12 @@ void main(){
     vec3 diffuse=mix(vec3(.86,.84,.87),vec3(.23,.26,.33),frame.x)
         *(.77+.32*N.y)*(.56+.44*light.w);
     if(enamel)diffuse*=1.17+.18*sat(position.y);
+    diffuse*=ao;
     diffuse+=direct*sat(dot(N,S))*.62+local*sat(dot(N,L))*.47;
     float beam=params.z*sat(1.48-position.y)*sat(dot(N,vec3(0.,0.,1.)));
     diffuse+=beam*vec3(.75,.77,.72);
     vec3 body=base*diffuse*(1.-.63*metal);
-    body+=sky*mix(F0,vec3(1.),pow5(1.-nv))*(1.-.68*r);
+    body+=sky*mix(F0,vec3(1.),pow5(1.-nv))*(1.-.68*r)*ao;
     body+=.31*(direct*specular(N,V,S,F0,r)+local*specular(N,V,L,F0,r));
     if(glass){
         float band=smoothstep(.64,1.48,position.y);
@@ -69,6 +83,45 @@ void main(){
     // Preserve paint saturation below the shoulder and roll off bright highlights.
     vec3 result=sqrt(max(vec3(0.),lit/(1.+.56*max(vec3(0.),lit-.54))));
     gl_FragColor=vec4(fogged(mix(c*trim.a,result,params.w)),1.);
+}
+)glsl";
+
+// Sector lists use the up normal for pavement and x for non-instanced box
+// and pane IDs. Both prop paths share lighting and preserve emissive colors.
+const char* sceneryShader=R"glsl(
+void main(){
+    vec3 c=albedo.rgb;
+    if(partNormal.y>.9){
+        c*=texture2D(grain,uv).r;
+        // Original coordinates span 32 periods per 80 m sector. Both map
+        // frequencies below repeat at sector boundaries, including on bends.
+        vec2 tile=uv*vec2(1.3888889,1.25);
+        vec4 stone=texture2D(pbrNormal,tile);
+        vec4 orm=texture2D(pbrORM,tile);
+        float macro=texture2D(pbrORM,uv*vec2(.148,.0625)).a;
+        float water=frame.y*smoothstep(.05,.76,1.-macro);
+        vec3 v=normalize(viewer-position);
+        vec3 n=pbrBump(vec3(0.,1.,0.),position,tile,(stone.xy*2.-1.)*(.5-.39*water));
+        float r=clamp(orm.g-.38*water,.28,.93);
+        vec3 l=normalize(vec3(-.245,.126,-1.018));
+        float day=(1.-frame.x)*(1.-frame.y);
+        float nv=sat(dot(v,n));
+        float fresnel=.04+.96*pow5(1.-nv);
+        vec3 spec=pbrDirect(n,v,l,vec3(.04),r);
+        float pigment=.55+.68*stone.a+.27*macro;
+        vec3 linear=c*c*pigment*(1.-.2*water);
+        vec3 ambient=linear*orm.r;
+        vec3 direct=day*(linear*.39*sat(dot(n,l))+.09*min(spec,vec3(.48)));
+        vec3 sky=gl_Fog.color.rgb;
+        vec3 environment=sky*sky*fresnel*(1.-r)*(.077+.11*water)*orm.r;
+        vec3 result=sqrt(max(ambient+direct+environment,vec3(0.)));
+        c=mix(result,c,smoothstep(65.,145.,-eye.z));
+    }else if(partNormal.x>.5&&-eye.z<145.&&max(c.r,max(c.g,c.b))<.69){
+        vec3 n=normalize(cross(dFdx(position),dFdy(position)));
+        vec3 shaded=pbrProp(c,position,n,viewer,partNormal.x>1.5?.26:.085,frame.x,frame.y);
+        c=mix(shaded,c,smoothstep(100.,145.,-eye.z));
+    }
+    gl_FragColor=vec4(fogged(c),albedo.a);
 }
 )glsl";
 

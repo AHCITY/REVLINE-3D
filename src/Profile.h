@@ -14,6 +14,8 @@ struct Settings {
     bool weather{true}, fps{false}, classicHandling{false}, classicHud{false};
     bool autoBlinkers{true},cameraFx{true},classicAudio{};
     std::string model="-";
+    // Opt-outs follow the player across presets. Bits 0..5 are stable on disk.
+    unsigned disabledEffects{};
     DisplayConfig display;
 };
 

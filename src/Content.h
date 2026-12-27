@@ -89,12 +89,24 @@ struct ModIdentity {
     Digest digest{};
 };
 struct HudElement {
+    static constexpr size_t maxItems=96;
     bool popup{};
     std::string kind,field;
     float x,y,w,h,limit;
     unsigned rgba;
     std::string condition;
     float low=0,high=0;
+    // -1 is the near edge, 0 the original centered canvas, +1 the far edge.
+    int anchorX{},anchorY{};
+    int fieldSlot=-1,conditionSlot=-1;
+    bool interactive()const{return kind=="action"||kind=="toggle"||kind=="slider"||kind=="button";}
+    struct Box {float x,y,w,h;};
+    Box bounds(float width,float height)const{
+        const float sx=width/1280.f,sy=height/720.f,s=sx<sy?sx:sy;
+        const float left=anchorX>0?width-(x+w)*s:anchorX<0?x*s:(width-1280*s)*.5f+x*s;
+        const float top=anchorY>0?height-(y+h)*s:anchorY<0?y*s:(height-720*s)*.5f+y*s;
+        return {left,top,w*s,h*s};
+    }
 };
 struct Content {
     std::vector<HudElement> elements;

@@ -293,6 +293,7 @@ struct Loader {
             if(k.rfind("vehicle.",0)==0)
                 require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
         }
+        const auto firstElement=next.elements.size();
         bool resetStages=false,addedCar=false;
         for(const auto& [k,v]:m.entries) {
             if(k=="name"||k=="author"||k=="license") label(v,100);
@@ -357,7 +358,7 @@ struct Loader {
                     return p.first=="element"&&p.second.rfind("hud,",0)==0;
                 }),"A replacement HUD needs at least one hud element");
             }
-            else if(k=="element")addElement(next,v);
+            else if(k=="element")addElement(next,v,firstElement);
             else if(k.rfind("audio.",0)==0){
                 const int i=k=="audio.engine"?0:k=="audio.traffic"?1:k=="audio.environment"?2:3;
                 require(v.size()>4&&v.substr(v.size()-4)==".wav","use a local .wav file");
@@ -373,6 +374,7 @@ struct Loader {
             }
             // Other keys have already been checked by the shared schema.
         }
+        bindLocalFields(next,firstElement);
         // Manifest validation binds each finish to one model in this package.
         // Apply after model construction so declaration order cannot erase it.
         for(const auto& [key,v]:m.entries) {

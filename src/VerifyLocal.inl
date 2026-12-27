@@ -116,6 +116,13 @@ bool Game::verifyTeam(const std::filesystem::path& folder,std::ostream& report) 
             auto& p=team_.racers[i].player;
             p.s=5740;state_[i].previous=p;
         }
+        if(!std::getenv("REVLINE_LEGACY_GL")){
+            profile_.settings.quality=3;
+            check(shot(1281,721,("ultra-wet-"+std::to_string(n)).c_str())&&glGetError()==GL_NO_ERROR,
+                  "Ultra effects in independent odd-sized tiles");
+            profile_.settings.quality=1;
+            desktop_.display(false,1920,1080);
+        }
         auto frame=[&] {updateTeam(all,1./60);render(1.f/60);};
         for(int i=0;i<45;++i) { if(smoke_&&i<43) updateTeam(all,1./60); else frame(); }
         std::string title=std::to_string(n)+"-seat simulated drive";

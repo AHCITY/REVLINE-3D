@@ -48,6 +48,23 @@ int main() {
         std::ofstream(root/"panel"/"click.wav",std::ios::binary)<<wav;
         CHECK(mount("panel\n")==Digest{}&&content.fullHud&&content.elements.size()==2);
         for(auto& clip:content.samples)CHECK(clip.size()==2400&&clip[480]==.25f);
+        make("hudcontrols","capabilities=hud\n"
+            "element=popup@tr,glass,-,20,30,240,198,102137,230,1\n"
+            "element=hud,text,mph,64,120,100,36,ffaa55,255,1,local.imperial,1,1\n"
+            "element=popup@tr,toggle,local.imperial,30,50,200,36,ffffff,255,1\n"
+            "element=popup@tr,slider,master,30,100,200,40,ffffff,255,1\n"
+            "element=popup@tr,button,close,30,150,200,36,ffffff,255,1");
+        make("second","capabilities=hud\n"
+            "element=popup@bl,slider,local.imperial,12,30,200,56,ffffff,255,1\n"
+            "element=hud,bar,local.imperial,60,80,150,15,ffaa55,255,100");
+        CHECK(mount("hudcontrols\nsecond\n")==Digest{}&&content.elements.size()==7);
+        const auto& controls=content.elements;
+        CHECK(controls[1].conditionSlot==2&&controls[2].fieldSlot==2&&controls[6].fieldSlot==5);
+        auto corner=controls[0].bounds(1920,720);
+        CHECK(corner.x==1660&&corner.y==30&&corner.w==240&&corner.h==198);
+        corner=controls[5].bounds(640,720);
+        CHECK(corner.x==6&&corner.y==677&&corner.w==100&&corner.h==28);
+        std::cout<<"PASS popup anchoring in wide and split views, private controls, local-only fingerprint\n";
         make("hud","capabilities=hud\naccent=cc0088");
         CHECK(mount("hud\n")==Digest{});
         auto a=mount("tour\nbase\nquick\n");
@@ -92,6 +109,15 @@ int main() {
         bad("capabilities=hud\nelement=hud,text,rpm,0,0,120,20,ffffff,255,1,speed,99,10");
         bad("capabilities=hud\nelement=hud,dial,rpm,0,0,80,70,ffaa44,255,8000");
         bad("capabilities=hud\nelement=popup,action,shell,0,0,100,22,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup@xx,slider,master,0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=hud,slider,master,0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup,slider,brakes,0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup,button,quit,0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup,toggle,local.unknown(),0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup,toggle,fps,0,0,180,42,ffffff,255,1,rpm,0,9000");
+        bad("capabilities=hud\nelement=hud,bar,local.missing,0,0,180,42,ffffff,255,1");
+        bad("capabilities=hud\nelement=popup,action,fps,0,0,180,42,ffffff,255,1\n"
+            "element=popup@br,toggle,fps,10,120,160,32,ffffff,255,1");
         bad("capabilities=audio\naudio.ui=../menu.wav");
         std::ofstream(root/"bad"/"click.wav",std::ios::binary)<<"RIFF";
         bad("capabilities=audio\naudio.ui=click.wav");

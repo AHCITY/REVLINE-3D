@@ -81,6 +81,7 @@ float spacing(Screen s) {
     if(s==Screen::Lobby) return 42;
     if(s==Screen::Seat) return 53;
     if(s==Screen::Controls) return 37;
+    if(s==Screen::Display) return 40;
     if(s==Screen::Settings) return 38;
     if(s==Screen::Records) return 43;
     return 49;
@@ -807,7 +808,7 @@ void Interface::menu(const MenuView& m) const {
     if(m.focus>=0&&m.focus<static_cast<int>(m.rows.size())&&
        ((m.screen==Screen::Home&&m.focus<5)||m.screen==Screen::Display)) {
         const auto& description=m.rows[static_cast<std::size_t>(m.focus)].description;
-        if(!description.empty()) text(x,y+(m.screen==Screen::Display?413:633),description,16,0xc7d8dfff);
+        if(!description.empty()) text(x,y+(m.screen==Screen::Display?607:633),description,16,0xc7d8dfff);
     }
     if(m.run&&m.run->saveError) right(rightEdge,y+677,"Could not write the local profile.",15,kAmber);
     end();

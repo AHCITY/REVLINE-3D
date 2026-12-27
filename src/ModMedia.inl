@@ -1,28 +1,65 @@
-// Manifest helpers, inside Content.cpp's loader namespace.
-void addElement(Content& next,const std::string& line){
+// Bind HUD-only variables after reading the package. Values cannot reach any
+// other package, profile, input device, or remote peer.
+bool localField(const std::string& f) {
+    return f.size()>6&&f.size()<=26&&f.rfind("local.",0)==0&&
+        f.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_",6)==std::string::npos;
+}
+void bindLocalFields(Content& next,size_t first){
+    auto& v=next.elements;
+    auto slot=[&](const std::string& f){
+        if(!localField(f))return -1;
+        for(size_t i=first;i<v.size();++i)
+            if(v[i].interactive()&&v[i].field==f)return int(i);
+        throw std::runtime_error("No popup control for "+f);
+    };
+    for(size_t i=first;i<v.size();++i){
+        if(v[i].kind!="label")v[i].fieldSlot=slot(v[i].field);
+        v[i].conditionSlot=slot(v[i].condition);
+    }
+}
+void addElement(Content& next,const std::string& line,size_t first){
     auto a=split(line,',');
-    require((a.size()==10||a.size()==13)&&next.elements.size()<96,"element expects layer,type,field,x,y,width,height,RGB,alpha,maximum[,field,low,high] (96 total)");
-    require(a[0]=="hud"||a[0]=="popup","expected hud or popup layer");
-    auto& k=a[1]; auto& field=a[2];
+    require((a.size()==10||a.size()==13)&&next.elements.size()<HudElement::maxItems,"element expects layer,type,field,x,y,width,height,RGB,alpha,maximum[,field,low,high] (96 total)");
+    const auto& layer=a[0];
+    bool popup=layer=="popup"||layer.rfind("popup@",0)==0;
+    require(layer=="hud"||popup,"expected hud or popup layer");
+    int ax=0,ay=0;
+    if(popup&&layer!="popup"){
+        require(layer.size()==8&&std::string("tcb").find(layer[6])!=std::string::npos&&
+            std::string("lcr").find(layer[7])!=std::string::npos,"popup anchor must use t/c/b and l/c/r");
+        ay=layer[6]=='t'?-1:layer[6]=='b'?1:0;
+        ax=layer[7]=='l'?-1:layer[7]=='r'?1:0;
+    }
+    const auto& k=a[1];const auto& field=a[2];
     static const std::set<std::string> fields={"speed","mph","gear","rpm","score","distance","time","load","combo","integrity","district","best","chain","fps"};
-    if(k=="label") label(field,64);
-    else if(k=="action"){
-        require(a[0]=="popup"&&(field=="weather"||field=="fps"||field=="camera_fx"||field=="layout"),"invalid popup action");
-        for(auto& e:next.elements)require(e.kind!="action"||e.field!=field,"duplicate popup action "+field);
-    }else if(k=="panel") require(field=="-","panel field must be -");
+    const bool toggle=field=="weather"||field=="fps"||field=="camera_fx"||field=="layout";
+    const bool local=localField(field);
+    if(k=="label")label(field,64);
+    else if(k=="action"||k=="toggle"||k=="slider"||k=="button"){
+        require(popup&&a.size()==10,"controls require an unconditional popup layer");
+        if(k=="slider")require(local||field=="master"||field=="engine"||field=="cockpit_fov"||field=="chase_fov","invalid slider");
+        else if(k=="button")require(field=="close","invalid popup button");
+        else require(toggle||(k=="toggle"&&local),"invalid popup toggle");
+        for(size_t i=local?first:0;i<next.elements.size();++i){
+            const auto& e=next.elements[i];
+            require(!e.interactive()||e.field!=field,"duplicate popup control "+field);
+        }
+    }else if(k=="panel"||k=="glass")require(field=="-","panel field must be -");
     else {
-        require((k=="text"||k=="bar"||k=="dial"||k=="lights")&&fields.count(field),"unknown HUD field or element");
+        require((k=="text"||k=="bar"||k=="dial"||k=="lights")&&(fields.count(field)||local),"unknown HUD field or element");
         require(field!="district"||k=="text","district needs text");
     }
     float x=value(a[3],0,1279),y=value(a[4],0,719);
     float w=value(a[5],1,1280-x),h=value(a[6],1,720-y);
     if(k=="dial")require(w==h&&w>=48,"dial must be square, at least 48 px");
     if(k=="text"||k=="label"||k=="action")require(h>=10&&h<=128,"text height must be 10 to 128");
-    next.elements.push_back({a[0]=="popup",k,field,x,y,w,h,value(a[9],.01,1e9),
+    if(k=="toggle"||k=="slider"||k=="button")require(w>=104&&h>=(k=="slider"?32:22),"popup control too small");
+    next.elements.push_back({popup,k,field,x,y,w,h,value(a[9],.01,1e9),
         (color(a[7])<<8)|unsigned(integer(a[8],1,255))});
+    auto& item=next.elements.back();
+    item.anchorX=ax;item.anchorY=ay;
     if(a.size()==13){
-        require(k!="action"&&fields.count(a[10])&&a[10]!="district","conditions need a numeric field on a visual element");
-        auto& item=next.elements.back();
+        require((fields.count(a[10])||localField(a[10]))&&a[10]!="district","conditions need a numeric field on a visual element");
         item.condition=a[10];item.low=value(a[11],-1e9,1e9);item.high=value(a[12],item.low,1e9);
     }
 }

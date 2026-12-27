@@ -69,7 +69,18 @@ public:
     void hud(const RunView& run) const;
     void award(const char* name,const char* goal,float age) const;
     bool popup{};
-    std::array<std::string,4> actionLabels;
+    struct PopupState {
+        struct Item {
+            std::string label;
+            float fraction{};
+            bool locked{};
+            int local{};
+        };
+        std::array<Item,HudElement::maxItems> items{};
+        int focus=-1,drag=-1;
+        float dragX=0,dragWidth=1;
+        bool dirty{};
+    } popupState;
     void menu(const MenuView& menu) const;
     int clickDirection(const MenuView& menu,int pixelX) const;
     int hit(const MenuView& menu, int pixelX,int pixelY) const;

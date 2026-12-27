@@ -16,6 +16,7 @@
 #include <array>
 #include <chrono>
 #include <ctime>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -472,8 +473,22 @@ MenuView Game::menu() const {
                "This display offers Windowed and Borderless Fullscreen."),
             borderless?Row{"Resolution",resolutionTitle(desktop_.desktopResolution()),"Borderless uses the desktop size.",false}:
                 choice("Resolution",resolutionTitle({c.width,c.height}),"Choose a supported resolution for the current monitor."),
-            row("Apply changes","Try these display settings with a 10-second confirmation."),
-            row("Back","Return to general settings.")};
+            row("Apply display mode","Try these display settings with a 10-second confirmation.")};
+        const char* labels[]={"Bloom","Volumetric light","Color grading","Planar reflections","PBR textures","World instancing"};
+        const char* tips[]={"Softens bright headlights, tail lamps and street lights.",
+            "Adds depth-aware sun shafts and mist around street lights.",
+            "Balances contrast and color before the HUD is drawn.",
+            "Mirrors nearby scenery and vehicles on wet pavement.",
+            "Adds fine surface relief and material highlights.",
+            "Batches repeated scenery to reduce draw calls."};
+        for(unsigned i=0;i<6;++i){
+            const bool ultra=Graphics::minimum(i)==3;
+            const bool available=s.quality>=Graphics::minimum(i);
+            view.rows.push_back(choice(labels[i],(s.disabledEffects&(1u<<i))?"Off":
+                available?"On":ultra?"Ultra only":"High / Ultra",tips[i]));
+        }
+        view.rows.push_back(row("Back","Return to general settings."));
+        view.tip="Effects change immediately. Your choices carry across presets.";
         break;
     }
     case Screen::ConfirmDisplay: {
@@ -626,7 +641,11 @@ void Game::activate(int direction) {
         else settings(focus_,direction);
         break;
     case Screen::Display:
-        if(focus_==3) back();
+        if(focus_==9) back();
+        else if(focus_>=3&&focus_<9){
+            profile_.settings.disabledEffects^=1u<<(focus_-3);
+            persist();
+        }
         else if(focus_==2) previewDisplay(proposedDisplay_);
         else displayChoice(focus_,direction);
         break;
@@ -677,35 +696,7 @@ void Game::update(const Buttons& b,double dt) {
         previewDisplay(config);
         return;
     }
-    if(screen_!=Screen::Driving)ui_.popup=false;
-    else if(!content.elements.empty()){
-        if(b.hit(VK_F10)&&std::any_of(content.elements.begin(),content.elements.end(),[](const auto& item){return item.popup;}))
-            ui_.popup=!ui_.popup;
-        if(ui_.popup){
-            if(b.hit(VK_ESCAPE)){ui_.popup=false;return;}
-            auto& s=profile_.settings;
-            for(const auto& item:content.elements)if(item.kind=="action"){
-                int i=item.field=="weather"?0:item.field=="fps"?1:item.field=="camera_fx"?2:3;
-                int key=VK_F6+i;
-                auto bound=[&](const Controls& c){return c.device<2&&std::find(c.binds.begin(),c.binds.end(),key)!=c.binds.end();};
-                bool blocked=bound(crew_.solo);
-                if(coop_&&!networkDrive_){
-                    blocked=false;
-                    for(int j=0;j<crew_.count;++j)blocked|=bound(crew_.seats[j].input);
-                }
-                bool* setting[]={&s.weather,&s.fps,&s.cameraFx,&s.classicHud};
-                const char* title[]={"Weather","FPS","Camera FX","Classic HUD"};
-                bool locked=(i==0&&(networkDrive_||net_.stage!=Room::Idle))||(i==3&&content.fullHud);
-                if(!locked&&!blocked&&b.hit(key)){
-                    *setting[i]=!*setting[i];
-                    if(i==0){sim_.handling(s.classicHandling,s.weather);if(coop_)team_.handling(s.classicHandling,s.weather);}
-                    ++uiEvent_;persist();
-                }
-                ui_.actionLabels[i]="F"+std::to_string(6+i)+"   "+title[i]+"   "+
-                    (locked?(i==0?"Host controlled":"Custom"):blocked?"Key in use":*setting[i]?"On":"Off");
-            }
-        }
-    }
+#include "PopupInput.inl"
     if(b.hit(VK_F2)) {profile_.settings.fps=!profile_.settings.fps; persist();}
     if(b.hit(VK_ESCAPE)||b.pad(XINPUT_GAMEPAD_START)||
         (screen_!=Screen::Driving&&b.pad(XINPUT_GAMEPAD_B))) {
@@ -776,7 +767,7 @@ void Game::update(const Buttons& b,double dt) {
     if(change&&(screen_==Screen::Network||screen_==Screen::Vehicle||screen_==Screen::Seat||screen_==Screen::Lobby||screen_==Screen::Controls)&&
        current.rows[focus_].adjustable) {activate(change);++uiEvent_;return;}
     if(change&&screen_==Screen::Settings&&focus_<12) {settings(focus_,change);++uiEvent_;}
-    if(change&&screen_==Screen::Display&&focus_<2) {displayChoice(focus_,change);++uiEvent_;}
+    if(change&&screen_==Screen::Display&&current.rows[focus_].adjustable) {activate(change);++uiEvent_;}
     if(change&&screen_==Screen::Garage&&focus_<total-1) {activate(change); ++uiEvent_;}
     if(change&&screen_==Screen::Records&&focus_==0) {activate();++uiEvent_;}
     if(b.hit(VK_RETURN)||b.pad(XINPUT_GAMEPAD_A)) {++uiEvent_;activate();}
@@ -815,6 +806,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
     const float night=world_.night();
     const bool lights=view.menu?night>.32f:beams(night);
     vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
+    world_.reflect(view,visibleTraffic_,vehicles_);
     if(lights) vehicles_.headlights(view.s,view.lateral,view.yaw,night,&visibleTraffic_);
     vehicles_.beginCars(night);
     for(const auto& car:visibleTraffic_) {
@@ -834,6 +826,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         vehicles_.draw(own,view.s,night,view.quality,true,view.steer,false,!view.menu&&camera==2);
     }
     glDisable(GL_TEXTURE_2D);
+    world_.atmosphere(view);
     if(camera==0)visibleTraffic_.push_back(own);
     world_.precipitation(view,visibleTraffic_);
     if(camera==0)visibleTraffic_.pop_back();
@@ -873,7 +866,7 @@ void Game::render(float dt) {
     RoadView view;
     view.dt=haveRun_&&screen_!=Screen::Driving?0:dt;
     const auto& s=profile_.settings;
-    view.quality=s.quality; view.weather=s.weather;view.cameraFx=s.cameraFx;
+    view.quality=s.quality; view.setEffects(s.disabledEffects); view.weather=s.weather;view.cameraFx=s.cameraFx;
     view.camera=s.camera;
     view.firstPersonFov=static_cast<float>(s.firstPersonFov);
     view.chaseFov=static_cast<float>(s.chaseFov);
@@ -1255,6 +1248,42 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     };
     report<<"GPU "<<reinterpret_cast<const char*>(glGetString(GL_RENDERER))
           <<" / OpenGL "<<reinterpret_cast<const char*>(glGetString(GL_VERSION))<<'\n';
+    // Standalone hidden benchmark only. Never change a player's saved options.
+    if(profileOnly&&std::getenv("REVLINE_EFFECT_STUDY")){
+        desktop_.display(false,1920,1080);
+        ui_.resize(desktop_.width,desktop_.height);
+        report<<"MSAA "<<desktop_.msaa<<'\n';
+        const bool captures=std::getenv("REVLINE_CAPTURE_STUDY");
+        if(captures)showroom_=true; // hide only the menu layer
+        const char* names[]={"complete","no-bloom","no-volume","no-grade","no-planar","no-pbr","no-instances","all-disabled","instances-only"};
+        const unsigned masks[]={0,1,2,4,8,16,32,63,31};
+        for(int i=0;i<9;++i){
+            RoadView v;
+            v.quality=3;v.speed=63;v.lateral=-1.75f;v.setEffects(masks[i]);
+            for(double distance:{5740.,6530.,118.,1650.}){
+                if(!captures&&distance!=5740.)continue;
+                v.s=distance;
+                world_.useView(0);world_.resetCamera();
+                v.dt=0;
+                for(int j=0;j<(captures?3:30);++j)frame(v,true);
+                const auto& fx=world_.graphics.stats;
+                const auto& batch=world_.instances.stats;
+                unsigned active=fx.bloom+2*fx.volume+4*fx.grade+8*fx.planar+16*world_.ultra.pbrReady+32*batch.active;
+                report<<names[i]<<" at "<<distance<<" active "<<active<<" draws "<<batch.draws<<" uploaded "<<batch.uploads<<'\n';
+                const unsigned expected=std::getenv("REVLINE_LEGACY_GL")?0:
+                    ((world_.rain()<.11f?55u:63u)&~masks[i]);
+                check(active==expected&&!batch.uploads,"requested passes active and warm buffers reused");
+                if(captures){
+                    check(desktop_.capture(directory/(std::string(names[i])+"-"+std::to_string(int(distance))+".bmp")),"capture effect");
+                }else {
+                    v.dt=1.f/60;
+                    profileRender(report,desktop_.width,desktop_.height,3,[&]{v.s+=v.speed/60.;frame(v,true);},names[i]);
+                }
+                check(glGetError()==GL_NO_ERROR,"effect switch and resolve");
+            }
+        }
+        return pass;
+    }
     const auto benchmark=[&] {
         const auto bench=[&](int w,int h,int q) {
             desktop_.display(false,w,h);
@@ -1264,6 +1293,13 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
             world_.resetCamera();
             for(int n=0;n<(smoke_?2:30);++n) frame(view,true);
             check(world_.rain()>.75f&&world_.night()>.7f,"benchmark exercises wet highway at night");
+            const auto& fx=world_.graphics.stats;
+            const auto& batch=world_.instances.stats;
+            report<<"Graphics q="<<q<<" instances="<<batch.active<<" draws="<<batch.draws
+                  <<" submitted="<<batch.submitted<<" culled="<<batch.culled<<" uploads="<<batch.uploads
+                  <<" bytes="<<batch.residentBytes<<" pbr="<<world_.ultra.pbrReady
+                  <<" mirror="<<fx.planar<<" cars="<<fx.reflectedCars<<" bloom="<<fx.bloom
+                  <<" grade="<<fx.grade<<" volume="<<fx.volume<<" lamps="<<fx.lights<<'\n';
             if(q==3){
                 report<<"Ultra material path "<<(world_.ultra.ready?"active":"legacy")<<'\n';
                 if(!profileOnly){
@@ -1401,6 +1437,7 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(profile_.settings.weather!=weather,"mod action changes solo weather");
         press(VK_F6);press(VK_ESCAPE);
         check(!ui_.popup&&screen_==Screen::Driving&&profile_.settings.weather==weather,"popup closes without pausing");
+#include "PopupVerify.inl"
         content.fullHud=full;content.elements=std::move(saved);
     }
     Buttons throttle; throttle.held['W']=true;
@@ -1539,6 +1576,19 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
     press(VK_LEFT);
     check(profile_.settings.quality==cycle(oldQuality,-1,4),"graphics setting changes through real menu input");
     check(snapshot(L"08-settings.bmp"),"settings and graphics value render");
+    press(VK_DOWN);press(VK_RETURN);
+    for(int i=0;i<3;++i)press(VK_DOWN);
+    const unsigned beforeMask=profile_.settings.disabledEffects;
+    for(int i=0;i<6;++i){
+        press(VK_RIGHT);
+        Profile readBack(directory/L"test-profile.txt");
+        check(screen_==Screen::Display&&readBack.load()&&readBack.settings.disabledEffects==(beforeMask^(1u<<i))&&
+              readBack.achievements==profile_.achievements,"independent visual preference persists without changing achievements");
+        press(VK_LEFT);
+        if(i<5)press(VK_DOWN);
+    }
+    check(profile_.settings.disabledEffects==beforeMask&&snapshot(L"08-effects.bmp"),"graphics choices round-trip");
+    press(VK_ESCAPE);
     press(VK_ESCAPE);press(VK_ESCAPE);
     check(screen_==Screen::Driving,"settings returns to paused run, then resumes");
     press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);press(VK_ESCAPE);
@@ -1727,6 +1777,7 @@ int main(int count,char** args) try {
         auto testPath=output/L"test-profile.txt";
         median::Profile reset(testPath);
         reset.settings.volume=0;
+        if(std::getenv("REVLINE_TEST_MSAA"))reset.settings.quality=3;
         if(!reset.save()) return 2;
         median::Game game(testPath);
         if(!game.open(true)) {

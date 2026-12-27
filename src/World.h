@@ -1,5 +1,7 @@
 #pragma once
 #include "Ultra.h"
+#include "Graphics.h"
+#include "Instances.h"
 
 #include "GameTypes.h"
 
@@ -15,6 +17,15 @@ struct RoadView {
     float speed = 0.0f;
     float steer = 0.0f;
     bool cameraFx=true;
+    unsigned disabledEffects{};
+    bool instancing=true,pbr=true;
+    void setEffects(unsigned mask) {
+        disabledEffects=mask;
+        pbr=!(mask&16u);instancing=!(mask&32u);
+    }
+    bool effect(unsigned bit) const {
+        return quality>=Graphics::minimum(bit)&&!(disabledEffects&(1u<<bit));
+    }
     float loadSide{},loadLong{},heave{};
     float impact = 0.0f;
     float dt = 1.0f / 60.0f;
@@ -79,6 +90,11 @@ public:
     float eyeOffsetZ()const{return float(cameraOrigin_-eyeS_);}
     float eyeHeight()const{return eyeY_;}
     Ultra ultra;
+    Graphics graphics;
+    void reflect(const RoadView&,const std::vector<Car>&,class Vehicles&,int viewerSeat=-1);
+    void atmosphere(const RoadView&);
+    std::array<std::array<float,4>,6> atmosphereLights(double s) const;
+    Instances instances;
     WorldRenderer() = default;
     WorldRenderer(const WorldRenderer&) = delete;
     WorldRenderer& operator=(const WorldRenderer&) = delete;
@@ -108,6 +124,7 @@ private:
         std::int64_t index = 0;
         unsigned list = 0;
         int detail = -1;
+        bool instanced{};
         std::uint64_t stamp{};
     };
 

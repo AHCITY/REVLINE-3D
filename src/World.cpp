@@ -6,7 +6,11 @@
 #define NOMINMAX
 #endif
 #include <SDL3/SDL_opengl.h>
+#include <SDL3/SDL.h>
 #include "Mipmaps.h"
+#include "PBRShaders.h"
+#include <cstdio>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -43,6 +47,11 @@ Rgb blend(Rgb a, Rgb b, float t) {
 }
 
 Rgb shade(Rgb a, float value) { return {a.r * value, a.g * value, a.b * value}; }
+} // namespace
+
+#include "Instances.inl"
+
+namespace {
 
 void color(Rgb c, float alpha = 1.0f) { glColor4f(c.r, c.g, c.b, alpha); }
 void point(float x, float y, float z) { glVertex3f(x, y, z); }
@@ -88,8 +97,17 @@ void quad(float x0,float y0,float z0,float x1,float y1,float z1,
     point(x0,y0,z0); point(x1,y1,z1); point(x2,y2,z2); point(x3,y3,z3);
 }
 
+// Only tagged Ultra lists need per-primitive material changes.
+thread_local bool tagProps=false;
 void box(float x, float y, float z, float width, float height, float depth, Rgb c) {
+    if(auto* batch=inst::recording){
+        batch->add(inst::Solid,x,y,z,width,height,depth,c);
+        return;
+    }
     const float l=x-width*.5f, r=x+width*.5f, b=z-depth*.5f, f=z+depth*.5f, t=y+height;
+    // The compatibility shader derives normals from geometry. The X
+    // component identifies the same material as the instanced path.
+    if(tagProps)glNormal3f(1,0,0);
     color(c);
     quad(l,y,f,r,y,f,r,t,f,l,t,f);
     color(shade(c,.72f));
@@ -101,6 +119,7 @@ void box(float x, float y, float z, float width, float height, float depth, Rgb 
     quad(l,t,f,r,t,f,r,t,b,l,t,b);
     color(shade(c,.46f));
     quad(l,y,b,r,y,b,r,y,f,l,y,f);
+    if(tagProps)glNormal3f(0,0,0);
 }
 
 struct Strip {
@@ -206,6 +225,16 @@ float treeHeight(std::uint32_t seed) { return content.treeScale*(4.2f+random(see
 void conifer(float x,float y,float z,float height,std::uint32_t seed) {
     const float w = height * (.19f + random(seed+8)*.1f);
     box(x,y,z,.22f,height*.47f,.22f,rgb(72,65,64));
+    if(auto* batch=inst::recording){
+        const int layers=batch->coarse?1:3;
+        for(int i=0;i<layers;++i){
+            const float radius=w*(1.f-.19f*i);
+            const auto pine=shade(hexRgb(content.foliage),.82f+random(seed+i)*.31f);
+            batch->add(inst::Needles,x,y+height*(.22f+.17f*i),z,
+                       radius,height*(batch->coarse?.8f:.46f),radius,pine);
+        }
+        return;
+    }
     for (int level=0; level<3; ++level) {
         const float width = w * (1.0f - level*.19f);
         const float low = y + height*(.22f + level*.17f), high = y + height*(.68f + level*.17f);
@@ -340,10 +369,16 @@ void facade(float x,float z,int side,float w,float d,float low,float high,
     const float a=x+side*(.5f-from)*w,b=x+side*(.5f-to)*w;
     const float front=z+d*.5f+offset,inner=x-side*(w*.5f+offset);
     float nearZ=z+(.5f-from)*d,farZ=z+(.5f-to)*d;
+    if(auto* batch=inst::recording){
+        batch->add(inst::PanePair,a,low,front,b-a,high-low,farZ-nearZ,paint,inner,nearZ);
+        return;
+    }
+    if(tagProps)glNormal3f(2,0,0);
     color(paint);
     quad(a,low,front,b,low,front,b,high,front,a,high,front);
     color(shade(paint,.86f));
     quad(inner,low,nearZ,inner,low,farZ,inner,high,farZ,inner,high,nearZ);
+    if(tagProps)glNormal3f(0,0,0);
 }
 
 void warehouse(float x,float z,int side,float night,int quality) {
@@ -849,6 +884,10 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     if(!sector.list) return;
     sector.index=index;
     sector.detail=quality;
+    const auto slot=std::size_t(&sector-sectors_.data());
+    sector.instanced=instances.stats.active;
+    tagProps=quality==3&&!sector.instanced;
+    if(sector.instanced)instances.capture(slot,quality==0);
     const double start=index*sectorLength, end=start+sectorLength;
     const float dark=nightAt(start+sectorLength*.5);
     const int region=district(start+sectorLength*.5);
@@ -863,6 +902,8 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     const auto pavementAt=[](double s) { return blend(hexRgb(content.asphalt),rgb(41,51,68),nightAt(s)); };
 
     glNewList(sector.list,GL_COMPILE);
+    glPushAttrib(GL_CURRENT_BIT);
+    glNormal3f(0,1,0);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D,asphalt_);
     constexpr std::array<float,15> edges={0,.59f,.91f,1.75f,2.58f,2.94f,3.5f,4.09f,
@@ -896,6 +937,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     }
     glDisable(GL_TEXTURE_2D);
 
+    glNormal3f(0,0,0);
     glBegin(GL_QUADS);
     for(double s=start;s<end;s+=step) {
         const double next=s+step;
@@ -1176,10 +1218,17 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         glEnd();
         glPopMatrix();
     }
+    glPopAttrib();
     glEndList();
+    tagProps=false;
+    // A failed upload disables capture, so this retry emits a complete list.
+    if(sector.instanced&&!instances.upload(slot))compileSector(sector,index,quality);
 }
 
 void WorldRenderer::drawLandmarks(double s,double originS,float distance,int quality) {
+    static_assert(std::tuple_size<decltype(sectors_)>::value==64);
+    instances.beginPass();
+    ultra.beginScenery();
     const auto first=static_cast<std::int64_t>(std::floor((s-75)/sectorLength));
     const auto last=static_cast<std::int64_t>(std::floor((s+distance)/sectorLength));
     for(auto index=first;index<=last;++index) {
@@ -1195,16 +1244,23 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
             if(candidate.stamp<chosen->stamp) chosen=&candidate;
         }
         auto& sector=*chosen;
-        if(!sector.list || sector.index!=index || sector.detail!=detail) compileSector(sector,index,detail);
+        const auto slot=std::size_t(chosen-sectors_.data());
+        if(!sector.list || sector.index!=index || sector.detail!=detail ||
+           sector.instanced!=instances.stats.active || (sector.instanced&&!instances.resident(slot)))
+            compileSector(sector,index,detail);
         sector.stamp=++access_;
         if(sector.list) {
+            const float x=static_cast<float>(roadCenter(index*sectorLength)-cameraOriginX_);
+            const float z=trackZ(index*sectorLength,originS);
+            if(sector.instanced)instances.queue(slot,x,z);
             glPushMatrix();
-            glTranslatef(static_cast<float>(roadCenter(index*sectorLength)-cameraOriginX_),
-                         0,trackZ(index*sectorLength,originS));
+            glTranslatef(x,0,z);
             glCallList(sector.list);
             glPopMatrix();
         }
     }
+    ultra.endScenery();
+    instances.draw(ultra,tangentX_,tangentY_,distance);
 }
 
 WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) const {
@@ -1218,6 +1274,22 @@ WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) co
     float weight=1-smooth(.12f,.5f,float(std::abs(here-s)/((b-a)*10.)));
     return {trackX(here,i%8==0?7.82f:-7.82f,origin),trackZ(here,origin),
             weight*exposureAt(here),district(here)==4};
+}
+
+std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) const {
+    std::array<std::array<float,4>,6> lights{};
+    if(night_<.04f)return lights;
+    int count=0;
+    const auto start=static_cast<std::int64_t>(std::floor((s-18)/10.));
+    for(auto tick=start;tick<start+21&&count<6;++tick){
+        if(!hasLamp(tick))continue;
+        const double at=tick*10.;
+        float strength=night_*exposureAt(at)*(1-smooth(75,100,float(at-s)));
+        if(strength<=0)continue;
+        lights[count++]={trackX(at,tick%8==0?7.82f:-7.82f,s),5.75f,trackZ(at,s),
+                         district(at)==4?-strength:strength};
+    }
+    return lights;
 }
 
 void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
@@ -1337,6 +1409,9 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     const GLfloat fog[]={sky.r,sky.g,sky.b,1};
     glFogfv(GL_FOG_COLOR,fog);
     glHint(GL_FOG_HINT,quality>=2 ? GL_NICEST : GL_FASTEST);
+    ultra.pbrRequested=view.pbr;
+    instances.beginFrame(quality>=2&&view.instancing);
+    graphics.begin(view,width,height);
     if(ultra.enable(quality==3))ultra.frame(night_,rain_,districtWeight(view.s,isHarbor));
     drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
@@ -1390,6 +1465,8 @@ void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const
 }
 
 void WorldRenderer::release() {
+    instances.release();
+    graphics.release();
     ultra.release();
     for(auto& sector:sectors_) {
         if(sector.list) glDeleteLists(sector.list,1);

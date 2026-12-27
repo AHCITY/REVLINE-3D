@@ -290,7 +290,7 @@ void Game::renderTeam(float dt) {
         v.dt=(live||networkDrive_)?dt:0;v.s=car.s;v.lateral=car.x;v.yaw=car.yaw;
         v.speed=p.speed;v.steer=p.steer;v.impact=p.impact;
         v.cameraFx=s.cameraFx;v.loadSide=p.lateralG;v.loadLong=p.longitudinalG;v.heave=d.motion.lift;
-        v.camera=state_[i].camera;v.quality=s.quality;v.weather=networkDrive_?net_.weather:s.weather;
+        v.camera=state_[i].camera;v.quality=s.quality;v.setEffects(s.disabledEffects);v.weather=networkDrive_?net_.weather:s.weather;
         v.firstPersonFov=static_cast<float>(s.firstPersonFov);v.chaseFov=static_cast<float>(s.chaseFov);
         v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=networkDrive_?1:n;v.car=&models_[k];
         glScissor(v.viewportX,v.viewportY,tile.w,tile.h);
@@ -300,6 +300,7 @@ void Game::renderTeam(float dt) {
         vehicles_.useCar(k);
         vehicles_.setFrame(team_.elapsed,car.paint);
         vehicles_.setMotion(d.motion,lights(k),d.flash>0);
+        world_.reflect(v,visibleTraffic_,vehicles_,k);
         // Project the shared lamp states from their own model-space origins.
         // Draw the viewer last to restore its traffic illumination parameters.
         for(int a=1;a<=n;++a) {
@@ -337,6 +338,7 @@ void Game::renderTeam(float dt) {
         const int camera=world_.cameraIndex();
         if(camera==0||camera==2) vehicles_.draw(car,v.s,night,v.quality,true,p.steer,false,camera==2);
         glDisable(GL_TEXTURE_2D);
+        world_.atmosphere(v);
         world_.precipitation(v,visibleTraffic_);
         if(camera==1) {
             auto cabin=p;cabin.s=v.s;cabin.x=v.lateral;cabin.yaw=v.yaw;
@@ -362,6 +364,7 @@ void Game::renderTeam(float dt) {
                 }
                 r.showFps=s.fps;
                 panel.connection=net_.status();
+
                 if(!connected(crew_.solo.device,desktop_.keys))panel.connection="Reconnect controller";
             }
             int marks=0;

@@ -193,7 +193,32 @@ Each element takes `layer,type,field,x,y,width,height,RRGGBB,opacity,maximum`. C
 
 - Use panel with a dash as the field, label with printable ASCII up to 64 characters without commas, or text with telemetry. Text height is 10–128.
 - Use bar, lights or dial for numeric telemetry. Dials are square, at least 48 units wide. Telemetry includes speed (km/h), mph, rpm, gear, distance (km), time (seconds), integrity (percent), score, best, chain, combo, load (lateral g), fps and district (text only).
-- Popup actions are weather (F6), fps (F7), camera_fx (F8) and layout (F9, Classic HUD). Each may appear once. Keys assigned to driving take priority. Online weather belongs to the host. Replacement layouts lock the Classic switch. Actions update saved preferences. Packages cannot run scripts, intercept arbitrary controls or issue system commands.
+### Interactive popups
+
+Try [Pit panel](examples/pit.panel/mod.ini) on a build with interactive popups. This is an optional API 2 extension. The previous 2.2.0 release supports the older `popup,action` format. Keep that syntax for packages targeting older players.
+
+**F10** opens and closes the panel while driving. Click a control, drag a slider, or use **Tab** and **Shift+Tab** to focus a control. **Enter** activates a toggle or button. **Left/Right** and **−/+** step a slider. **Home/End** jump to its limits. **Escape** always closes the panel first. Driving bindings take priority for every local player. Use the keyboard if left click controls a car. The car keeps moving while the panel is open.
+
+Use `popup` for the centered canvas. Use `popup@tl`, `popup@tc`, `popup@tr`, `popup@cl`, `popup@cc`, `popup@cr`, `popup@bl`, `popup@bc` or `popup@br` to anchor a group to a viewport corner or edge. On a right anchor x is the inset from the right edge. On a bottom anchor y is the inset from the bottom. A centered axis uses the original canvas coordinates. Each view scales the same 1280×720 design, including split screen.
+
+```ini
+element=popup@br,glass,-,28,28,312,138,142135,246,1
+element=popup@br,toggle,local.speed_mph,44,108,280,36,76F3BF,255,1
+element=popup@br,slider,engine,44,44,280,52,76F3BF,255,1
+element=hud,text,mph,60,350,100,32,FFFFFF,255,1,local.speed_mph,1,1
+```
+
+| Type | Field | Behavior |
+| --- | --- | --- |
+| `glass` | `-` | Translucent tinted gradient and light-catching edges. Use `panel` for a flat fill. |
+| `action`, `toggle` | `weather`, `fps`, `camera_fx`, `layout` | Quick keys F6 through F9 respectively. Online weather is locked. A replacement HUD locks the Classic layout switch. |
+| `slider` | `master`, `engine`, `cockpit_fov`, `chase_fov` | Audio ranges from 0 to 100 percent, cockpit from 50 to 95 degrees, chase from 45 to 80 degrees. |
+| `toggle`, `slider` | `local.name` | A package-private number starts at zero and lasts for this session. Toggle values are 0 or 1 and sliders run from 0 to 100. Use the field as numeric telemetry or in a visibility condition. |
+| `button` | `close` | Dismisses the popup. |
+
+Names after `local.` use 1–20 lowercase letters, digits or underscores. Use a single control per target. Keep new switches and buttons at least 104×22, and sliders at least 104×32. The last numeric field stays 1 for controls. The game owns their ranges, labels and bindings. Controls draw over decoration, with the last matching control receiving clicks. Leave room for race warnings and avoid overlapping controls.
+
+Only visuals accept visibility conditions. Controls cannot issue commands, request arbitrary keys, synthesize input, write files or change network rules. Built-in settings use the normal profile save path. Slider drags update live and save once on release.
 
 ## API 2 · Vehicle finishes and sound
 
