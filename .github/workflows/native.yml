@@ -41,6 +41,7 @@ jobs:
       - name: Confirm Mesa ran the new graphics passes
         if: runner.os == 'Linux'
         run: |
+          grep -iE 'graphics|shader|ultra|pbr|error|compile' build/Testing/Temporary/LastTest.log | tail -80 || true
           grep 'Graphics q=' build/qa-game/Verification.txt
           grep -Eq 'Graphics q=3 instances=1 draws=[1-9].*pbr=1 mirror=1 .*bloom=1 grade=1 volume=1' build/qa-game/Verification.txt
       - name: Repeat native modded join, results and shutdown

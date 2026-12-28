@@ -163,7 +163,7 @@ void quad(){
 struct Graphics::Backend {
     Api gl;
     Program highlights,filter,volume,combine,road;
-    bool enabled{},packed{},depthOK{};
+    bool enabled{},packed{},depthOK{},copyDepth{};
     unsigned stamp{};
     Buffers* active{};
     std::array<Buffers,4> pool;
@@ -171,7 +171,11 @@ struct Graphics::Backend {
         if(!gl.load())return;
         GLint depth=0,stencil=0;
         glGetIntegerv(GL_DEPTH_BITS,&depth);glGetIntegerv(GL_STENCIL_BITS,&stencil);
-        depthOK=depth==24;packed=stencil==8;
+        GLint samples=0;glGetIntegerv(GL_SAMPLES,&samples);
+        SDL_Log("Graphics framebuffer depth %d stencil %d samples %d",depth,stencil,samples);
+        depthOK=depth==24||(samples<=1&&depth>=16);
+        copyDepth=depth!=24;
+        packed=stencil==8&&depth==24;
         enabled=combine.load(gl,composite);
         highlights.load(gl,extract);filter.load(gl,blur);
         if(depthOK)volume.load(gl,scatter);
@@ -314,7 +318,13 @@ void WorldRenderer::atmosphere(const RoadView& v){
     gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,b.scene.fbo);
     gl.BlitFramebuffer(x,y,x+w,y+h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     if(volume){
-        gl.BlitFramebuffer(x,y,x+w,y+h,0,0,w,h,GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+        if(g->copyDepth){
+            // Single-sample desktop visuals may have a different depth format
+            // than the resolve target. Texture copy allows format conversion.
+            gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+            gl.texture(0,b.scene.depth);
+            glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,w,h);
+        }else gl.BlitFramebuffer(x,y,x+w,y+h,0,0,w,h,GL_DEPTH_BUFFER_BIT,GL_NEAREST);
     }
     gl.BindFramebuffer(GL_FRAMEBUFFER,0);
     glDisable(GL_BLEND);glDisable(GL_FOG);glDisable(GL_DEPTH_TEST);

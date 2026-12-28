@@ -166,8 +166,8 @@ void main(){
         float contactWeight=1.-smoothstep(.34,1.56,dot(contact,contact));
         float under=rounded(p,vec2(.89,2.06),.44+light.z);
         float t=sat(dot(p,paint.xy)/max(.01,dot(paint.xy,paint.xy)));
-        float cast=rounded(p-paint.xy*t,vec2(.87,1.98),.14+t*paint.z+light.z);
-        float occlusion=max(under*.56,cast*paint.w);
+        float castShadow=rounded(p-paint.xy*t,vec2(.87,1.98),.14+t*paint.z+light.z);
+        float occlusion=max(under*.56,castShadow*paint.w);
         occlusion=mix(occlusion,.83,contactWeight*light.x);
         gl_FragColor=vec4(.013,.017,.024,occlusion*road*light.y);
     }
