@@ -10,8 +10,9 @@ for kind in game manager; do
         for i in {1..60}; do grep -q '^WINDOW=' "$kind.log" && break; sleep .025; done
         win=$(sed -n 's/^WINDOW=//p' "$kind.log")
         xprop -id "$win" WM_CLASS | grep -F "$id"
-        xprop -id "$win" _NET_WM_ICON > "$kind.icon"
-        grep -q '256 x 256' "$kind.icon"
+        xprop -len 262152 -id "$win" -f _NET_WM_ICON 32c _NET_WM_ICON > "$kind.icon"
+        head -c 120 "$kind.icon"; echo
+        grep -Eq '= 256, 256,|256 x 256' "$kind.icon"
         wait "$pid"
     else
         WAYLAND_DEBUG=client ./build/PlatformTest --icon-$kind 2>"$kind.log"
