@@ -306,6 +306,27 @@ class Online final : public Link {
                 if(stop)break;
             }
         }catch(const std::exception&){state("!Online connection failed");}
+        // Keep channels and their owners alive while SCTP drains the final
+        // room packets. Destruction alone forces remoteClose immediately.
+        // One deadline for all peers, including a disconnected remote.
+        try{
+            for(auto& entry:peers){
+                auto& pc=entry.second->pc;
+                pc->resetCallbacks();
+                pc->close();
+            }
+            if(socket)socket->close();
+            const auto deadline=Clock::now()+250ms;
+            while(Clock::now()<deadline){
+                const bool waiting=std::any_of(peers.begin(),peers.end(),[](const auto& entry){
+                    return entry.second->pc->state()!=rtc::PeerConnection::State::Closed;
+                });
+                if(!waiting&&(!socket||socket->isClosed()))break;
+                std::this_thread::sleep_for(2ms);
+            }
+        }catch(const std::exception&){
+            // The peer destructors still release a failed transport.
+        }
         peers.clear();
         socket.reset();
     }

@@ -177,7 +177,10 @@ int run(std::string role,const std::string& code,const std::string& ip){
         std::this_thread::sleep_for(5ms);
     }
     auto ok=(!host||hostDone)&&(!guest||guestDone);
-    g.close();h.close();
+    std::cout<<"Closing guest"<<std::endl;
+    g.close();
+    std::cout<<"Closing host"<<std::endl;
+    h.close();
     std::cout<<(ok?"Drive finished":"Drive failed")<<" "<<role<<" in "<<elapsed()<<" ms"<<std::endl;
     return ok?0:1;
 }
