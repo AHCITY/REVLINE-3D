@@ -220,6 +220,7 @@ void go(std::string tab){
         else if(section=="Library"||section=="Favorites"){
             // A newly hidden grid must not keep launching thumbnail renders.
             gallery.retain({});
+            warmedView.clear();warmed.clear();
             for(auto i=images.begin();i!=images.end();){
                 if(i->first!=hero&&!i->second.id)i=images.erase(i);
                 else ++i;

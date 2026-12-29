@@ -69,7 +69,7 @@ constexpr ImU32 shade=IM_COL32(10,16,23,200);
 struct Texture {
     GLuint id=0;
     int w=0,h=0;
-    Uint64 loaded=0;bool failed=false;
+    Uint64 loaded=0,lastView=0;bool failed=false;
     Texture()=default;
     Texture(const Texture&)=delete;
     ~Texture() {if(id) glDeleteTextures(1,&id);}
@@ -89,6 +89,9 @@ struct App {
     Library& lib;
     SDL_Window* window;
     Gallery gallery;
+    std::string warmedView;
+    std::set<std::string> warmed;
+    static constexpr size_t eagerLimit=1024;
     std::map<std::string,Texture> images,icons;
     std::shared_ptr<Dialog> dialog;
     ImFont *regular,*bold,*baseBold{};
@@ -132,7 +135,7 @@ struct App {
     void refresh() {
         choices.clear();browser.rebuild(lib);reloadProfiles();
         gallery.reset(lib);
-        images.clear(); hero.clear(); problem.clear();
+        warmedView.clear(); warmed.clear(); images.clear(); hero.clear(); problem.clear();
         page=0; reveal=true;
     }
     void choose(const std::string& id) {
@@ -245,6 +248,10 @@ struct App {
         for(auto& result:gallery.consume()) {
             if(result.key==hero) problem=result.error;
             if(auto item=images.find(result.key);item!=images.end()){
+                if(!result.image.width&&result.error.empty()){
+                    images.erase(item);
+                    continue;
+                }
                 item->second.failed=!result.error.empty();
                 item->second.set(result.image);
             }

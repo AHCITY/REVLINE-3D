@@ -195,7 +195,7 @@ Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
     auto orient=rotation(bytes,count);
     return resizeRGBA(pixels.get(),w,h,maxEdge,orient);
 }
-Image preview(const Library& lib,const std::string& id,int page,const std::function<bool()>& cancelled) {
+Image preview(const Library& lib,const std::string& id,int page,const std::function<bool()>& cancelled,bool artOnly) {
     require(plain(lib.home,true)&&plain(lib.cache,true)&&plain(lib.root,true),"Invalid library path.");
     auto& p=lib.items.at(id);
     require(p.problem.empty(),p.problem);
@@ -218,6 +218,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
             return img;
         } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
     }
+    if(artOnly)return {};
     std::string order, signature="v4|"+id+"|"+stamp(lib.game);
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
@@ -254,35 +255,44 @@ void Gallery::reset(const Library& library) {
     snapshot=std::make_shared<const Library>(library);
     cv.notify_one();
 }
-void Gallery::request(const std::string& key,const std::string& id,int page) {
+void Gallery::request(const std::string& key,const std::string& id,int page,bool background) {
     std::lock_guard lock(mutex);
     // Keep quick scrolls and arrow-key repeats from launching hidden games.
-    auto ready=std::chrono::steady_clock::now()+std::chrono::milliseconds(page<0?85:30);
-    Job job{generation,snapshot,key,id,page,ready};
+    auto ready=std::chrono::steady_clock::now()+std::chrono::milliseconds(page<0?0:30);
+    Job job{generation,snapshot,key,id,page,ready,background};
     if (page>=0) {
         if(activePage>=0&&activeKey!=key)discard=true;
         jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](auto& j){return j.page>=0;}),jobs.end());
         jobs.push_front(std::move(job));
-    } else jobs.push_back(std::move(job));
+    } else if(background) jobs.push_back(std::move(job));
+    else jobs.insert(std::find_if(jobs.begin(),jobs.end(),[](auto& j){return j.page<0;}),std::move(job));
     cv.notify_one();
 }
-void Gallery::retain(const std::set<std::string>& visible) {
+void Gallery::retain(const std::set<std::string>& visible,const std::set<std::string>& warm) {
     std::lock_guard lock(mutex);
-    if(activePage<0&&!activeKey.empty()&&!visible.count(activeKey))discard=true;
+    if(activePage<0&&!activeKey.empty()&&!visible.count(activeKey)&&!warm.count(activeKey))discard=true;
     jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](auto& job){
-        return job.page<0&&!visible.count(job.key);
+        return job.page<0&&!visible.count(job.key)&&!warm.count(job.key);
     }),jobs.end());
+    if(!warm.empty()&&!jobs.empty()&&jobs.front().background){
+        auto next=std::find_if(jobs.begin(),jobs.end(),[&](auto& j){return visible.count(j.key);});
+        if(next!=jobs.end()){
+            next->background=false;
+            std::iter_swap(next,jobs.begin());
+        }
+    }
 }
 std::deque<Result> Gallery::consume() {
     std::deque<Result> out;
     std::lock_guard lock(mutex);
     results.swap(out);
+    cv.notify_one();
     return out;
 }
 void Gallery::run() {
     for (;;) {
         std::unique_lock lock(mutex);
-        cv.wait(lock,[this]{return stop||!jobs.empty();});
+        cv.wait(lock,[this]{return stop||(!jobs.empty()&&results.size()<12);});
         if (stop) return;
         const auto ready=jobs.front().ready;
         if(std::chrono::steady_clock::now()<ready){cv.wait_until(lock,ready);continue;}
@@ -292,7 +302,7 @@ void Gallery::run() {
         Result result;
         result.key=job.key;
         auto stale=[&]{return discard||generation!=job.generation;};
-        try { result.image=preview(*job.library,job.id,job.page,stale); }
+        try { result.image=preview(*job.library,job.id,job.page,stale,job.background); }
         catch (const std::exception& error) { result.error=error.what(); }
         lock.lock();
         activeKey.clear();activePage=-1;

@@ -14,7 +14,7 @@ struct Image {
     std::vector<unsigned char> rgba;
 };
 Image decode(const unsigned char* bytes,size_t count,int maxEdge);
-Image preview(const Library&,const std::string& id,int page,const std::function<bool()>& cancelled);
+Image preview(const Library&,const std::string& id,int page,const std::function<bool()>& cancelled,bool artOnly=false);
 struct Result {
     std::string key;
     Image image;
@@ -28,6 +28,7 @@ class Gallery {
         std::string key,id;
         int page;
         std::chrono::steady_clock::time_point ready;
+        bool background;
     };
     std::mutex mutex;
     std::condition_variable cv;
@@ -45,8 +46,8 @@ public:
     Gallery();
     ~Gallery();
     void reset(const Library&);
-    void request(const std::string& key,const std::string& id,int page);
-    void retain(const std::set<std::string>& visible);
+    void request(const std::string& key,const std::string& id,int page,bool background=false);
+    void retain(const std::set<std::string>& visible,const std::set<std::string>& warm={});
     std::deque<Result> consume();
 };
 } // namespace manager

@@ -86,6 +86,8 @@ void browse(float x,float w,float h) {
     }
     int gallerySize=grid?(cw*scale*SDL_GetWindowPixelDensity(window)>375?-3:-2):-1;
     if(saver&&grid)gallerySize=-4;
+    const std::string prefix=grid?(saver?"lite:":gallerySize==-3?"hd:":"g:"):"t:";
+    if(warmedView!=prefix){warmed.clear();warmedView=prefix;}
     ImGuiListClipper clip;
     clip.Begin((int(ids.size())+cols-1)/cols,step*scale);
     std::string change,star;
@@ -96,7 +98,7 @@ void browse(float x,float w,float h) {
             if(i>=int(ids.size())) break;
             float left=x+cell*col, bottom=y+step-(grid?gap:4);
             auto& id=ids[i];auto& p=lib.items.at(id);
-            auto key=std::string(grid?(saver?"lite:":gallerySize==-3?"hd:":"g:"):"t:")+id;
+            auto key=prefix+id;
             visible.insert(key);
             if(images.try_emplace(key).second)gallery.request(key,id,gallerySize);
             ui::PushID(id.c_str());ui::SetCursorScreenPos(pt(left,y));
@@ -108,6 +110,7 @@ void browse(float x,float w,float h) {
             rect(left,y,cw,bottom-y,tint(base,id==selected?hoverTint:edge,motion.hover),6);
             float inset=grid?2:9,iy=grid?y+2:y+(bottom-y-ph)/2,iw=grid?cw-4:ph*1.7f;
             auto& texture=images.at(key);
+            texture.lastView=SDL_GetTicks();
             if(texture.id)image(texture,left+inset,iy,iw,ph,IM_COL32(255,255,255,int(160+95*entrance(texture.loaded))));
             else if(!texture.failed)skeleton(left+inset,iy,iw,ph);
             else image(icons.at("package"),left+inset+iw/2-12,iy+ph/2-12,24,24,muted);
@@ -138,9 +141,38 @@ void browse(float x,float w,float h) {
         ui::SetCursorScreenPos(pt(x,y));ui::Dummy(pt(1,step));
     }
     ui::EndChild();
-    gallery.retain(visible);
-    for(auto i=images.begin();i!=images.end();) {
-        if(i->first!=hero&&!visible.count(i->first))i=images.erase(i);else ++i;
+    // Warm packaged artwork once per view. Never launch hidden games for unseen cards.
+    if(lib.items.size()<=eagerLimit&&warmed.empty()){
+        warmed.insert(prefix);
+        for(const auto& [id,p]:lib.items){
+            if(!p.problem.empty()||(p.gallery.empty()&&(grid||p.icon.empty())))continue;
+            const auto key=prefix+id;
+            warmed.insert(key);
+            if(images.try_emplace(key).second)gallery.request(key,id,gallerySize,true);
+        }
+    }
+    gallery.retain(visible,warmed);
+    // Keep decoded cards across scrolling, filters and tab switches. Protect the current frame.
+    size_t bytes=0;
+    std::vector<std::pair<Uint64,std::string>> inactive;
+    for(auto i=images.begin();i!=images.end();){
+        auto& t=i->second;
+        if(i->first!=hero){
+            if(!t.id&&!visible.count(i->first)&&!warmed.count(i->first)){i=images.erase(i);continue;}
+            bytes+=size_t(t.w)*t.h*4;
+            if(t.id&&!visible.count(i->first))inactive.emplace_back(t.lastView,i->first);
+        }
+        ++i;
+    }
+    const size_t budget=(saver?32u:96u)<<20;
+    if(bytes>budget){
+        std::sort(inactive.begin(),inactive.end());
+        for(const auto& entry:inactive){
+            const auto& t=images.at(entry.second);
+            bytes-=size_t(t.w)*t.h*4;
+            images.erase(entry.second);
+            if(bytes<=budget)break;
+        }
     }
     if(!change.empty())toggle(change);
     if(!star.empty())favorite(star);
