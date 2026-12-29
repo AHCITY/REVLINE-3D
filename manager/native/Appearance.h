@@ -1,5 +1,6 @@
 #pragma once
 #include "Library.h"
+#include "InstalledFonts.h"
 #include "Paths.h"
 #include <sstream>
 #include <array>
@@ -94,7 +95,7 @@ struct Theme {
             else if(key=="alternate_accent") result.alternateAccent=color(value);
             else if(key=="alternate_background") result.alternateBackground=color(value);
             else if(key=="font") {
-                require(value=="Barlow"||value=="System"||value=="Mono","Unknown font family.");
+                require(knownFamily(value),"Unknown font family.");
                 result.font=value;
             } else if(key=="tabs") {
                 Names order;

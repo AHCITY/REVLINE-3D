@@ -10,12 +10,13 @@ bool animating=false;
 struct Motion {float hover=0,press=0;int frame=0;};
 std::unordered_map<ImGuiID,Motion> motion;
 float entrance(Uint64 start) {
-    if(!start)return 1;
+    if(!start||reducedMotion)return 1;
     float t=std::min(1.f,float(SDL_GetTicks()-start)/165.f);
     if(t<1)animating=true;
     return 1-(1-t)*(1-t)*(1-t);
 }
 Motion feedback(bool hover,bool down) {
+    if(reducedMotion)return {float(hover),float(down),ui::GetFrameCount()};
     auto id=ui::GetItemID();
     auto it=motion.find(id);
     if(!hover&&!down&&it==motion.end())return {};
@@ -32,10 +33,24 @@ Motion feedback(bool hover,bool down) {
 }
 void spinner(float x,float y,float radius,ImU32 ink) {
     auto draw=ui::GetWindowDrawList();
-    const float a=float(SDL_GetTicks()%1050)*.005984f;
+    const float a=reducedMotion?0:float(SDL_GetTicks()%1050)*.005984f;
     draw->AddCircle(pt(x,y),radius*scale,tint(rail,ink,.22f),30,2*scale);
     draw->PathArcTo(pt(x,y),radius*scale,a,a+4.1f,24);
     draw->PathStroke(ink,0,2*scale);
+    if(!reducedMotion)animating=true;
+}
+void skeleton(float x,float y,float w,float h){
+    rect(x,y,w,h,rail,5);
+    if(reducedMotion){image(icons.at("photo"),x+w/2-10,y+h/2-10,20,20,muted);return;}
+    // One moving highlight per visible tile while it waits for the worker.
+    const float t=float(SDL_GetTicks()%1300)/1300.f;
+    float center=x+(t*1.8f-.4f)*w;
+    auto dl=ui::GetWindowDrawList();
+    auto glow=tint(rail,white,.095f);
+    dl->PushClipRect(pt(x,y),pt(x+w,y+h),true);
+    dl->AddRectFilledMultiColor(pt(center-w*.4f,y),pt(center,y+h),rail,glow,glow,rail);
+    dl->AddRectFilledMultiColor(pt(center,y),pt(center+w*.4f,y+h),glow,rail,rail,glow);
+    dl->PopClipRect();
     animating=true;
 }
 void confirm(std::string heading,std::string body,std::string button,std::function<void()> accept) {

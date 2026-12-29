@@ -8,7 +8,6 @@ permissions:
   contents: read
 jobs:
   native:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Patch 2.2.0 sport paddles and network HUD') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -26,7 +25,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri
+          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri desktop-file-utils
       - name: Configure
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
@@ -63,12 +62,27 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             7z x ../build/Revline-*.zip
             ./Revline/RevlineManager.exe --verify check
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
           else
             tar xzf ../build/Revline-*.tar.gz
             ldd Revline/Revline
             ldd Revline/RevlineManager
+            printf '%s\n' ember.gt pit.panel > Revline/examples/check.txt
+            REVLINE_COCKPIT_QA=1 SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=x11 xvfb-run -a ./Revline/Revline --preview-set "$PWD/Revline/examples/check.txt" "$PWD/cockpit-test" ember.gt
+            test -s cockpit-test/mounts-2.bmp
+            test -s cockpit-test/panel.bmp
+            export XDG_DATA_HOME="$RUNNER_TEMP/Revline icons"
+            ./Revline/install-icons.sh
+            desktop-file-validate "$XDG_DATA_HOME/applications/"*.desktop
+            for exe in Revline RevlineManager; do
+              cmp "Revline/assets/$exe.png" "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.ahcity.$exe.png"
+            done
+            if grep -q 'Icon load failed' ../build/Testing/Temporary/LastTest.log; then exit 1; fi
             ./Revline/RevlineManager --verify check
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
           fi
           test -s Revline/examples/ember.gt/ember.obj
@@ -142,7 +156,7 @@ jobs:
           raise SystemExit(0 if passed else 1)
   release:
     needs: [native, crossplay]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.2.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -156,72 +170,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          win=Revline-2.2.0-Windows-x64.zip
-          linux=Revline-2.2.0-Linux-x86_64.tar.gz
+          win=Revline-2.3.0-Windows-x64.zip
+          linux=Revline-2.3.0-Linux-x86_64.tar.gz
           sha256sum -c "$win.sha256" "$linux.sha256"
           cat > notes.md <<'NOTES'
-          ## What's new
-          - Ultra now adds vehicle paint finishes, stronger ground contact and wet-road lamp reflections. High and lower retain their existing rendering paths.
-          - Earn 20 local achievements in solo Flow and Rush. Chain overtakes, complete clean runs and master close passes. Unlocks fade quietly and your total appears in Local Records.
-          - Modders can customize vehicle materials, engine audio and driving HUDs. See Modding.md and the included Ember GT and Relay HUD examples.
-          ## Fixes
-          - Restored independent engine audio for all two to four local split-screen drivers in Classic and Dynamic audio modes.
-          - Improved hood camera clearance, reduced tire scrub volume and refined multiplayer room settings.
-          ## Install
-          Extract your platform archive into a fresh folder. Both builds include Content Manager. Keep matching versions and gameplay mods for crossplay. Achievements are stored locally with your profile. Practice and multiplayer do not unlock them.
+          ## Graphics
+          - High adds instanced scenery, bloom and color grading. Ultra adds PBR materials, wet-road planar reflections and volumetric lighting.
+          - Open Settings > Display to switch individual effects off. Low and Standard keep the lightweight renderer.
+          ## Modding and Content Manager
+          - Updated Modding API 2 with custom steering wheels, dashboard attachments, cabin controls and bounded, interactive HUD panels. See Modding.md, Ember GT and Pit Panel.
+          - Content Manager adds lazy image loading, more font choices and customizable interface settings.
+          ## Installation
+          Extract into a fresh folder. Use matching builds and gameplay mods for multiplayer. Linux includes distinct game and manager icons. Run ./install-icons.sh from the extracted folder for application menu and Wayland integration.
+          Existing profiles and older mod formats remain supported. Handling is unchanged.
           NOTES
-          gh release create v2.2.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Revline 2.2.0" \
+          gh release create v2.3.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Revline 2.3.0" \
             --notes-file notes.md \
             "$win" "$win.sha256" "$linux" "$linux.sha256"
-
-  patch-build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Patch 2.2.0 sport paddles and network HUD'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-2022]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Linux build and test tools
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri
-      - name: Configure
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --parallel 4
-      - run: cmake --build build --target portable
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Revline-${{ runner.os }}
-          path: build/Revline-*
-          if-no-files-found: error
-          compression-level: 0
-  patch-publish:
-    needs: patch-build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: Revline-*
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release view v2.2.0 --json body --jq .body > notes.md
-          sed -i 's/^- Modders can/- Updated Modding API 2. Modders can/' notes.md
-          gh release upload v2.2.0 Revline-2.2.0-* --clobber
-          gh release edit v2.2.0 --notes-file notes.md

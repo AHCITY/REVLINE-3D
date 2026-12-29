@@ -27,7 +27,9 @@ vec3 bright(vec2 st){
     // Soft threshold retains saturated brake lights with low perceived luma.
     float t=mix(.84,.67,weather.x)-.15*red;
     float energy=smoothstep(t-.09,t+.10,peak);
-    return c*c*energy;
+    // Avoid blooming broad mid-bright panels under daylight exposure.
+    float neutral=smoothstep(.72,.97,peak);
+    return c*c*energy*mix(neutral,1.,max(red,weather.x));
 }
 void main(){
     vec2 d=texel.xy*.5;
@@ -58,6 +60,13 @@ void main(){
     if(sun.z>.001) {
         // Visibility along the ray to the projected disc. Only far-depth sky
         // contributes. A near receiver limits the length of the scattering path.
+        // The mountain backdrop is drawn without depth writes. Use a
+        // filtered disk sample as well as depth to avoid shafts through it.
+        vec2 radius=vec2(.006)/max(texel.zw,vec2(.1));
+        vec3 disk=texture2D(image,sun.xy+radius).rgb+texture2D(image,sun.xy-radius).rgb;
+        disk+=texture2D(image,sun.xy+vec2(radius.x,-radius.y)).rgb;
+        disk+=texture2D(image,sun.xy+vec2(-radius.x,radius.y)).rgb;
+        float source=smoothstep(.43,.83,dot(disk,vec3(.09,.13,.03)));
         vec2 toward=sun.xy-uv;
         vec2 p=uv;
         float visible=0.;
@@ -67,7 +76,7 @@ void main(){
         }
         float angle=length(toward*texel.zw);
         float phase=1./(1.+18.*angle*angle);
-        light+=vec3(1.,.78,.52)*sun.z*phase*visible*.0625*(1.-exp(-.019*limit))*.255;
+        light+=vec3(1.,.78,.52)*sun.z*source*phase*visible*.0625*(1.-exp(-.019*limit))*.255;
     }
     // Integrate six local downlights analytically along a finite eye ray.
     // The soft density kernel vanishes at 5.8 m. The visible surface clips

@@ -284,6 +284,8 @@ struct Loader {
         return m;
     }
 
+    #include "CockpitMounts.inl"
+
     void load(Content& next,const Manifest& m) {
         modern=m.api==2;
         CarTuning local;
@@ -378,7 +380,10 @@ struct Loader {
         // Manifest validation binds each finish to one model in this package.
         // Apply after model construction so declaration order cannot erase it.
         for(const auto& [key,v]:m.entries) {
-            if(key.rfind("finish.",0)==0) setFinish(addedCar?next.garage.back().car:next.player,key,v);
+            if(key.rfind("finish.",0)==0) {
+                auto& target=addedCar?next.garage.back().car:next.player;
+                if(!mountCockpit(target,key,v))setFinish(target,key,v);
+            }
             else if(key.rfind("fleet.",0)==0) setFinish(next.traffic.at(key[6]-'0'),key,v);
         }
         if(m.gameplay) {

@@ -484,8 +484,9 @@ MenuView Game::menu() const {
         for(unsigned i=0;i<6;++i){
             const bool ultra=Graphics::minimum(i)==3;
             const bool available=s.quality>=Graphics::minimum(i);
-            view.rows.push_back(choice(labels[i],(s.disabledEffects&(1u<<i))?"Off":
-                available?"On":ultra?"Ultra only":"High / Ultra",tips[i]));
+            const bool enabled=!(s.disabledEffects&(1u<<i));
+            view.rows.push_back(choice(labels[i],!enabled?"Off":available?"On":
+                ultra?"On at Ultra":"On at High+",tips[i]));
         }
         view.rows.push_back(row("Back","Return to general settings."));
         view.tip="Effects change immediately. Your choices carry across presets.";
@@ -1224,6 +1225,23 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         world_.resetCamera();
         render(1.f/60);
         ok&=desktop_.capture(path/L"cockpit.bmp");
+        if(std::getenv("REVLINE_COCKPIT_QA")){
+            profile_.settings.quality=3;
+            profile_.settings.firstPersonFov=95;
+            for(int i=0;i<3;++i){
+                sim_.player.s=i==2?6530:118;
+                sim_.player.steer=float(i-1);
+                previous_=sim_.player;
+                world_.resetCamera();
+                render(1.f/60);
+                ok&=desktop_.capture(path/("mounts-"+std::to_string(i)+".bmp"));
+            }
+            if(!content.elements.empty()){
+                Buttons open;open.pressed[VK_F10]=true;update(open,1./60);
+                render(1.f/60);
+                ok&=ui_.popup&&desktop_.capture(path/"panel.bmp");
+            }
+        }
     }
     if(!thumbnail&&!content.stages.empty()) {
         for(size_t i=0;i<content.stages.size();++i) {

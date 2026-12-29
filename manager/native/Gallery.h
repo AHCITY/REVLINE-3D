@@ -2,6 +2,7 @@
 #include "Library.h"
 #include <atomic>
 #include <condition_variable>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -26,6 +27,7 @@ class Gallery {
         std::shared_ptr<const Library> library;
         std::string key,id;
         int page;
+        std::chrono::steady_clock::time_point ready;
     };
     std::mutex mutex;
     std::condition_variable cv;
@@ -33,6 +35,9 @@ class Gallery {
     std::deque<Job> jobs;
     std::deque<Result> results;
     std::atomic<unsigned> generation{0};
+    std::atomic<bool> discard{false};
+    std::string activeKey;
+    int activePage=-1;
     bool stop=false;
     std::thread worker;
     void run();

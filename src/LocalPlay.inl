@@ -294,6 +294,7 @@ void Game::renderTeam(float dt) {
         v.firstPersonFov=static_cast<float>(s.firstPersonFov);v.chaseFov=static_cast<float>(s.chaseFov);
         v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=networkDrive_?1:n;v.car=&models_[k];
         glScissor(v.viewportX,v.viewportY,tile.w,tile.h);
+        vehicles_.useCar(k);
         if(v.camera==1)vehicles_.wings(visibleTraffic_,v.s,v.lateral,v.yaw,v.viewportX,v.viewportY);
         world_.draw(v,tile.w,tile.h);
         const float night=world_.night();

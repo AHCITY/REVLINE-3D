@@ -1,3 +1,4 @@
+#include "AppIcon.h"
 #include "Desktop.h"
 
 #include <SDL3/SDL_opengl.h>
@@ -79,6 +80,7 @@ bool Desktop::open(bool hiddenWindow,int w,int h,bool ultra) {
     hidden=hiddenWindow;
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL,"1");
+    revicon::identify(false);
     video_=SDL_InitSubSystem(SDL_INIT_VIDEO);
     if(!video_) return false;
 
@@ -106,6 +108,7 @@ bool Desktop::open(bool hiddenWindow,int w,int h,bool ultra) {
         return true;
     };
     if(!(ultra&&create(4))&&!create(0))return false;
+    revicon::apply(window,false);
     if(!hidden) {
         SDL_SetWindowMinimumSize(window,640,360);
         if(!SDL_ShowWindow(window)) return false;
@@ -236,6 +239,7 @@ bool Desktop::applyDisplay(const DisplayConfig& config) {
             }
             SDL_DestroyWindow(window);
             window=fresh;
+            revicon::apply(window,false);
         } else if(!SDL_SetWindowSize(window,w,h)||!SDL_SyncWindow(window)) return false;
         // GLX and EGL can retain the old drawable until the first swap. Hidden
         // captures never present frames through the normal driving loop.

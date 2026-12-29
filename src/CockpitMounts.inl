@@ -1,0 +1,138 @@
+// Member functions of Loader. Reuse the bounded local OBJ reader, cache,
+// package budgets and network digest for every cockpit attachment.
+static void wheelSilhouette(const Mesh& data,const std::string& file) {
+    // Bounded front projection at 8 mm spacing. Count *distinct* coverage so
+    // thousands of coincident, microscopic or edge-on triangles cannot pass.
+    constexpr int n=52;
+    std::array<unsigned char,n*n> mask{};
+    auto edge=[](Vertex a,Vertex b,float x,float y){
+        return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
+    };
+    auto cell=[](float a){return std::clamp(int(a*125.f+26),0,51);};
+    for(const auto& t:*data) {
+        auto a=t.v[0],b=t.v[1],c=t.v[2];
+        float area=edge(a,b,c.x,c.y);
+        if(std::abs(area)<1e-9f)continue;
+        if(area<0)std::swap(a,b);
+        int first=cell(std::min({a.x,b.x,c.x})),last=cell(std::max({a.x,b.x,c.x}));
+        int low=cell(std::min({a.y,b.y,c.y})),high=cell(std::max({a.y,b.y,c.y}));
+        for(int j=low;j<=high;++j)for(int i=first;i<=last;++i){
+            float x=(i-25.5f)*.008f,y=(j-25.5f)*.008f;
+            if(edge(a,b,x,y)>=0&&edge(b,c,x,y)>=0&&edge(c,a,x,y)>=0)
+                mask[j*n+i]=1;
+        }
+    }
+    int open=0;
+    for(int y=34;y<44;++y)for(int x=16;x<36;++x)open+=!mask[y*n+x];
+    require(open>=96,file+" blocks the instrument sight line");
+    std::array<int,n*n> queue{};
+    int head=0,tail=0;
+    auto visit=[&](int x,int y){
+        if(x<0||y<0||x>=n||y>=n||!mask[y*n+x])return;
+        mask[y*n+x]=0;
+        queue[tail++]=y*n+x;
+    };
+    for(int y=24;y<28;++y)for(int x=24;x<28;++x)visit(x,y);
+    require(tail>=4,file+" needs a steering hub at the origin");
+    int left=0,right=0,top=n,bottom=0;
+    while(head<tail){
+        int p=queue[head++],x=p%n,y=p/n;
+        left+=x<12;right+=x>=40;
+        top=std::min(y,top);bottom=std::max(y,bottom);
+        for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)visit(x+i,y+j);
+    }
+    require(tail>=185&&left>=24&&right>=24&&bottom-top>=13,
+            file+" needs visible left and right grips joined to the steering hub");
+}
+
+Mesh cockpitMesh(const std::string& file,bool steering) {
+    auto data=mesh(file);
+    require(data->size()<=(steering?4096u:512u),
+            file+" exceeds the "+(steering?"4096 wheel":"512 dashboard")+" triangle limit");
+    float base=1;
+    for(const auto& tri:*data){
+        require((tri.rgb&0xff000000u)!=0x02000000u,"Cockpit geometry cannot be emissive.");
+        for(auto v:tri.v){
+            if(steering){
+                // A cylinder around the steering axis still fits at full lock.
+                require(v.x*v.x+v.y*v.y<=.207f*.207f&&std::abs(v.z)<=.045f,
+                        file+" must fit a 207 mm radius and +/-45 mm depth around the hub");
+            }else{
+                require(std::abs(v.x)<=.06f&&std::abs(v.z)<=.06f&&v.x*v.x+v.z*v.z<=.066f*.066f&&
+                        v.y>=0&&v.y<=.12f,file+" prop needs a 120 mm box, radius <=66 mm and base at y=0");
+                base=std::min(base,v.y);
+            }
+        }
+    }
+    if(steering)wheelSilhouette(data,file);
+    else require(base<=.001f,file+" needs a base at y=0");
+    return data;
+}
+
+bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
+    if(k=="finish.steering_obj"){
+        car.steeringMesh=cockpitMesh(v,true);
+        return true;
+    }
+    if(k!="finish.dash_item"&&k!="finish.shifter"&&k!="finish.pedals"&&
+       k!="finish.mirrors"&&k!="finish.glass_tint")return false;
+    const auto a=split(v,',');
+    if(k=="finish.dash_item"){
+        require(a.size()==8,"finish.dash_item expects type,source,x,y,z,scale,yaw,RRGGBB");
+        CarModel::DashItem item;
+        using Kind=CarModel::DashItem::Kind;
+        if(a[0]=="prop"){
+            item.kind=Kind::Prop;
+            item.mesh=cockpitMesh(a[1],false);
+        }else if(a[0]=="sticker"){
+            item.kind=Kind::Sticker;
+            require(a[1].size()<=12&&a[1].find_first_not_of(' ')!=std::string::npos&&
+                a[1].find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")==std::string::npos,
+                "Sticker text must use 1-12 uppercase letters, digits or spaces.");
+            item.label=a[1];
+        }else if(a[0]=="gauge"){
+            item.kind=Kind::Gauge;
+            require(a[1]=="RPM"||a[1]=="SPEED"||a[1]=="LOAD","Gauge must read RPM, SPEED or LOAD.");
+            item.label=a[1];
+        }else throw std::runtime_error("Unknown dash mount. Use prop, sticker or gauge.");
+        item.x=value(a[2],-.68,.55);
+        require(item.x<=-.61f||item.x>=-.05f,"Keep dashboard items outside the instrument cluster.");
+        item.y=value(a[3],0,.025);
+        item.z=value(a[4],-.95,-.72);
+        item.scale=value(a[5],.6,1.2);
+        item.angle=value(a[6],-45,45);
+        item.color=color(a[7]);
+        for(auto& prior:car.dashItems){
+            float x=prior.x-item.x,z=prior.z-item.z;
+            float spacing=.066f*(prior.scale+item.scale);
+            require(x*x+z*z>=spacing*spacing,"Separate dashboard mounts to avoid overlap.");
+        }
+        car.dashItems.push_back(std::move(item));
+    }else if(k=="finish.shifter"){
+        require(a.size()==3,"finish.shifter expects dx,dy,dz");
+        car.shifter=true;
+        car.shifterX=value(a[0],-.08,.10);
+        car.shifterY=value(a[1],-.03,.05);
+        car.shifterZ=value(a[2],-.10,.11);
+    }else if(k=="finish.pedals"){
+        require(a.size()==4,"finish.pedals expects dx,dy,dz,scale");
+        car.pedals=true;
+        car.pedalX=value(a[0],-.05,.045);
+        car.pedalY=value(a[1],-.04,.08);
+        car.pedalZ=value(a[2],-.06,.10);
+        car.pedalScale=value(a[3],.7,1.2);
+    }else if(k=="finish.mirrors"){
+        require(a.size()==5,"finish.mirrors expects outward,dy,dz,scale,yaw");
+        car.mirrors=true;
+        car.mirrorX=value(a[0],-.05,.08);
+        car.mirrorY=value(a[1],-.035,.075);
+        car.mirrorZ=value(a[2],-.09,.08);
+        car.mirrorScale=value(a[3],.85,1.2);
+        car.mirrorYaw=value(a[4],-12,12);
+    }else{
+        require(a.size()==2,"finish.glass_tint expects RRGGBB,opacity");
+        car.glassTint=color(a[0]);
+        car.tintAlpha=value(a[1],0,.22);
+    }
+    return true;
+}

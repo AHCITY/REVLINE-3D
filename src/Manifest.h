@@ -28,6 +28,8 @@ struct Manifest {
 // Errors identify the offending declaration or graph edge via std::runtime_error.
 Manifest parseManifest(const std::string& text);
 bool synchronizedKey(const std::string& key);
+// Shared by game and Manager import/export. A label or gauge name is never a filename.
+std::string cockpitAsset(const std::string& key,const std::string& value);
 
 // The caller chooses available packages. A managed game can only resolve IDs in
 // its launch set, whereas a Manager may add required packages from the library.

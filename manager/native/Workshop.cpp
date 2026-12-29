@@ -67,6 +67,7 @@ std::string starter(const std::string& id,const std::string& kind) {
 std::set<std::string> assets(const median::Manifest& m,bool media) {
     std::set<std::string> files;
     for(auto& [key,value]:m.entries) {
+        if(auto file=median::cockpitAsset(key,value);!file.empty())files.insert(file);
         bool car=key=="car"||key=="player"||key.rfind("traffic.",0)==0;
         bool gallery=key=="x.previews"||key=="x.cover"||key=="x.icon";
         bool audio=key.rfind("audio.",0)==0;

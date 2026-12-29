@@ -201,7 +201,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
     require(p.problem.empty(),p.problem);
     require(plain(p.images,true),"Missing or linked preview directory.");
     bool small=page<0;
-    const int limit=page==-1?192:page==-2?384:page==-3?640:1600;
+    const int limit=page==-1?192:page==-2?384:page==-3?640:page==-4?256:1600;
     const auto suffix="|area2:"+std::to_string(limit);
     Names candidates;
     if (page==-1&&!p.icon.empty()) candidates.push_back(p.icon);
@@ -252,11 +252,15 @@ void Gallery::reset(const Library& library) {
     ++generation;
     jobs.clear(); results.clear();
     snapshot=std::make_shared<const Library>(library);
+    cv.notify_one();
 }
 void Gallery::request(const std::string& key,const std::string& id,int page) {
     std::lock_guard lock(mutex);
-    Job job{generation,snapshot,key,id,page};
+    // Keep quick scrolls and arrow-key repeats from launching hidden games.
+    auto ready=std::chrono::steady_clock::now()+std::chrono::milliseconds(page<0?85:30);
+    Job job{generation,snapshot,key,id,page,ready};
     if (page>=0) {
+        if(activePage>=0&&activeKey!=key)discard=true;
         jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](auto& j){return j.page>=0;}),jobs.end());
         jobs.push_front(std::move(job));
     } else jobs.push_back(std::move(job));
@@ -264,6 +268,7 @@ void Gallery::request(const std::string& key,const std::string& id,int page) {
 }
 void Gallery::retain(const std::set<std::string>& visible) {
     std::lock_guard lock(mutex);
+    if(activePage<0&&!activeKey.empty()&&!visible.count(activeKey))discard=true;
     jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](auto& job){
         return job.page<0&&!visible.count(job.key);
     }),jobs.end());
@@ -279,14 +284,18 @@ void Gallery::run() {
         std::unique_lock lock(mutex);
         cv.wait(lock,[this]{return stop||!jobs.empty();});
         if (stop) return;
+        const auto ready=jobs.front().ready;
+        if(std::chrono::steady_clock::now()<ready){cv.wait_until(lock,ready);continue;}
         auto job=std::move(jobs.front()); jobs.pop_front();
+        activeKey=job.key;activePage=job.page;discard=false;
         lock.unlock();
         Result result;
         result.key=job.key;
-        auto stale=[&]{return generation!=job.generation;};
+        auto stale=[&]{return discard||generation!=job.generation;};
         try { result.image=preview(*job.library,job.id,job.page,stale); }
         catch (const std::exception& error) { result.error=error.what(); }
         lock.lock();
+        activeKey.clear();activePage=-1;
         if (stale()) continue;
         results.push_back(std::move(result));
         lock.unlock();

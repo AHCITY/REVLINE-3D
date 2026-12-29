@@ -1,4 +1,5 @@
 #include "Gallery.h"
+#include "Appearance.h"
 #include "Content.h"
 #include <chrono>
 #include <sstream>
@@ -31,6 +32,13 @@ void zip(const fs::path& file,const char* name,const std::string& text) {
 void verify(const fs::path& out,Library& lib,bool display) {
     std::ofstream log(out/"manager.txt");
     log<<"Seeded "<<lib.items.size()<<std::endl;
+    for(auto& f:faces)require(Theme::parse(std::string("format=1\nfont=")+f.name).font==f.name,"Manager family round-trip");
+    rejects([]{Theme::parse("format=1\nfont=../sample.ttf");});
+    require(!standaloneTTF("truncated")&&!standaloneTTF(std::string(8192,'\0')),"Invalid TTF accepted");
+    auto bundled=lib.game.parent_path()/"assets"/"Barlow-Regular.ttf";
+    require(standaloneTTF(read(bundled,8u<<20)),"Valid bundled typeface rejected");
+    require(!installedFont(bundled,{lib.home}),"Font outside designated folder accepted");
+    log<<"PASS typeface allowlist, bounds and location checks"<<std::endl;
     for(auto id:{"amber.dials","lightweight","sprint.gt"}) {
         lib.resolve({id});
         if(!lib.enabled(id)) lib.toggle(id);

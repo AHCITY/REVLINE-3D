@@ -301,6 +301,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         for(auto& [key,value]:p.manifest.entries) {
             if(key.rfind("audio.",0)==0)expect(value);
             if(key=="prop") expect(split(value,',').at(0));
+            if(auto file=median::cockpitAsset(key,value);!file.empty())expect(file);
             if(key=="car"||key=="player"||key.rfind("traffic.",0)==0) {
                 auto parts=split(value,',');
                 require(parts.size()>=2,"Expected a vehicle filename.");

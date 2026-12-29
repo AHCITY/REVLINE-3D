@@ -121,6 +121,8 @@ bool accepts(const Requirement& requirement,const Manifest& installed) {
     return matches(requirement.range,&version);
 }
 const std::set<std::string> tuning={"power","brakes","grip","steering","drag","wet_loss"};
+const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","finish.shifter",
+    "finish.pedals","finish.glass_tint","finish.mirrors"};
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
@@ -134,6 +136,7 @@ const std::map<std::string,std::string> domains={
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
 };
 std::string domain(const std::string& key) {
+    if(cockpit.count(key))return "vehicle";
     if(tuning.count(key)||(begins(key,"vehicle.")&&tuning.count(key.substr(8)))) return "physics";
     if(begins(key,"finish.")||begins(key,"fleet.")) {
         const bool fleet=begins(key,"fleet.");
@@ -187,6 +190,16 @@ bool contains(const std::vector<Requirement>& reqs,const std::string& id) {
 }
 } // namespace
 
+std::string cockpitAsset(const std::string& key,const std::string& value) {
+    if(key=="finish.steering_obj")return value;
+    if(key=="finish.dash_item"){
+        const auto a=parts(value,',',true);
+        check(a.size()==8,"finish.dash_item expects type,source,x,y,z,scale,yaw,RRGGBB.");
+        if(a[0]=="prop")return a[1];
+    }
+    return {};
+}
+
 bool synchronizedKey(const std::string& key) {
     auto category=domain(key);
     return key=="prop"||category=="vehicle"||category=="traffic"||category=="map"||
@@ -206,7 +219,7 @@ Manifest parseManifest(const std::string& text) {
         check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
         auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
         check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
-        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage")
+        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="finish.dash_item")
             check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
         m.entries.emplace_back(std::move(key),std::move(value));
     }
@@ -222,6 +235,9 @@ Manifest parseManifest(const std::string& text) {
     const Version engine(std::to_string(REV_MAJOR)+"."+std::to_string(REV_MINOR)+"."+std::to_string(REV_PATCH));
     std::set<std::string> declared;
     const bool car=fields.count("car"),player=fields.count("player");
+    check(!fields.count("finish.steering_obj")||!fields.count("finish.steering"),
+          "Choose either finish.steering or finish.steering_obj.");
+    unsigned int dashItems=0;
     for(auto& [key,value]:m.entries) {
         if(key=="x.min_version") {
             auto nums=parts(value,'.');
@@ -267,6 +283,17 @@ Manifest parseManifest(const std::string& text) {
         // Garage entries into a conflict just because both specify a finish.
         if(begins(key,"finish.")) {
             check(m.api==2&&car!=player,key+" requires API 2 with either car or player.");
+            if(cockpit.count(key)){
+                check(engine.compare(Version("2.3.0"))>=0,key+" requires Revline 2.3.0 or later.");
+                if(key=="finish.dash_item"){
+                    check(++dashItems<=6,"At most six finish.dash_item mounts are allowed.");
+                    check(!fields.count("finish.accessory")||fields.at("finish.accessory")=="none",
+                          "Use finish.dash_item or finish.accessory, not both.");
+                }
+                auto file=cockpitAsset(key,value);
+                if(!file.empty())check(token(file)&&file.size()>4&&file.substr(file.size()-4)==".obj",
+                                       key+" requires a local .obj filename.");
+            }
             continue;
         }
         if(begins(key,"fleet.")) {

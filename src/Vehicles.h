@@ -41,6 +41,10 @@ private:
     unsigned compileModel(const CarModel& model);
     void compileCar(int i);
     void releaseTeam();
+    struct CabinPart { Mesh mesh; unsigned paint{},trim{},list{}; };
+    mutable std::array<CabinPart,32> cabinParts_{};
+    mutable unsigned nextCabinPart_{};
+    void cabinPart(const Mesh& source,unsigned paint,unsigned trimColor,float shade)const;
     int seat_{-1};
     std::array<CarModel,4> team_{};
     std::array<unsigned,4> teamLists_{};

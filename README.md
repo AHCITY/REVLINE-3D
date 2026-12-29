@@ -2,13 +2,25 @@
 
 Race through six coastal districts from sunset into rain. Chain close overtakes for a higher score, drive solo, or share the highway with up to three friends in local split-screen.
 
-**[Download Revline 2.1](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
+**[Download Revline 2.3](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
 
 [![Kestrel R in the rain at Inner Harbor](docs/screenshots/harbor.webp)](docs/screenshots/harbor.png)
 
 Extract the full archive and run **Revline.exe** on Windows or **./Revline** on Linux. Choose Endless, 90-Second Rush or Practice. Use a keyboard, controllers or both.
 
 **Multiplayer** supports two to four PCs over LAN or online. Compete individually or drive for a shared score. For local play, choose **Split screen**.
+
+## Graphics and desktop integration
+
+Choose **High** for batched scenery, bloom and color grading. **Ultra** also enables PBR materials, wet-road reflections and volumetric light on supported hardware. Use **Settings > Display** for individual controls. Low and Standard skip these effects. For driver troubleshooting, set the environment variable `REVLINE_LEGACY_GL=1` before starting the game.
+
+The Linux build supplies separate window icons. Run `./install-icons.sh` once from the extracted folder for application menu and Wayland icons, without sudo. Repeat after moving the folder. The launchers use the current user’s XDG data directory.
+
+See [Modding.md](Modding.md) for the cockpit and popup controls in Modding API 2. Use the included Ember GT and Pit Panel examples to try them.
+
+## Content Manager preferences
+
+In Settings, select a typeface available on your computer or use the folder button to choose a standalone TrueType file (up to 8 MiB) in a system or user font directory. Custom fonts stay on this computer. Preferences include larger text, higher contrast, reduced motion, lighter thumbnails and double-click behavior. The Manager loads previews as needed.
 
 ## On the highway
 

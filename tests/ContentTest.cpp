@@ -100,6 +100,47 @@ int main() {
         bad(model+"budget.triangles=1");
         bad(model+"budget.mesh_bytes=4");
         fs::copy_file(root/"quick"/"sprint.obj",root/"bad"/"sprint.obj");
+        const auto cockpit=model+"vehicle.power=1\n";
+        const std::string wheel=
+            "v -.14 -.02 0\nv .14 -.02 0\nv .14 .02 0\nv -.14 .02 0\nf 1 2 3 4\n"
+            "v -.17 -.09 0\nv -.135 -.09 0\nv -.135 .09 0\nv -.17 .09 0\nf 5 6 7 8\n"
+            "v .135 -.09 0\nv .17 -.09 0\nv .17 .09 0\nv .135 .09 0\nf 9 10 11 12\n";
+        const std::string wheelKey="finish.steering_obj=wheel.obj\n";
+        const std::string dash="finish.dash_item=gauge,RPM,.03,0,-.82,1,-10,F1F2F3\n";
+        make("cabin",wheelKey+cockpit+dash+
+            "finish.dash_item=sticker,GT 2,.23,0,-.8,1,0,FFFFFF\n"
+            "finish.dash_item=prop,figure.obj,.45,0,-.9,1.2,45,FF7700\n"
+            "finish.shifter=.10,.05,.11\nfinish.pedals=0,0,0,.7\n"
+            "finish.glass_tint=000000,.22\nfinish.mirrors=.08,.075,-.09,.85,-12");
+        fs::copy_file(root/"quick"/"sprint.obj",root/"cabin"/"sprint.obj");
+        std::ofstream(root/"cabin"/"wheel.obj")<<wheel;
+        std::ofstream(root/"cabin"/"figure.obj")<<"v 0 0 0\nv .05 0 0\nv .02 .10 .01\nf 1 2 3\n";
+        auto cockpitId=mount("cabin\n");
+        auto driver=content.garage.at(1).car;
+        CHECK(driver.steeringMesh&&driver.steeringMesh->size()==6&&driver.dashItems.size()==3);
+        CHECK(driver.dashItems[0].label=="RPM"&&driver.dashItems[1].label=="GT 2"&&driver.dashItems[2].mesh);
+        CHECK(driver.mirrors&&driver.mirrorYaw==-12&&driver.glassTint==0&&driver.tintAlpha==.22f);
+        CHECK(driver.shifter&&driver.shifterX==.10f&&driver.pedals&&driver.pedalScale==.7f);
+        std::ofstream(root/"cabin"/"wheel.obj",std::ios::app)<<"# new revision\n";
+        CHECK(mount("cabin\n")!=cockpitId);
+        bad(cockpit+"finish.steering_obj=../wheel.obj");
+        for(auto obj:{"v 0 0 0\nv .001 0 0\nv 0 .001 0\nf 1 2 3\n",
+                      "v 0 0 0\nv .16 .16 0\nv 0 .1 0\nf 1 2 3\n",
+                      "v -.14 -.14 0\nv .14 -.14 0\nv .14 .14 0\nv -.14 .14 0\nf 1 2 3 4\n"}){
+            std::ofstream(root/"bad"/"wheel.obj")<<obj;
+            bad(cockpit+wheelKey);
+        }
+        std::ofstream(root/"bad"/"wheel.obj")<<wheel;
+        bad(cockpit+wheelKey+"finish.steering=sport");
+        bad(cockpit+dash+dash);
+        bad(cockpit+"finish.dash_item=gauge,RPM,-.34,0,-.8,1,0,FFFFFF");
+        bad(cockpit+"finish.dash_item=sticker,TOO LONG TO FIT,.1,0,-.8,1,0,FFFFFF");
+        bad(cockpit+"finish.dash_item=prop,wheel.obj,.1,0,-.8,1,0,FFFFFF");
+        bad(cockpit+"finish.mirrors=0,0,0,1,13");
+        bad(cockpit+"finish.shifter=-.081,0,0");
+        bad(cockpit+"finish.pedals=0,nan,0,1");
+        bad(cockpit+"finish.glass_tint=111111,.221");
+        std::cout<<"PASS cockpit mesh coverage, mounts, mirrored controls, bounded tint, shared identity and rollback\n";
         bad(model+"budget.triangles=1");
         bad(model+"budget.mesh_bytes=4");
         bad(model+"budget.mesh_bytes=33554433");

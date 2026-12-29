@@ -25,7 +25,8 @@ void Interface::modHud(const RunView& r) const {
             double n=e.conditionSlot>=0?popupState.items[e.conditionSlot].local:numeric(e.condition);
             if(n<e.low||n>e.high)continue;
         }
-        auto [x,y,w,h]=e.bounds(width_,height_);
+        const auto box=e.bounds(width_,height_);
+        const float x=box.x,y=box.y,w=box.w,h=box.h;
         auto c=e.rgba;const auto& f=e.field;
         if(e.kind=="panel"){rect(x,y,w,h,c);continue;}
         if(e.kind=="glass"){

@@ -1,3 +1,4 @@
+#include "AppIcon.h"
 #include "Gallery.h"
 #include "Appearance.h"
 #include "Search.h"
@@ -90,13 +91,16 @@ struct App {
     Gallery gallery;
     std::map<std::string,Texture> images,icons;
     std::shared_ptr<Dialog> dialog;
-    ImFont *regular,*bold;
+    ImFont *regular,*bold,*baseBold{};
+    bool reducedMotion=false,contrast=false,largerText=false,saver=false,doubleToggle=true;
+    bool showPreferences=false;
+    std::string customFace;
     std::string selected,category,status,hero,problem,reason;
     char search[128]{};
     int page=0;
     bool overPreview=false;
     bool details=false,onlyActive=false,reveal=true;
-    Uint64 expires=0;
+    Uint64 expires=0,selectionAt=0;
     bool styleDirty=true;
     float custom[3]{};
     float scale=1;
@@ -114,6 +118,7 @@ struct App {
         regular=font("Barlow-Regular.ttf");
         bold=font("Barlow-Bold.ttf");
         require(regular&&bold,"Cannot read Manager fonts.");
+        baseBold=bold;
         setup();
         if(!lib.activationProblem.empty())fail(lib.activationProblem,"Selection unavailable");
 #define LOAD(k) icons[#k].set(decode(icon::k,sizeof(icon::k),80))
@@ -132,7 +137,7 @@ struct App {
     }
     void choose(const std::string& id) {
         if(selected==id) return;
-        selected=id; page=0; details=false; status.clear();
+        selected=id; page=0; details=false; status.clear();selectionAt=SDL_GetTicks();
     }
     void pick(bool directory,const std::string& expected={}) {
         if(dialog) return;
@@ -141,7 +146,9 @@ struct App {
         auto ctx=new std::shared_ptr<Dialog>(dialog);
         static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj"}};
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
-        if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
+        static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
+        if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
+        else if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
         else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
         else SDL_ShowOpenFileDialog(picked,ctx,window,filters,1,nullptr,expected.empty());
     }
@@ -158,6 +165,13 @@ struct App {
         if(files.empty()) return;
         require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
+        if(expected=="@font"){
+            require(installedFont(path,fontRoots)&&standaloneTTF(read(path,8u<<20)),
+                    "Choose a trusted installed .ttf from a system or user Fonts folder. Standalone TrueType only, up to 8 MiB.");
+            customFace=path.u8string();
+            auto next=theme;next.font="Custom";
+            setTheme(next);saveState();go("Settings");return;
+        }
         if(expected=="@project"){setProject(path);return;}
         if(expected=="@profile"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvprofile")){
             auto name=profiles.importFile(path);reloadProfiles();go("Profiles");notify("Imported "+name);return;
@@ -247,7 +261,14 @@ struct App {
     void label(float x,float y,const std::string& s,float size=15,ImU32 color=white,bool heavy=false,float w=9999) {
         auto dl=ui::GetWindowDrawList();
         dl->PushClipRect(pt(x,y-3),pt(x+w,y+size+5),true);
-        dl->AddText(heavy?bold:regular,size*scale,pt(x,y),color,s.c_str());
+        auto face=heavy?bold:regular;
+        float pixels=(size+(largerText&&size<=18?1.f:0.f))*scale;
+        if(w<9999&&face->CalcTextSizeA(pixels,99999,0,s.c_str()).x>w*scale){
+            float tail=face->CalcTextSizeA(pixels,99999,0,"...").x;
+            const char* end=s.c_str();
+            face->CalcTextSizeA(pixels,std::max(1.f,w*scale-tail),0,s.c_str(),nullptr,&end);
+            dl->AddText(face,pixels,pt(x,y),color,(std::string(s.c_str(),size_t(end-s.c_str()))+"...").c_str());
+        }else dl->AddText(face,pixels,pt(x,y),color,s.c_str());
         dl->PopClipRect();
     }
     bool action(const char* id,float x,float y,float w,float h,const std::string& title,
@@ -304,9 +325,15 @@ struct App {
             }
         }else {
             rect(x,y,w,h,rail);
-            if(problem.empty())spinner(x+w/2,y+h/2-10,11,accentInk);
+            if(problem.empty()){skeleton(x,y,w,h);spinner(x+w/2,y+h/2-10,11,accentInk);}
             else image(icons.at("photo"),x+w/2-15,y+h/2-27,30,30,muted);
-            label(x+w/2-62,y+h/2+14,problem.empty()?"Loading preview...":"Preview unavailable",15,muted);
+            if(problem.empty())label(x+w/2-62,y+h/2+14,"Loading preview...",15,muted);
+            else {
+                if(action("retry-preview",x+w/2-52,y+h/2+9,104,32,"Retry","refresh",surface,white)){
+                    problem.clear();pic.failed=false;gallery.request(hero,selected,page);
+                }
+                tooltip(problem.c_str());
+            }
         }
         if(total>1&&(!inspecting||large)) {
             auto span=pic.id?std::min(w,h*pic.w/pic.h):w;
@@ -346,6 +373,7 @@ struct App {
 
 int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,bool showcase=false) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON,"1");
+    revicon::identify(true);
     require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
@@ -372,6 +400,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
     auto window=SDL_CreateWindow("Revline Content Manager",initialW,initialH,
         SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIDDEN|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     require(window!=nullptr,SDL_GetError());
+    revicon::apply(window,true);
     SDL_SetWindowMinimumSize(window,800,520);
     auto gl=SDL_GL_CreateContext(window);
     require(gl!=nullptr,SDL_GetError());
@@ -436,6 +465,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
             int w,h;
             SDL_GetWindowSizeInPixels(window,&w,&h);
             if(w<1||h<1||(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)){activeUntil=0;app.animating=false;continue;}
+            app.activateFont();
             ImGui_ImplOpenGL2_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             if(scene==1){ui::GetIO().AddKeyEvent(ImGuiMod_Ctrl,true);ui::GetIO().AddKeyEvent(ImGuiKey_K,true);}

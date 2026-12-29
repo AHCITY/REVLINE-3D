@@ -49,7 +49,8 @@ void style(){
     white=color(light?"18191C":"F6F6F7");
     surface=light?tint(bg,color("101114"),.052f):tint(bg,white,.079f);
     edge=tint(surface,white,light?.087f:.083f);
-    muted=tint(surface,white,light?.79f:.76f);
+    muted=tint(surface,white,contrast?.94f:light?.82f:.8f);
+    if(contrast)edge=tint(surface,white,.28f);
     highlight=tint(rail,accentInk,light?.115f:.146f);
     hoverTint=tint(rail,accentInk,light?.16f:.205f);
     primaryHover=tint(accentInk,white,.145f);
@@ -80,28 +81,81 @@ void setTheme(const Theme& t) {
     theme=std::move(next);
     styleDirty=true;
 }
-void setup(){
-    fonts["Barlow"]=regular;
-    auto family=[&](std::string name,const fs::path& file) {
-        if(!plain(file))return;
-        try {
-            auto bytes=read(file,8<<20);
-            auto ptr=IM_ALLOC(bytes.size());SDL_memcpy(ptr,bytes.data(),bytes.size());
-            if(auto f=ui::GetIO().Fonts->AddFontFromMemoryTTF(ptr,int(bytes.size()),16))fonts[name]=f;
-        }catch(const std::exception&){}
-    };
+std::vector<fs::path> fontRoots;
+std::map<std::string,fs::path> installed;
+std::string fontStart,activeFont;
+void findFonts(){
 #ifdef _WIN32
     wchar_t dir[MAX_PATH]{};
-    if(auto n=GetWindowsDirectoryW(dir,MAX_PATH);n&&n<MAX_PATH){
-        auto path=fs::path(dir)/"Fonts";
-        family("System",path/"segoeui.ttf");family("Mono",path/"consola.ttf");
-    }
+    if(auto n=GetWindowsDirectoryW(dir,MAX_PATH);n&&n<MAX_PATH)
+        fontRoots.push_back(fs::path(dir)/"Fonts");
+    if(auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",dir,MAX_PATH);n&&n<MAX_PATH)
+        fontRoots.push_back(fs::path(dir)/"Microsoft"/"Windows"/"Fonts");
 #else
-    for(auto dir:{"/usr/share/fonts/truetype/dejavu","/usr/share/fonts/dejavu","/usr/share/fonts/TTF","/usr/share/fonts/dejavu-sans-fonts","/usr/share/fonts/dejavu-sans-mono-fonts"}) {
-        if(!fonts.count("System"))family("System",fs::path(dir)/"DejaVuSans.ttf");
-        if(!fonts.count("Mono"))family("Mono",fs::path(dir)/"DejaVuSansMono.ttf");
+    fontRoots={"/usr/share/fonts","/usr/local/share/fonts"};
+    if(auto home=std::getenv("HOME")){
+        fontRoots.push_back(fs::path(home)/".local/share/fonts");
+        fontRoots.push_back(fs::path(home)/".fonts");
     }
+    if(auto data=std::getenv("XDG_DATA_HOME");data&&fs::path(data).is_absolute())
+        fontRoots.push_back(fs::path(data)/"fonts");
 #endif
+    if(!fontRoots.empty())fontStart=fontRoots.front().u8string();
+    for(const auto& f:faces){
+#ifdef _WIN32
+        if(!*f.windows)continue;
+        for(auto& dir:fontRoots){
+            auto file=dir/f.windows;
+            if(installedFont(file,fontRoots)){installed[f.name]=file;break;}
+        }
+#else
+        if(!*f.linuxFile)continue;
+        const fs::path rel(f.linuxFile);
+        for(auto& dir:fontRoots){
+            for(auto prefix:{"truetype","","TTF","dejavu-sans-fonts","dejavu-sans-mono-fonts","liberation","liberation2","noto"}){
+                for(auto part:{rel,rel.filename()}){
+                    auto file=(dir/prefix/part).lexically_normal();
+                    if(installedFont(file,fontRoots)){installed[f.name]=file;break;}
+                }
+                if(installed.count(f.name))break;
+            }
+            if(installed.count(f.name))break;
+        }
+#endif
+    }
+}
+// Apply a requested family between frames, never while the atlas is in use.
+// Retain the two bundled fonts and at most one optional font.
+void activateFont(){
+    const auto key=theme.font=="Custom"?theme.font+customFace:theme.font;
+    if(key==activeFont)return;
+    activeFont=key;
+    auto atlas=ui::GetIO().Fonts;
+    regular=fonts.at("Barlow");bold=baseBold;
+    for(auto it=fonts.begin();it!=fonts.end();){
+        if(it->first=="Barlow"){++it;continue;}
+        atlas->RemoveFont(it->second);it=fonts.erase(it);
+    }
+    if(theme.font=="Barlow")return;
+    try{
+        auto file=theme.font=="Custom"?fs::u8path(customFace):installed.at(theme.font);
+        require(installedFont(file,fontRoots),"Typeface unavailable");
+        auto bytes=read(file,8u<<20);
+        require(standaloneTTF(bytes),"Unsupported typeface");
+        void* data=IM_ALLOC(bytes.size());
+        SDL_memcpy(data,bytes.data(),bytes.size());
+        auto face=atlas->AddFontFromMemoryTTF(data,int(bytes.size()),16);
+        require(face,"Cannot load this typeface");
+        if(!face->IsGlyphInFont('A')||!face->IsGlyphInFont('0')||!face->IsGlyphInFont('a')){
+            atlas->RemoveFont(face);throw std::runtime_error("Requires Latin text");
+        }
+        fonts[theme.font]=regular=face;
+        if(theme.font=="Custom")bold=regular;
+    }catch(const std::exception&){notify("Typeface unavailable. Using Barlow.");}
+}
+void setup(){
+    fonts["Barlow"]=regular;
+    findFonts();
     try {
         if(plain(lib.home/"appearance.rvtheme"))theme=Theme::parse(read(lib.home/"appearance.rvtheme",4096));
     }catch(const std::exception& e){fail(e.what(),"Saved setting unavailable");}
@@ -111,6 +165,12 @@ void setup(){
             for(std::string row;std::getline(f,row);){
                 if(!row.empty()&&row.back()=='\r')row.pop_back();
                 if(row=="list")browser.grid=false;
+                if(row=="motion=0")reducedMotion=true;
+                if(row=="contrast=1")contrast=true;
+                if(row=="larger=1")largerText=true;
+                if(row=="saver=1")saver=true;
+                if(row=="toggle=0")doubleToggle=false;
+                if(row.rfind("font_file=",0)==0&&row.size()<=2058)customFace=row.substr(10);
                 if(row=="sort=1"||row=="sort=2")browser.sort=row.back()-'0';
                 if(row=="enabled=1")onlyActive=true;
                 if(row.rfind("category=",0)==0)category=row.substr(9);
@@ -126,6 +186,9 @@ void setup(){
 void saveState(){
     std::string text=std::string(browser.grid?"grid\n":"list\n")+"slot="+slot+"\n";
     text+="sort="+std::to_string(browser.sort)+"\nenabled="+(onlyActive?"1":"0")+"\n";
+    text+="motion="+std::to_string(!reducedMotion)+"\ncontrast="+std::to_string(contrast)+"\n";
+    text+="larger="+std::to_string(largerText)+"\nsaver="+std::to_string(saver)+"\ntoggle="+std::to_string(doubleToggle)+"\n";
+    if(!customFace.empty()&&customFace.find_first_of("\r\n")==customFace.npos)text+="font_file="+customFace+"\n";
     if(category.find_first_of("\r\n")==category.npos)text+="category="+category+"\n";
     if(!selected.empty())text+="selected="+selected+"\n";
     for(auto& id:browser.stars)text+="star="+id+"\n";
@@ -154,6 +217,14 @@ void clearFilters(){category.clear();onlyActive=false;search[0]=0;browser.dirty=
 void go(std::string tab){
     if(tab!=section) {
         if(tab=="Library"||tab=="Favorites"){search[0]=0;browser.dirty=reveal=true;}
+        else if(section=="Library"||section=="Favorites"){
+            // A newly hidden grid must not keep launching thumbnail renders.
+            gallery.retain({});
+            for(auto i=images.begin();i!=images.end();){
+                if(i->first!=hero&&!i->second.id)i=images.erase(i);
+                else ++i;
+            }
+        }
         section=std::move(tab);sectionAt=SDL_GetTicks();
         if(section=="Workshop"&&project.empty())listProjects();
     }

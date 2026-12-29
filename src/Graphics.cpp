@@ -371,7 +371,9 @@ void WorldRenderer::atmosphere(const RoadView& v){
             const float sx=.5f+.5f*sun[0]/(tangentX_*std::max(1.f,-sun[2]));
             const float sy=.5f+.5f*sun[1]/(tangentY_*std::max(1.f,-sun[2]));
             float energy=std::clamp((.8f-night_)/.44f,0.f,1.f)*(1-rain_)*rainExposure(v.s);
+            if(sun[2]>=0)energy=0;
             energy*=std::clamp(8.f*std::min({sx,sy,1-sx,1-sy}),0.f,1.f);
+            gl.texture(0,b.scene.rgb);
             gl.texture(4,b.scene.depth);
             gl.UseProgram(g->volume.id);
             gl.Uniform4f(g->volume.sun,sx,sy,energy,0);

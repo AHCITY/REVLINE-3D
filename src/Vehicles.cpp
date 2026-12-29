@@ -694,6 +694,12 @@ Color backlight(unsigned rgb,Color fallback) {
     return {1-(1-c.r)*tint,1-(1-c.g)*tint,1-(1-c.b)*tint};
 }
 
+void steeringAxis(float steering) {
+    glTranslatef(-.34f,.851f,-.435f);
+    glRotatef(-14,1,0,0);
+    glRotatef(-std::clamp(steering,-1.f,1.f)*53,0,0,1);
+}
+
 // Axial gradients approximate the broad reflection of satin metal and
 // the narrower rolled edges of the leather without a texture or shader.
 void wheelRim(float steering,Steering spec,Color accent,Color hide,float shade) {
@@ -701,9 +707,7 @@ void wheelRim(float steering,Steering spec,Color accent,Color hide,float shade) 
     const bool classic=spec==Steering::Classic;
     const Color metal=classic||touring?Color{.72f,.67f,.59f}:trim;
     glPushMatrix();
-    glTranslatef(-.34f,.851f,-.435f);
-    glRotatef(-14,1,0,0);
-    glRotatef(-std::clamp(steering,-1.f,1.f)*53,0,0,1);
+    steeringAxis(steering);
     if(spec==Steering::Sport) for(float side:{-1.f,1.f}) {
         const float x=.127f*side;
         box(x-.009f,-.021f,-.022f,x+.009f,-.004f,.021f,rubber);
@@ -912,7 +916,42 @@ void dashAccessory(CarModel::Accessory kind,const Player& player,Color accent,Co
         }
     }
 }
+#include "CockpitMods.inl"
 } // namespace
+
+// Reuse one immutable list per validated OBJ and material pair, across
+// spectator switches and local seats. The active context owns these lists.
+void Vehicles::cabinPart(const Mesh& source,unsigned paint,unsigned trimColor,float shade)const{
+    if(!source)return;
+    unsigned list=0;
+    for(const auto& part:cabinParts_){
+        if(part.mesh==source&&part.paint==paint&&part.trim==trimColor){
+            list=part.list;
+            break;
+        }
+    }
+    if(!list){
+        list=glGenLists(1);
+        if(list){
+            auto& slot=cabinParts_[nextCabinPart_++%cabinParts_.size()];
+            if(slot.list)glDeleteLists(slot.list,1);
+            glNewList(list,GL_COMPILE);
+            cockpitMod::attachment(source,paint,trimColor);
+            glEndList();
+            slot={source,paint,trimColor,list};
+        }
+    }
+    // Apply continuous daylight attenuation without building a new list for
+    // every time of day. Vertex colors already include face lighting.
+    glPushAttrib(GL_LIGHTING_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
+    const GLfloat ambient[]={shade,shade,shade,1};
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT,ambient);
+    glColorMaterial(GL_FRONT_AND_BACK,GL_AMBIENT_AND_DIFFUSE);
+    glEnable(GL_COLOR_MATERIAL);glEnable(GL_LIGHTING);
+    if(list)glCallList(list);
+    else cockpitMod::attachment(source,paint,trimColor);
+    glPopAttrib();
+}
 
 const char* paintName(int paint) { return names[paintIndex(paint)]; }
 
@@ -1033,6 +1072,11 @@ void Vehicles::init(WorldRenderer& world) {
 }
 
 void Vehicles::release() {
+    for(auto& part:cabinParts_){
+        if(part.list)glDeleteLists(part.list,1);
+        part={};
+    }
+    nextCabinPart_=0;
     glDeleteTextures(2,glass_);glass_[0]=glass_[1]=0;
     releaseTeam();
     for(auto& base:custom_) { if(base) glDeleteLists(base,kPaintCount); base=0; }
@@ -1412,8 +1456,18 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
 namespace {
 // The outer corner tapers toward the door. Texture coordinates follow
 // the same contour so the reflection is masked rather than stretched.
-void mirror(float side,unsigned texture,float night) {
+void mirror(float side,unsigned texture,float night,bool extended) {
     const float rim[][2]={{0,.18f},{.055f,.02f},{.79f,0},{.97f,.09f},{1,.26f},{.96f,.78f},{.86f,.96f},{.26f,1},{.04f,.85f},{0,.65f}};
+    if(extended){
+        glBegin(GL_QUAD_STRIP);
+        color(rubber,1-.4f*night);
+        for(int i=0;i<=10;++i){
+            const float u=rim[i%10][0],v=rim[i%10][1];
+            vert({.926f+(u-.5f)*.215f*1.095f,.925f+(v-.5f)*.101f*1.095f,-.716f+u*.069f});
+            vert({.926f+(u-.5f)*.146f,.925f+(v-.5f)*.072f,-.74f});
+        }
+        glEnd();
+    }
     for(int layer=0;layer<2;++layer){
         if(layer){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture);color({.91f,.96f,1.f});}
         else color({.05f,.07f,.09f},1-.4f*night);
@@ -1468,8 +1522,16 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     glFrustum(-half,half,-vertical*1.32,vertical*.68,.1,120);
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glScalef(1,1,-1);
-    glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*22,0,1,0);
-    glTranslatef(-x-side*.93f,wing?-.96f:-1.24f,wing?.68f:.36f);
+    const auto& cabinModel=seat_<0?content.player:team_[seat_];
+    if(wing&&cabinModel.mirrors){
+        const float recess=side>0?.131f:.055f;
+        glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*(22+cabinModel.mirrorYaw),0,1,0);
+        glTranslatef(-x-side*(.926f+cabinModel.mirrorX),-.925f-cabinModel.mirrorY,
+                     .681f+recess-cabinModel.mirrorZ);
+    }else{
+        glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*22,0,1,0);
+        glTranslatef(-x-side*.93f,wing?-.96f:-1.24f,wing?.68f:.36f);
+    }
     glEnable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBegin(GL_QUADS);
     const float ambient=1-.62f*night;
@@ -1625,14 +1687,15 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         glEnd();
         // Painted mirror housing and inset glass with a horizon reflection.
         glTranslatef(0,0,side>0?-.131f:-.055f);
-        if(touring||race){
+        if(model.mirrors)cockpitMod::mirrorMount(model);
+        else if(touring||race){
             glTranslatef(.91f,.925f,-.715f);
             glScalef(touring?1.08f:.96f,touring?1.10f:.92f,1);
             glTranslatef(-.91f,-.925f,.715f);
         }
-        box(.756f,.835f,-.773f,.928f,.885f,-.701f,rubber);
+        if(!model.mirrors)box(.756f,.835f,-.773f,.928f,.885f,-.701f,rubber);
         box(.84f,.887f,-.755f,1.006f,.964f,-.725f,paint);
-        mirror(side,glass_[side>0?1:0],night);
+        mirror(side,glass_[side>0?1:0],night,model.mirrors);
         glPopMatrix();
     }
     // Brow, two backlit instruments, digital speed, gear and tachometer band.
@@ -1641,6 +1704,24 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     box(-.542f,.919f,-.96f,-.138f,.94f,-.706f,dash);
     instruments(player,cluster,display,satin);
     dashAccessory(model.accessory,player,display,paint);
+    const unsigned partTrim=model.trim<=0xffffff?model.trim:0x99a8b5;
+    for(const auto& item:model.dashItems){
+        // Anchor to the sloping shelf and fill the gap below a raised mount.
+        glPushMatrix();
+        glTranslatef(item.x,.834f+(-.69f-item.z)*.05f,item.z);
+        glRotatef(item.angle,0,1,0);
+        glScalef(item.scale,1,item.scale);
+        const float half=item.kind==CarModel::DashItem::Kind::Gauge?.034f:.055f;
+        const float depth=item.kind==CarModel::DashItem::Kind::Sticker?.014f:.033f;
+        box(-half,-.006f,-depth,half,item.y+.006f,depth,rubber);
+        glTranslatef(0,item.y+.006f,0);glScalef(1,item.scale,1);
+        switch(item.kind){
+            case CarModel::DashItem::Kind::Prop:cabinPart(item.mesh,item.color,partTrim,shade);break;
+            case CarModel::DashItem::Kind::Gauge:cockpitMod::pod(item,player);break;
+            case CarModel::DashItem::Kind::Sticker:cockpitMod::plaque(item,shade);break;
+        }
+        glPopMatrix();
+    }
     glBegin(GL_QUADS);
     color(satin,.72f);vert({-.535f,.940f,-.705f});vert({-.145f,.940f,-.705f});
     color(dash);vert({-.145f,.935f,-.705f});vert({-.535f,.935f,-.705f});
@@ -1674,7 +1755,18 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         box(x-.002f,.57f,-.508f,x+.002f,.585f,-.48f,accent);
     }
     box(-.391f,.626f,-.79f,-.289f,.805f,-.415f,leather);
-    wheelRim(player.steer,steering,thread,grip,shade);
+    if(model.shifter)cockpitMod::gearLever(model,player,leather,satin,thread);
+    if(model.pedals)cockpitMod::pedals(model,player,satin);
+    if(model.steeringMesh){
+        glPushMatrix();
+        steeringAxis(player.steer);
+        cockpitMod::shaft(-.081f,-.014f,.056f,rubber);
+        cockpitMod::shaft(-.022f,.005f,.036f,satin);
+        const unsigned wheelColor=model.wheel<=0xffffff?model.wheel:0x222a32;
+        cabinPart(model.steeringMesh,wheelColor,partTrim,shade);
+        glPopMatrix();
+    }else wheelRim(player.steer,steering,thread,grip,shade);
+    if(model.tintAlpha>0)cockpitMod::tint(model);
     glPopMatrix();
 }
 

@@ -68,6 +68,24 @@ struct CarModel {
     Accessory accessory=Accessory::None;
     unsigned dash=0x1000000, upholstery=0x1000000, wheel=0x1000000;
     unsigned stitch=0x1000000, instruments=0x1000000, ambient=0x1000000;
+    // API 2 cockpit additions are visual only. Immutable geometry can be
+    // shared by different seats and is validated at mount time.
+    Mesh steeringMesh;
+    struct DashItem {
+        enum class Kind {Prop, Sticker, Gauge};
+        Kind kind=Kind::Prop;
+        Mesh mesh;
+        float x{},y{},z{},scale=1,angle{};
+        unsigned color=0xffffff;
+        std::string label;
+    };
+    std::vector<DashItem> dashItems;
+    bool shifter{},pedals{},mirrors{};
+    float shifterX{},shifterY{},shifterZ{};
+    float pedalX{},pedalY{},pedalZ{},pedalScale=1;
+    unsigned glassTint{};
+    float tintAlpha{};
+    float mirrorX{},mirrorY{},mirrorZ{},mirrorScale=1,mirrorYaw{};
 };
 struct Prop {
     Mesh mesh;

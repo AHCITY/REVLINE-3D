@@ -85,6 +85,7 @@ void browse(float x,float w,float h) {
         if(dx>=0&&dy>=0&&col<cols&&dx-col*cell<cw&&std::fmod(dy,step)<step-(grid?gap:4)&&i<int(ids.size()))choose(ids[i]);
     }
     int gallerySize=grid?(cw*scale*SDL_GetWindowPixelDensity(window)>375?-3:-2):-1;
+    if(saver&&grid)gallerySize=-4;
     ImGuiListClipper clip;
     clip.Begin((int(ids.size())+cols-1)/cols,step*scale);
     std::string change,star;
@@ -95,7 +96,7 @@ void browse(float x,float w,float h) {
             if(i>=int(ids.size())) break;
             float left=x+cell*col, bottom=y+step-(grid?gap:4);
             auto& id=ids[i];auto& p=lib.items.at(id);
-            auto key=std::string(grid?(gallerySize==-3?"hd:":"g:"):"t:")+id;
+            auto key=std::string(grid?(saver?"lite:":gallerySize==-3?"hd:":"g:"):"t:")+id;
             visible.insert(key);
             if(images.try_emplace(key).second)gallery.request(key,id,gallerySize);
             ui::PushID(id.c_str());ui::SetCursorScreenPos(pt(left,y));
@@ -108,17 +109,21 @@ void browse(float x,float w,float h) {
             float inset=grid?2:9,iy=grid?y+2:y+(bottom-y-ph)/2,iw=grid?cw-4:ph*1.7f;
             auto& texture=images.at(key);
             if(texture.id)image(texture,left+inset,iy,iw,ph,IM_COL32(255,255,255,int(160+95*entrance(texture.loaded))));
-            else if(!texture.failed)spinner(left+inset+iw/2,iy+ph/2,9,accentInk);
+            else if(!texture.failed)skeleton(left+inset,iy,iw,ph);
             else image(icons.at("package"),left+inset+iw/2-12,iy+ph/2-12,24,24,muted);
             float tx=grid?left+12:left+iw+21,ty=grid?iy+ph+(theme.compact?7:12):y+(bottom-y-38)/2;
             label(tx,ty,p.title,17,white,true,left+cw-tx-(isStar?58:31));
             label(tx,ty+21,p.problem.empty()?p.kind+"  /  "+p.version:"Check package",15,p.problem.empty()?muted:amber,false,left+cw-tx-11);
-            if(id==selected)ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),accentInk,6*scale,0,1.6f*scale);
+            if(id==selected){
+                const float amount=entrance(selectionAt);
+                ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),tint(highlight,accentInk,.5f+.5f*amount),6*scale,0,1.6f*scale);
+                rect(left+1,y+5,3,(bottom-y-10)*amount,accentInk,2);
+            }
             if(isStar)image(icons.at("star"),left+cw-48,ty+1,16,16,accentInk);
             auto pos=pt(left+cw-18,ty+9);
             if(enabled)ui::GetWindowDrawList()->AddCircleFilled(pos,4*scale,accentInk);
             else ui::GetWindowDrawList()->AddCircle(pos,4*scale,muted);
-            if(hover&&ui::IsMouseDoubleClicked(0))change=id;
+            if(doubleToggle&&hover&&ui::IsMouseDoubleClicked(0))change=id;
             if(hover&&ui::GetItemRectSize().x>0&&ui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ui::SetTooltip("%s\n%s",p.title.c_str(),p.author.c_str());
             ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(13,10));
             if(ui::BeginPopupContextItem("menu")) {

@@ -50,7 +50,30 @@ void appearance(float x,float w,float h){
     const float left=std::floor(w*.515f),rx=x+left+48,rw=w-left-48;
     const float top=145+spacing*.5f;
     auto dl=ui::GetWindowDrawList();
+    if(showPreferences){
+        label(x,87,"Preferences",28,white,true);
+        if(action("back",x+w-155,84,155,34,"Appearance","chevron_left"))showPreferences=false;
+        const float gap=std::clamp((h-212)/5.f,65.f,86.f);
+        float y=top;
+        auto toggle=[&](const char* id,const char* name,const char* hint,bool& value){
+            rect(x,y,w,gap-6,rail,7);
+            label(x+16,y+10,name,17,white,true,w-155);
+            label(x+16,y+32,hint,15,muted,false,w-155);
+            if(action(id,x+w-113,y+(gap-38)/2,96,32,value?"On":"Off",value?"check":"",value?highlight:surface,value?accentInk:muted)){
+                value=!value;styleDirty=true;saveState();
+            }
+            y+=gap;
+        };
+        toggle("text","Larger text","Increase the size of labels and package details.",largerText);
+        toggle("contrast","Higher contrast","Strengthen secondary text, dividers and control outlines.",contrast);
+        toggle("motion","Reduce motion","Skip transitions and keep loading indicators still.",reducedMotion);
+        toggle("saver","Lightweight previews","Use smaller thumbnails. Full-size gallery images stay available.",saver);
+        toggle("double","Double-click to enable","Allow double-clicking a package to toggle it on or off.",doubleToggle);
+        label(x,y+8,"Preferences stay on this computer when you share a theme.",15,muted,false,w);
+        return;
+    }
     label(x,87,"Appearance",28,white,true);
+    if(action("preferences",x+174,84,148,34,"Preferences","settings",rail,accentInk))showPreferences=true;
     if(action("reset",x+w-332,84,98,34,"Reset","refresh",bg,muted))setTheme(Theme{});
     if(action("import",x+w-226,84,108,34,"Import","download"))pick(false,"@theme");
     if(action("export",x+w-109,84,109,34,"Export","external_link")){
@@ -135,13 +158,30 @@ void appearance(float x,float w,float h){
         ui::PopID();return result;
     };
     auto fy=yy+68+spacing;
-    Names families{"Barlow"};
-    for(auto family:{"System","Mono"})if(fonts.count(family)||theme.font==family)families.emplace_back(family);
-    int fi=0;
-    for(size_t i=0;i<families.size();++i)if(families[i]==theme.font)fi=int(i);
-    if(auto n=group("typeface",x,fy,left,"Typeface",families,fi);n!=fi)next.font=families[n];
+    label(x,fy,"Typeface",16,white,true);
+    float fx=x+left*.325f,fw=left*.675f;
+    auto family=theme.font;
+    if(family=="Custom"&&!customFace.empty())family=fs::u8path(customFace).stem().u8string();
+    if(action("font-family",fx,fy-9,fw-44,34,family,"",rail,selectedText))ui::OpenPopup("Typeface");
+    tooltip("Choose an installed typeface");
+    if(action("custom-ttf",fx+fw-37,fy-9,37,34,"","folder_plus",surface,accentInk))pick(false,"@font");
+    tooltip("Choose a custom .ttf in a trusted system or user Fonts folder");
+    ui::SetNextWindowSizeConstraints(pt(fw,0),pt(std::max(344.f,fw),310));
+    ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(12,10));
+    if(ui::BeginPopup("Typeface")){
+        auto entry=[&](const std::string& name){
+            if(ui::Selectable(name.c_str(),theme.font==name,0,pt(0,27)))next.font=name;
+            if(ui::IsWindowAppearing()&&theme.font==name)ui::SetItemDefaultFocus();
+        };
+        entry("Barlow");
+        if(!customFace.empty())entry("Custom");
+        for(auto& face:faces)if(installed.count(face.name))entry(face.name);
+        ui::EndPopup();
+    }
+    ui::PopStyleVar();
     next.compact=group("spacing",x,fy+49+spacing*.6f,left,"Density",{"Standard","Compact"},theme.compact);
     if(!fonts.count(theme.font))label(x,fy+91+spacing*.6f,"Using Barlow on this computer",14,muted);
+    else if(fy+112+spacing*.6f<h-38)label(x,fy+91+spacing*.6f,"Preview    REVLINE   /   ABC abc   0123456789",16,white,false,left);
     float step=40+spacing*.65f;
     label(rx,top,"Layout",18,white,true);
     next.flip=group("rail",rx,top+42,rw,"Sidebar",{"Left","Right"},theme.flip);

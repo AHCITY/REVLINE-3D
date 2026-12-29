@@ -222,9 +222,9 @@ Only visuals accept visibility conditions. Controls cannot issue commands, reque
 
 ## API 2 · Vehicle finishes and sound
 
-**Try [Ember GT](examples/ember.gt/mod.ini).** Drag the entire ember.gt folder onto RevlineManager, enable it, choose Play and select Ember GT in the Garage. Switch to cockpit view for the digital speedometer, RPM gauge and stitched wheel. Try Graphite at night to see the amber lighting. The example reuses the CC0 Strata RS body with trim tags and keeps stock handling.
+**Try [Ember GT](examples/ember.gt/mod.ini).** Drag the entire ember.gt folder onto RevlineManager, enable it, choose Play and select Ember GT in the Garage. Switch to cockpit view for the digital speedometer, RPM gauge and custom flat-bottom wheel. Try Graphite at night to see the amber lighting. The example reuses the CC0 Strata RS body with trim tags and keeps stock handling.
 
-To experiment, change one finish value at a time, reinstall the folder and relaunch. For a separate car, change the folder, id, name and car display name together. Switch finish.accessory from gauge to miniature to replace the single dash pod. The instrument cluster is separate from the on-screen HUD. Use finish.trim for tagged trim, finish.cabin for coupe, touring or rally, and finish.headlamp / finish.taillamp for light tints. Headlamp RGB minimums are 176, 176, 128. Tail lights require red at least 192 and green and blue at most 80.
+To experiment, change one finish value at a time, reinstall the folder and relaunch. For a separate car, change the folder, id, name and car display name together. The instrument cluster is separate from the on-screen HUD. Use finish.trim for tagged trim, finish.cabin for coupe, touring or rally, and finish.headlamp / finish.taillamp for light tints. Headlamp RGB minimums are 176, 176, 128. Tail lights require red at least 192 and green and blue at most 80.
 
 Use `capabilities=vehicle` and a car or player OBJ declaration. Add these keys to mod.ini. Reinstall the same ID to update. Geometry still uses the OBJ dimensions and axle data defined above.
 
@@ -236,6 +236,45 @@ Use `capabilities=vehicle` and a car or player OBJ declaration. Add these keys t
 | lamp_shape, lamp_offset, lamp_width, lamp_height | bar or round, ±0.05 normalized body distance, width 0.65–1.15, height 0.70–1.25. Offset also moves the beam origin. |
 | underglow | RGB, 000000 off |
 
-Exterior fields also work with the matching fleet.N prefix on traffic models. Accessories and instrument designs have fixed mounting points to keep the sight line clear. This version supports parameterized wheels and lamps, without arbitrary component meshes.
+Exterior fields also work with the matching fleet.N prefix on traffic models. The single built-in accessory uses a fixed mount. Use the cockpit fields below for custom locations.
 
 Use `capabilities=audio` for local sound layers. Each of `audio.engine`, `audio.traffic`, `audio.environment` and `audio.ui` takes a local filename such as `motor.wav`. Bundle files beside mod.ini. Use 48 kHz mono 16-bit PCM WAV, 0.05–20 seconds and at most 2 MiB per clip. Engine loops follow RPM (reference 3600 RPM), traffic follows proximity and pan, and ambience follows cabin damping. These three mix with existing sounds. UI replaces the click. Clips decode before playback. HUD-only and audio-only packages do not require matching multiplayer installs.
+
+## Custom cockpits in API 2
+
+Use Revline 2.3.0 or later. Declare `api=2`, `game=>=2.3.0 <3.0.0`, `capabilities=vehicle` and either `car` or `player`. These optional parts are visual. They leave controls, physics and collisions unchanged. Use the same package on all peers. The vehicle fingerprint includes the new values and the contents of referenced OBJ files.
+
+Start with the example folder, including [wheel.obj](examples/ember.gt/wheel.obj) and [flame.obj](examples/ember.gt/flame.obj). Distances use metres with positive X to the right, Y up and negative Z forward. Angles use degrees.
+
+```ini
+finish.steering_obj=wheel.obj
+finish.dash_item=gauge,RPM,0.035,0,-0.82,0.95,-12,FFB657
+finish.dash_item=prop,flame.obj,0.225,0,-0.815,0.9,4,FF832E
+finish.dash_item=sticker,EMBER GT,0.43,0,-0.82,1.1,-12,FFE4B8
+finish.shifter=0.015,0.032,-0.085
+finish.pedals=-0.015,0.052,-0.032,1
+finish.mirrors=0.015,0.01,0,1.05,3
+finish.glass_tint=254256,0.075
+```
+
+**Steering wheel.** Choose `finish.steering_obj` or a built-in `finish.steering` style. Center the hub on the OBJ origin, facing +Z. The game rotates it with steering. Keep every face within a 0.207 m radius in XY and ±0.045 m in Z, with at most 4,096 triangles. The loader checks the front silhouette on an 8 mm grid. Connect both grips to a substantial hub, extend the grips beyond ±0.112 m and keep a clear opening above the hub for the gauges. Test at full steering lock. Use `usemtl paint` for the wheel color, `usemtl trim` for trim, or six hex digits for fixed color. Cockpit meshes exclude glowing faces.
+
+**Dashboard.** Use up to six `finish.dash_item` lines in place of the single accessory. Each takes `type,source,x,lift,z,scale,yaw,RRGGBB`. A gauge reads `RPM`, `SPEED` or `LOAD`. A sticker uses 1–12 uppercase ASCII letters, digits or spaces. A prop references a local OBJ with up to 512 triangles and a base at Y=0. Keep X and Z within ±0.06 m, radial distance in XZ at most 0.066 m, and Y between 0 and 0.12 m. The mount color controls the gauge accent, sticker backing or prop paint.
+
+| Mount parameter | Allowed range |
+| --- | --- |
+| X | −0.68 to −0.61 or −0.05 to 0.55, leaving the cluster clear |
+| Shelf lift | 0 to 0.025 |
+| Z | −0.95 to −0.72 |
+| Scale and yaw | 0.6 to 1.2 and −45° to 45° |
+
+Leave at least 0.066 m times the sum of two scales between mount centers in XZ. The game accounts for the shelf slope.
+
+| Key | Arguments and ranges in order |
+| --- | --- |
+| `finish.shifter` | Right-side lever offsets X −0.08 to 0.10, height −0.03 to 0.05, Z −0.10 to 0.11 |
+| `finish.pedals` | Offsets X −0.05 to 0.045, Y −0.04 to 0.08, Z −0.06 to 0.10, scale 0.7 to 1.2 |
+| `finish.mirrors` | Both mounts, outward −0.05 to 0.08, Y −0.035 to 0.075, Z −0.09 to 0.08, scale 0.85 to 1.2, yaw −12° to 12° |
+| `finish.glass_tint` | RGB hex and opacity 0 to 0.22 |
+
+Try a wide cockpit FOV to see lower controls. Some parts will fall outside the screen at narrower angles. Run the package validator and preview from the driver's seat before distributing your mod.
