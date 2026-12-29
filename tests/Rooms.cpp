@@ -33,9 +33,12 @@ int main(){
     auto ready=[&]{guest.players[guest.me].ready=true;other.players[other.me].ready=true;
         return wait([&]{return host.players[1].ready&&host.players[2].ready;});};
     check(ready(),"Ready");
-    host.traffic=2;host.collisions=true;host.weather=false;host.classic=true;host.rulesChanged();
+    host.classic=true;host.rulesChanged();
+    check(wait([&]{return guest.classic&&other.classic;}),"Classic handling reaches clients");
+    check(ready(),"Ready after Classic");
+    host.traffic=2;host.difficulty=2;host.collisions=true;host.weather=false;host.classic=false;host.rulesChanged();
     check(wait([&]{return guest.traffic==2&&other.traffic==2&&guest.collisions&&other.collisions&&
-        guest.classic&&other.classic&&!guest.weather&&!other.weather&&
+        guest.difficulty==2&&other.difficulty==2&&!guest.classic&&!other.classic&&!guest.weather&&!other.weather&&
         !guest.players[guest.me].ready&&!other.players[other.me].ready;}),"Host traffic, handling, weather and collisions reset readiness");
     check(ready(),"Ready after settings change");
     host.start();

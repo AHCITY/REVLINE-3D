@@ -36,7 +36,7 @@ public:
 
     void start(Mode selectedMode, std::uint32_t selectedSeed);
     void step(const DriveInput& input);
-    void handling(bool classic,bool weather);
+    void handling(bool classic,bool weather,int difficulty=0);
     bool classic() const { return classic_; }
     float multiplier() const;
     float remaining() const;
@@ -74,6 +74,7 @@ private:
     std::uint64_t ticks_ = 0;
     std::uint32_t rng_ = 1;
     std::uint32_t nextCar_ = 1;
+    float challenge_=0;
     bool classic_=false, weather_=true;
     float transfer_=0, lateralLoad_=0, yawRate_=0, drive_=0, brakes_=0;
     float laneVelocity_ = 0;
@@ -132,7 +133,7 @@ public:
     void retire(int seat);
     void start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::array<CarModel,4>& models);
     void step(const std::array<DriveInput,4>& inputs);
-    void handling(bool classic,bool weather);
+    void handling(bool classic,bool weather,int difficulty=0);
     static bool verify(std::ostream& report);
 
 private:

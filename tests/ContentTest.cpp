@@ -37,6 +37,10 @@ int main() {
         CHECK(box.x==1490&&box.y==690);
         make("invalid","capabilities=hud\nelement=hud@br,text,long_g,30,10,80,20,123456,255,1");
         mount("invalid\n",false);
+        std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=physics\nchallenge=0.7\n";
+        CHECK(mount("third\n")!=Digest{}&&content.challenge==.7f);
+        std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=physics\nchallenge=4\n";
+        mount("third\n",false);
         auto model=std::string("capabilities=vehicle,physics\ncar=GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n");
         for(auto id:{"quick","tour"}) {
             make(id,model+(id==std::string("quick")?

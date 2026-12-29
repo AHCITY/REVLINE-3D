@@ -7,7 +7,7 @@
 namespace median {
 
 struct Settings {
-    int traffic=1;
+    int traffic=1,difficulty=0;
     int quality{1}, camera{0}, paint{0}, vehiclePack{0};
     int volume{80}, engine{90}, sensitivity{50};
     int firstPersonFov{72}, chaseFov{58};

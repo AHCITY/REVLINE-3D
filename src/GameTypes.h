@@ -6,6 +6,20 @@
 
 namespace median {
 
+// Preset zero keeps the original Sport tuning and lobby bits.
+inline const char* handlingName(bool classic,int preset){
+    return classic?"Classic 1.2":preset==1?"Easy":preset==2?"Hard":preset==3?"Custom":"Medium";
+}
+inline void cycleHandling(bool& classic,int& preset,int direction){
+    // Easy, Medium, Hard, Custom, Classic
+    constexpr int order[]={1,0,2,3,4};
+    int i=0;
+    while(i<4&&order[i]!=(classic?4:preset))++i;
+    const int next=order[(i+(direction>0?1:4))%5];
+    classic=next==4;
+    preset=classic?0:next;
+}
+
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kLaneWidth = 3.5f;
 constexpr int kLaneCount = 4;

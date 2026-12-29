@@ -175,7 +175,7 @@ void Game::beginTeam(bool retry) {
     prepVehicles();saveCrew();
     const auto seed=retry?team_.racers[0].seed:crew_.mode==Mode::Rush?rushSeed:
         desktop_.hidden?verificationSeed:newSeed();
-    team_.handling(profile_.settings.classicHandling,profile_.settings.weather);
+    team_.handling(profile_.settings.classicHandling,profile_.settings.weather,profile_.settings.difficulty);
     team_.racers[0].traffic=profile_.settings.traffic;
     team_.start(crew_.count,crew_.mode,seed,crew_.collisions,models_);
     state_={};

@@ -77,6 +77,7 @@ jobs:
             powershell.exe -NoProfile -File ../tests/icons.ps1
             ./Revline/RevlineManager.exe --verify check
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
@@ -100,6 +101,7 @@ jobs:
             if grep -q 'Icon load failed' ../build/Testing/Temporary/LastTest.log; then exit 1; fi
             ./Revline/RevlineManager --verify check
             ./Revline/Revline --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/mods/sprint.gt" check.txt

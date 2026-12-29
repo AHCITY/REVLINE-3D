@@ -6,6 +6,12 @@ Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive
 
 API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
 
+## Driving difficulty
+
+Under Handling, Easy gives more grip during braking and assists countersteer. Medium keeps the Sport baseline. Hard reduces the steering reserve under braking and increases weight transfer at speed. Classic 1.2 retains the earlier model. Custom uses the API 3 physics field `challenge`, from -1 (Easy) through 0 (Medium) to 1 (Hard). The default for Custom is 0.5. Try [Trail Balance](examples/trail.balance/mod.ini) with Custom selected. The field only affects Custom, but the package participates in multiplayer matching whenever enabled.
+
+The host picks handling in the lobby. Use matching game builds. Lobby revision 4 carries the difficulty in the upper two bits of the options byte and rejects older revisions during the handshake.
+
 ## Patch Update
 
 Ctrl+1 through Ctrl+6 switch sections in the displayed navigation order. Choose **Workshop → Patch Update** or drop one .rvpatch file into Manager. Try [Speed Watch](examples/patches/speed-watch.rvpatch) or copy the [template](examples/patches/template.rvpatch). Review the commands and version before applying. The example shows a Manager count and an extra speed readout above 160 km/h. Restart the game to load changed packages. Toggle a patch like a regular library entry. To undo an update, right-click its card and select **Roll back patch**. The previous source is stored for one step. Without a previous version, rollback removes the patch. Older transactions remain in Archive. Launch Stock to bypass the selection.

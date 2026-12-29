@@ -113,7 +113,7 @@
                     if(custom)row.local=!row.local;
                     else{
                         *setting[id]=!*setting[id];state.dirty=true;
-                        if(id==0){sim_.handling(s.classicHandling,s.weather);if(coop_)team_.handling(s.classicHandling,s.weather);}
+                        if(id==0){sim_.handling(s.classicHandling,s.weather,s.difficulty);if(coop_)team_.handling(s.classicHandling,s.weather,s.difficulty);}
                     }
                     ++uiEvent_;consumed=true;
                 }

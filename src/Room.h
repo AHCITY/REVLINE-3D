@@ -28,6 +28,7 @@ public:
     enum Stage {Idle,Search,Joining,Lobby,Drive,Results};
     Stage stage{Idle};
     int traffic=1;
+    int difficulty=0;
     bool host{},online{},privateRoom{},competitive{},collisions{},classic{},weather{true};
     Mode mode{Mode::Rush};
     int me{},count{},models{};

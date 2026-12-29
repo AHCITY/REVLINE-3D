@@ -311,6 +311,7 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="challenge")next.challenge=value(v,-1,1);
             else if(setTune(next.tune,k,v)) continue;
             else if(k=="traffic_density") next.density=value(v,.3f,1.5f);
             else if(k=="traffic_speed") next.cruise=value(v,.7f,1.2f);

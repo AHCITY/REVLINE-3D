@@ -123,7 +123,8 @@ void Sim::step(const DriveInput& input) {
     if (mode == Mode::Rush && ticks_ >= 10800) finished = true;
 }
 
-void Sim::handling(bool classic,bool weather) {
+void Sim::handling(bool classic,bool weather,int difficulty) {
+    challenge_=difficulty==1?-1.f:difficulty==2?1.f:difficulty==3?content.challenge:0.f;
     if(classic!=classic_) {
         transfer_=lateralLoad_=yawRate_=brakes_=0;
         drive_=player.load;
@@ -204,6 +205,9 @@ void Sim::classicPlayer(const DriveInput& input) {
 void Sim::sportPlayer(const DriveInput& input) {
     const auto& tune=tuning_;
     const float speed=player.speed, pace=unit(speed/75.f);
+    // Gradually change combined traction and countersteer assistance at
+    // speed. Low speed response and the legacy Sport preset stay intact.
+    const float challenge=challenge_*unit((speed-12.f)/43.f);
     const float wet=weather_?content.condition(player.s,true):0.f;
     const float surface=(1-tune.wetLoss*wet)*(player.offRoad?.69f:1.f);
     const float steer=std::clamp(input.steer,-1.f,1.f);
@@ -238,7 +242,7 @@ void Sim::sportPlayer(const DriveInput& input) {
     // Fraction of static load moving to the front axle, with suspension lag.
     // 0.49 m effective CG height and 2.76 m wheelbase. Lateral load costs grip.
     const float front=.525f+transfer_;
-    const float capacity=14.f*tune.grip*surface*(1-.065f*lateralLoad_);
+    const float capacity=14.f*tune.grip*surface*(1-(.065f+.027f*challenge)*lateralLoad_);
     const float frontLimit=capacity*front;
     const float rearLimit=capacity*(1-front);
     const float fx=std::clamp(.32f*thrust-.645f*braking,-.936f*frontLimit,frontLimit);
@@ -248,18 +252,18 @@ void Sim::sportPlayer(const DriveInput& input) {
     player.speed=std::clamp(speed+(fx+rx-resistance)*dt,0.f,87.f);
     player.s+=.5*(speed+player.speed)*kStep;
     player.longitudinalG=(player.speed-speed)/(dt*9.81f);
-    transfer_+=(std::clamp(-player.longitudinalG*.49f/2.76f,-.15f,.193f)-transfer_)*dt*9.f;
+    transfer_+=(std::clamp(-player.longitudinalG*(.49f+.045f*challenge)/2.76f,-.15f,.193f)-transfer_)*dt*9.f;
 
     // Smooth ellipse with a small assisted reserve so full braking still
     // leaves a useful steering response. Rear lock reduces yaw stability.
-    const auto remainingGrip=[](float force,float limit) {
-        return limit*std::sqrt(std::max(0.f,1-.90f*(force/limit)*(force/limit)));
+    const auto remainingGrip=[challenge](float force,float limit) {
+        return limit*std::sqrt(std::max(0.f,1-(.90f+.055f*challenge)*(force/limit)*(force/limit)));
     };
     const float gf=remainingGrip(fx,frontLimit);
     const float gr=remainingGrip(rx,rearLimit)*(1-.66f*hand);
     // Extra damping only while the driver actively cancels sideways momentum.
     const float counter=unit(-laneVelocity_*intent/3.f)*(1-.6f*hand);
-    const float grip=.95f*(gf+gr)*(1+.24f*counter);
+    const float grip=.95f*(gf+gr)*(1+(.24f-.10f*challenge)*counter)*(1-.04f*challenge);
     const float available=unit(speed/10.f);
     const float ceiling=4.28f+1.34f*unit(speed/46.f)-.64f*unit((speed-55.f)/32.f);
     const float wanted=player.steer*ceiling*available*tune.steering*(.74f+.26f*sensitivity);
@@ -267,7 +271,7 @@ void Sim::sportPlayer(const DriveInput& input) {
     const float bend=std::clamp(curvature*speed*speed,-8.f,8.f);
     const bool catching=laneVelocity_*wanted<0||std::abs(wanted)<.05f;
     const float demand=(wanted-laneVelocity_)*(catching?10.8f:8.5f)*(1-.32f*hand)
-                       +.28f*bend+intent*counter*13.f;
+                       +.28f*bend+intent*counter*(13.f-2.5f*challenge);
     const float lateral=grip*std::tanh(demand/grip);
     const float oldVelocity=laneVelocity_;
     laneVelocity_+=(lateral-.34f*bend)*dt;
@@ -602,9 +606,9 @@ bool Sim::verify(std::ostream& report) {
         if (!pass) ++failures;
     };
 
-    const auto sweep=[](int hold,float input,float response,bool brake,bool damp,bool classic=false) {
+    const auto sweep=[](int hold,float input,float response,bool brake,bool damp,bool classic=false,int level=0) {
         Sim car; car.start(Mode::Practice,1);
-        car.handling(classic,damp);
+        car.handling(classic,damp,level);
         car.player.x=0;
         car.player.speed=50;
         car.player.s=5740;
@@ -614,6 +618,11 @@ bool Sim::verify(std::ostream& report) {
         for(int i=0;i<120;++i) car.updatePlayer({});
         return std::array<float,4>{turn,car.player.x,car.player.yaw,car.player.slip};
     };
+    const auto easy=sweep(45,1,1,true,false,false,1);
+    const auto medium=sweep(45,1,1,true,false);
+    const auto hard=sweep(45,1,1,true,false,false,2);
+    check(easy[0]>medium[0]&&medium[0]>hard[0]&&hard[0]>0&&std::abs(hard[2])<.04f,
+          "High speed braking progressively consumes cornering grip");
     const auto tap=sweep(12,1,1,false,false);
     const auto change=sweep(78,1,1,false,false);
     const auto reversal=sweep(-78,1,1,false,false);

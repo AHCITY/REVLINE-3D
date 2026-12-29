@@ -70,6 +70,9 @@ bool Profile::load() {
     unsigned off{};
     if(file>>marker && marker=="GRAPHICS" && file>>off) next.disabledEffects=off&63u;
     if(file>>marker && marker=="HUD_OFF")file>>next.hideHud;
+    int level=0;
+    if(file>>marker&&marker=="DIFFICULTY"&&file>>level&&level>=0&&level<=3&&!next.classicHandling)
+        next.difficulty=level;
     settings=next;
     records=rows;
     return true;
@@ -125,6 +128,7 @@ bool Profile::save() const {
         file<<"AWARDS "<<achievements<<'\n';
         file<<"GRAPHICS "<<s.disabledEffects<<'\n';
         file<<"HUD_OFF "<<s.hideHud<<'\n';
+        file<<"DIFFICULTY "<<s.difficulty<<'\n';
         file.close();
         if (!file) return false;
     }

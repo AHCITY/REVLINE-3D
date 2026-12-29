@@ -32,8 +32,8 @@ void Team::start(int n,Mode mode,std::uint32_t seed,bool collisions,const std::a
     }
 }
 
-void Team::handling(bool classic,bool weather) {
-    for(auto& r:racers) r.handling(classic,weather);
+void Team::handling(bool classic,bool weather,int difficulty) {
+    for(auto& r:racers) r.handling(classic,weather,difficulty);
 }
 
 // Aggregate the union of each driver's streaming window. Swapping the paired

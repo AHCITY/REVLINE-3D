@@ -127,6 +127,7 @@ struct HudElement {
     }
 };
 struct Content {
+    float challenge=.5f;
     std::vector<HudElement> elements;
     bool fullHud=false;
     // PCM is decoded and bounded before the audio device opens.

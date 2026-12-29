@@ -131,7 +131,7 @@ const std::map<std::string,std::string> domains={
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
     {"foliage","environment"},{"trees","environment"},
     {"fps_limit","performance"},{"draw_scale","performance"},
-    {"manager.readout","manager"},{"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
+    {"challenge","physics"},{"manager.readout","manager"},{"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
     {"audio.environment","audio"},{"audio.ui","audio"},{"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
 };
@@ -274,6 +274,7 @@ Manifest parseManifest(const std::string& text) {
             }
             continue;
         }
+        if(key=="challenge")check(m.api==3,"challenge requires API 3.");
         if(key=="manager.readout"){
             check(m.api==3&&(value=="enabled"||value=="cars"||value=="packages"),
                   "manager.readout requires API 3 and enabled, cars or packages.");

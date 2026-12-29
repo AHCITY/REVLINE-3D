@@ -64,7 +64,7 @@ void Game::networkMenu(MenuView& v) const {
             add("Mode",modeTitle(net_.mode),net_.host);
             add("Player collisions",yesNo(net_.collisions),net_.host);
             add("Traffic density",trafficName(net_.traffic),net_.host);
-            add("Handling",net_.classic?"Classic 1.2":"Sport",net_.host);
+            add("Handling",handlingName(net_.classic,net_.difficulty),net_.host);
             add("Weather",yesNo(net_.weather),net_.host);
             add("Leave room");
             v.tip=net_.host&&net_.online&&!net_.status().empty()&&net_.count==1?"Opening room...":net_.privateRoom?"Private    /    Code   "+net_.code:net_.online?"Public    /    Channel   "+net_.code:"Public    /    Local network";
@@ -107,7 +107,7 @@ void Game::networkMenu(MenuView& v) const {
 }
 void Game::connectRoom(bool host,uint64_t address,std::string code){
     net_.open(web_,host,code,driver_,int(crew_.roster.size()),address);
-    if(host){net_.traffic=profile_.settings.traffic;net_.classic=profile_.settings.classicHandling;net_.weather=profile_.settings.weather;}
+    if(host){net_.traffic=profile_.settings.traffic;net_.classic=profile_.settings.classicHandling;net_.difficulty=profile_.settings.difficulty;net_.weather=profile_.settings.weather;}
     go(Screen::Network);
 }
 void Game::networkAction(int change){
@@ -141,7 +141,7 @@ void Game::networkAction(int change){
             if(focus_==2)net_.mode=Mode(cycle(int(net_.mode),change,3));
             if(focus_==3)net_.collisions=!net_.collisions;
             if(focus_==4)net_.traffic=cycle(net_.traffic,change,3);
-            if(focus_==5)net_.classic=!net_.classic;
+            if(focus_==5)cycleHandling(net_.classic,net_.difficulty,change);
             if(focus_==6)net_.weather=!net_.weather;
             if(net_.competitive&&net_.mode==Mode::Practice)net_.mode=change<0?Mode::Rush:Mode::Flow;
         }
@@ -214,7 +214,7 @@ void Game::setupNetworkDrive(){
         auto& seat=crew_.seats[i];seat.name=id.name;seat.paint=id.paint;seat.car=crew_.roster[id.car].id;
     }
     prepVehicles();
-    team_.handling(net_.classic,net_.weather);
+    team_.handling(net_.classic,net_.weather,net_.difficulty);
     team_.racers[0].traffic=net_.traffic;
     team_.start(net_.count,net_.mode,net_.seed,net_.collisions,models_);
     state_={};accumulator_=0;startTime_=net_.countdown;
