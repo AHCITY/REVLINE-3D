@@ -17,21 +17,27 @@ void bindLocalFields(Content& next,size_t first){
         v[i].conditionSlot=slot(v[i].condition);
     }
 }
-void addElement(Content& next,const std::string& line,size_t first){
+void addElement(Content& next,const std::string& line,size_t first,int api){
     auto a=split(line,',');
     require((a.size()==10||a.size()==13)&&next.elements.size()<HudElement::maxItems,"element expects layer,type,field,x,y,width,height,RGB,alpha,maximum[,field,low,high] (96 total)");
     const auto& layer=a[0];
     bool popup=layer=="popup"||layer.rfind("popup@",0)==0;
-    require(layer=="hud"||popup,"expected hud or popup layer");
+    const bool anchoredHud=api>=3&&layer.rfind("hud@",0)==0;
+    require(layer=="hud"||anchoredHud||popup,"expected hud or popup layer (hud@ requires API 3)");
     int ax=0,ay=0;
-    if(popup&&layer!="popup"){
-        require(layer.size()==8&&std::string("tcb").find(layer[6])!=std::string::npos&&
-            std::string("lcr").find(layer[7])!=std::string::npos,"popup anchor must use t/c/b and l/c/r");
-        ay=layer[6]=='t'?-1:layer[6]=='b'?1:0;
-        ax=layer[7]=='l'?-1:layer[7]=='r'?1:0;
+    if(anchoredHud||(popup&&layer!="popup")){
+        const size_t start=popup?6:4;
+        require(layer.size()==start+2&&std::string("tcb").find(layer[start])!=std::string::npos&&
+            std::string("lcr").find(layer[start+1])!=std::string::npos,"anchor must use t/c/b and l/c/r");
+        ay=layer[start]=='t'?-1:layer[start]=='b'?1:0;
+        ax=layer[start+1]=='l'?-1:layer[start+1]=='r'?1:0;
     }
     const auto& k=a[1];const auto& field=a[2];
     static const std::set<std::string> fields={"speed","mph","gear","rpm","score","distance","time","load","combo","integrity","district","best","chain","fps"};
+    const auto known=[&](const std::string& name){
+        static const std::set<std::string> telemetry={"steer","slip","long_g","impact","offroad","lane_offset"};
+        return fields.count(name)||(api>=3&&telemetry.count(name));
+    };
     const bool toggle=field=="weather"||field=="fps"||field=="camera_fx"||field=="layout";
     const bool local=localField(field);
     if(k=="label")label(field,64);
@@ -46,7 +52,7 @@ void addElement(Content& next,const std::string& line,size_t first){
         }
     }else if(k=="panel"||k=="glass")require(field=="-","panel field must be -");
     else {
-        require((k=="text"||k=="bar"||k=="dial"||k=="lights")&&(fields.count(field)||local),"unknown HUD field or element");
+        require((k=="text"||k=="bar"||k=="dial"||k=="lights")&&(known(field)||local),"unknown HUD field or element");
         require(field!="district"||k=="text","district needs text");
     }
     float x=value(a[3],0,1279),y=value(a[4],0,719);
@@ -59,7 +65,7 @@ void addElement(Content& next,const std::string& line,size_t first){
     auto& item=next.elements.back();
     item.anchorX=ax;item.anchorY=ay;
     if(a.size()==13){
-        require((fields.count(a[10])||localField(a[10]))&&a[10]!="district","conditions need a numeric field on a visual element");
+        require((known(a[10])||localField(a[10]))&&a[10]!="district","conditions need a numeric field on a visual element");
         item.condition=a[10];item.low=value(a[11],-1e9,1e9);item.high=value(a[12],item.low,1e9);
     }
 }

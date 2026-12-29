@@ -348,7 +348,7 @@ void Game::renderTeam(float dt) {
         }
         world_.drawEffects(v,tile.w,tile.h);
         if(live) {
-            vehicles_.rearView(visibleTraffic_,v.s,v.lateral,night,v.viewportX,v.viewportY,tile.w,tile.h,true,v.yaw,camera==1);
+            if(!s.hideHud)vehicles_.rearView(visibleTraffic_,v.s,v.lateral,night,v.viewportX,v.viewportY,tile.w,tile.h,true,v.yaw,camera==1);
             RunView r;
             r.player=&racer.player;r.mode=crew_.mode;r.score=racer.score;r.combo=racer.combo;
             r.comboTime=racer.comboTime;r.multiplier=racer.multiplier();r.remaining=racer.remaining();
@@ -379,7 +379,7 @@ void Game::renderTeam(float dt) {
                     std::abs(panel.markers[m].v-y)<.060f) overlaps=true;
                 if(!overlaps) panel.markers[marks++]={u,y,j+1,seatTint[j]};
             }
-            ui_.splitHud(tile.w,tile.h,r,panel);
+            if(!s.hideHud)ui_.splitHud(tile.w,tile.h,r,panel);
         }
     }
     vehicles_.useCar(-1);

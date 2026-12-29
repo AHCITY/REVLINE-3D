@@ -1,6 +1,14 @@
-# Revline modding guide · API 1 and 2
+# Revline modding guide for API 1, 2 and 3
 
-Mods are local data packages for Revline 2.0. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
+## First mod on the API 3 test branch
+
+Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive.monitor` as `mod.ini`. Drag the folder into Manager, review it, enable it and choose Play. In solo driving, look at the top right for steering and longitudinal load. F10 opens the weather toggle. Escape closes it. Weather is locked in online rooms. The HUD setting cycles through Instrumental, Classic and None. None hides the driving HUD and disables interactive popups. Menus remain accessible.
+
+API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
+
+This branch currently supports data packages. It does not load executable patches or scripts.
+
+Mods are local data packages for Revline 2.x. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 
 ## Try a package
 

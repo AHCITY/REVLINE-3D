@@ -69,6 +69,7 @@ bool Profile::load() {
     achievements=(file>>marker && marker=="AWARDS" && file>>bits)?bits:0;
     unsigned off{};
     if(file>>marker && marker=="GRAPHICS" && file>>off) next.disabledEffects=off&63u;
+    if(file>>marker && marker=="HUD_OFF")file>>next.hideHud;
     settings=next;
     records=rows;
     return true;
@@ -123,6 +124,7 @@ bool Profile::save() const {
         file<<"OPTIONS "<<s.classicHandling<<' '<<s.classicHud<<' '<<s.model<<' '<<s.autoBlinkers<<' '<<s.cameraFx<<' '<<s.classicAudio<<' '<<s.traffic<<'\n';
         file<<"AWARDS "<<achievements<<'\n';
         file<<"GRAPHICS "<<s.disabledEffects<<'\n';
+        file<<"HUD_OFF "<<s.hideHud<<'\n';
         file.close();
         if (!file) return false;
     }

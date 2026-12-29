@@ -11,7 +11,7 @@ struct Settings {
     int quality{1}, camera{0}, paint{0}, vehiclePack{0};
     int volume{80}, engine{90}, sensitivity{50};
     int firstPersonFov{72}, chaseFov{58};
-    bool weather{true}, fps{false}, classicHandling{false}, classicHud{false};
+    bool weather{true}, fps{false}, classicHandling{false}, classicHud{false},hideHud{false};
     bool autoBlinkers{true},cameraFx{true},classicAudio{};
     std::string model="-";
     // Opt-outs follow the player across presets. Bits 0..5 are stable on disk.

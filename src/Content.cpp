@@ -287,7 +287,7 @@ struct Loader {
     #include "CockpitMounts.inl"
 
     void load(Content& next,const Manifest& m) {
-        modern=m.api==2;
+        modern=m.api>=2;
         CarTuning local;
         for(auto& [k,v]:m.entries) {
             if(k=="budget.triangles") faceLimit=budget(v,120000);
@@ -357,10 +357,10 @@ struct Loader {
                 require(v=="replace"||v=="overlay","hud_mode must be replace or overlay");
                 next.fullHud=v=="replace";
                 if(next.fullHud)require(std::any_of(m.entries.begin(),m.entries.end(),[](const auto& p){
-                    return p.first=="element"&&p.second.rfind("hud,",0)==0;
+                    return p.first=="element"&&(p.second.rfind("hud,",0)==0||p.second.rfind("hud@",0)==0);
                 }),"A replacement HUD needs at least one hud element");
             }
-            else if(k=="element")addElement(next,v,firstElement);
+            else if(k=="element")addElement(next,v,firstElement,m.api);
             else if(k.rfind("audio.",0)==0){
                 const int i=k=="audio.engine"?0:k=="audio.traffic"?1:k=="audio.environment"?2:3;
                 require(v.size()>4&&v.substr(v.size()-4)==".wav","use a local .wav file");

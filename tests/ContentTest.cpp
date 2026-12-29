@@ -26,6 +26,17 @@ int main() {
             }
             return content.fingerprint;
         };
+        fs::create_directory(root/"legacy");
+        std::ofstream(root/"legacy"/"mod.ini")<<"api=1\nid=legacy\nversion=1.0\naccent=123456\n";
+        make("prior","capabilities=hud\nelement=hud,text,rpm,30,10,80,20,123456,255,9000");
+        fs::create_directory(root/"third");
+        std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=hud\n"
+            "element=hud@br,text,long_g,30,10,80,20,123456,255,1\n";
+        CHECK(mount("legacy\nprior\nthird\n")==Digest{}&&content.elements.size()==2);
+        const auto box=content.elements.back().bounds(1600,720);
+        CHECK(box.x==1490&&box.y==690);
+        make("invalid","capabilities=hud\nelement=hud@br,text,long_g,30,10,80,20,123456,255,1");
+        mount("invalid\n",false);
         auto model=std::string("capabilities=vehicle,physics\ncar=GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n");
         for(auto id:{"quick","tour"}) {
             make(id,model+(id==std::string("quick")?

@@ -5,7 +5,7 @@
     const auto& items=content.elements;
     const bool opening=!ui_.popup&&b.hit(VK_F10);
     const bool escape=ui_.popup&&b.hit(VK_ESCAPE)&&screen_==Screen::Driving;
-    if(screen_!=Screen::Driving||items.empty()||escape)ui_.popup=false;
+    if(profile_.settings.hideHud||screen_!=Screen::Driving||items.empty()||escape)ui_.popup=false;
     else if(b.hit(VK_F10)&&std::any_of(items.begin(),items.end(),[](auto& e){return e.popup;}))
         ui_.popup=!ui_.popup;
     if(ui_.popup){

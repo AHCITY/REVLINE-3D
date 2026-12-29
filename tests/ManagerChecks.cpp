@@ -138,6 +138,13 @@ void verify(const fs::path& out,Library& lib,bool display) {
     lib.remove("check.mods");
     write(manifest,"api=9\nversion=1.0.0\nid=future\n");
     rejects([&]{install(manifest);});
+    write(manifest,"api=3\nversion=1.0.0\nid=check.v3\ncapabilities=hud\n"
+        "element=hud@tr,text,steer,8,12,80,16,abcdef,255,1\n");
+    install(manifest);
+    lib.toggle("check.v3");
+    require(lib.enabled("check.v3")&&lib.items.at("check.v3").manifest.api==3,"API 3 recognition");
+    lib.toggle("check.v3");
+    lib.remove("check.v3");
     const auto original=lib.active;
     std::string plugin="api=2\nversion=1.1.0\nid=check.v2\ncapabilities=hud\n"
         "requires=amber.dials@>=1.0.0 <2.0.0\noverrides=amber.dials\naccent=ff5500\n";

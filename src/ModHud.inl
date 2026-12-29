@@ -4,6 +4,12 @@ void Interface::modHud(const RunView& r) const {
     const auto& p=*r.player;
     const float scale=std::min(width_/1280,height_/720);
     const auto numeric=[&](const std::string& f)->double{
+        if(f=="steer")return p.steer;
+        if(f=="slip")return p.slip;
+        if(f=="long_g")return p.longitudinalG;
+        if(f=="impact")return p.impact;
+        if(f=="offroad")return p.offRoad?1:0;
+        if(f=="lane_offset")return p.x;
         if(f=="speed")return p.speed*3.6;
         if(f=="mph")return p.speed*2.236936;
         if(f=="gear")return p.gear;
@@ -99,7 +105,7 @@ void Interface::modHud(const RunView& r) const {
         if(e.kind=="label")s=f;
         else if(f=="district")s=r.district?r.district:"";
         else if(f=="time")s=timer(v);
-        else s=fixed(v,f=="distance"||f=="load"||f=="combo"?2:0);
+        else s=fixed(v,f=="distance"||f=="load"||f=="long_g"||f=="steer"||f=="impact"||f=="slip"||f=="lane_offset"||f=="combo"?2:0);
         int face=h>32*scale?2:1;
         float size=h*std::min(1.f,w/std::max(1.f,measure(s,h,face)));
         text(x,y+(h-size)*.5f,s,size,c,face);

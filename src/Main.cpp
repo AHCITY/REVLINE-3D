@@ -452,7 +452,7 @@ MenuView Game::menu() const {
             choice("Engine volume",std::to_string(s.engine)+"%"),
             choice("Steering sensitivity",std::to_string(s.sensitivity)+"%"),
             choice("Handling",s.classicHandling?"Classic 1.2":"Sport"),
-            choice("HUD",s.classicHud?"Classic 1.2":"Instruments"),choice("Traffic density",trafficName(s.traffic)),row("Vehicle"),row("Back")};
+            choice("HUD",s.hideHud?"None":s.classicHud?"Classic":"Instrumental"),choice("Traffic density",trafficName(s.traffic)),row("Vehicle"),row("Back")};
         break;
     }
     case Screen::DriverControls:
@@ -530,7 +530,11 @@ void Game::settings(int row,int change) {
     case 7: s.engine=std::clamp(s.engine+change*5,0,100); break;
     case 8: s.sensitivity=std::clamp(s.sensitivity+change*10,0,100); break;
     case 9: s.classicHandling=!s.classicHandling; break;
-    case 10: s.classicHud=!s.classicHud; break;
+    case 10: {
+        const int layout=cycle(s.hideHud?2:s.classicHud?1:0,change,3);
+        s.classicHud=layout==1;s.hideHud=layout==2;
+        break;
+    }
     case 11: s.traffic=cycle(s.traffic,change,3);sim_.traffic=s.traffic;break;
     default: return;
     }
@@ -838,11 +842,11 @@ void Game::frame(const RoadView& view,bool benchmark) {
         vehicles_.cockpit(cabin,night,visibleTraffic_);
     }
     world_.drawEffects(view,desktop_.width,desktop_.height);
-    if(!benchmark&&!showroom_&&screen_==Screen::Driving)
+    if(!benchmark&&!showroom_&&!profile_.settings.hideHud&&screen_==Screen::Driving)
         vehicles_.rearView(visibleTraffic_,view.s,view.lateral,night,0,0,desktop_.width,desktop_.height,false,view.yaw,cockpit);
     const RunView r=run();
     if(showroom_) return;
-    if(screen_==Screen::Driving) ui_.hud(r);
+    if(screen_==Screen::Driving) {if(!profile_.settings.hideHud)ui_.hud(r);}
     else {
         MenuView m=menu();
         m.run=&r;
@@ -887,7 +891,7 @@ void Game::render(float dt) {
     if(pendingAwards_&&(screen_==Screen::Driving||screen_==Screen::Results)){
         unsigned i=0;
         while(!(pendingAwards_&(1u<<i)))++i;
-        ui_.award(awards[i].title,awards[i].goal,awardAge_);
+        if(!profile_.settings.hideHud)ui_.award(awards[i].title,awards[i].goal,awardAge_);
         awardAge_+=std::clamp(dt,0.f,.1f);
         if(awardAge_>=3.6f){pendingAwards_&=pendingAwards_-1;awardAge_=0;}
     }
@@ -1455,6 +1459,10 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(profile_.settings.weather!=weather,"mod action changes solo weather");
         press(VK_F6);press(VK_ESCAPE);
         check(!ui_.popup&&screen_==Screen::Driving&&profile_.settings.weather==weather,"popup closes without pausing");
+        profile_.settings.hideHud=true;
+        press(VK_F10);render(.016);
+        check(!ui_.popup,"HUD None cannot open an invisible mod menu");
+        profile_.settings.hideHud=false;
 #include "PopupVerify.inl"
         content.fullHud=full;content.elements=std::move(saved);
     }
@@ -1517,6 +1525,9 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(options.load()&&options.settings.classicHandling&&options.settings.classicHud&&sim_.classic(),
               "classic options persist and handling switches live");
         settings(9,1);settings(10,1);
+        check(options.load()&&options.settings.hideHud,"HUD None survives restart");
+        settings(10,1);
+        check(!profile_.settings.hideHud&&!profile_.settings.classicHud,"Instrumental HUD restores");
     }
     press('C');
     check(profile_.settings.camera==0,"retired C binding leaves chase camera selected");

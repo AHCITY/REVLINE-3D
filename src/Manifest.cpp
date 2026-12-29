@@ -176,7 +176,7 @@ std::vector<Requirement> dependencies(const std::string& s,const Manifest& m) {
         checkId(r.id);
         check(r.id!=m.id,"Self-dependency or incompatibility in "+m.id+".");
         if(at!=text.npos) {
-            check(m.api==2,"Dependency ranges require API 2.");
+            check(m.api>=2,"Dependency ranges require API 2.");
             r.range=clean(text.substr(at+1));
             matches(r.range,nullptr);
         }
@@ -224,8 +224,8 @@ Manifest parseManifest(const std::string& text) {
         m.entries.emplace_back(std::move(key),std::move(value));
     }
     const auto api=fields["api"];
-    check(api=="1"||api=="2","Unsupported API '"+api+"'. Use API 1 or 2, or update Revline.");
-    m.api=api=="2"?2:1;
+    check(api=="1"||api=="2"||api=="3","Unsupported API '"+api+"'. Use API 1, 2 or 3, or update Revline.");
+    m.api=api[0]-'0';
     m.id=fields["id"];
     checkId(m.id);
     m.version=fields["version"];
@@ -250,7 +250,7 @@ Manifest parseManifest(const std::string& text) {
         if(key=="requires") m.required=dependencies(value,m);
         if(meta.count(key)) continue;
         if(extensions.count(key)) {
-            check(m.api==2,key+" requires API 2.");
+            check(m.api>=2,key+" requires API 2.");
             if(key=="game") {
                 m.game=value;
                 check(matches(value,&engine),m.id+" requires Revline "+value+".");
@@ -275,14 +275,14 @@ Manifest parseManifest(const std::string& text) {
             continue;
         }
         auto type=domain(key);
-        if(key=="element"||key=="hud_mode"||type=="audio") check(m.api==2,key+" requires API 2.");
+        if(key=="element"||key=="hud_mode"||type=="audio") check(m.api>=2,key+" requires API 2.");
         check(!type.empty(),"Unsupported key '"+key+"'.");
         m.capabilities.insert(type);
         m.gameplay|=synchronizedKey(key);
         // The host model already owns the slot. Do not turn two independent
         // Garage entries into a conflict just because both specify a finish.
         if(begins(key,"finish.")) {
-            check(m.api==2&&car!=player,key+" requires API 2 with either car or player.");
+            check(m.api>=2&&car!=player,key+" requires API 2 with either car or player.");
             if(cockpit.count(key)){
                 check(engine.compare(Version("2.3.0"))>=0,key+" requires Revline 2.3.0 or later.");
                 if(key=="finish.dash_item"){
@@ -298,18 +298,18 @@ Manifest parseManifest(const std::string& text) {
         }
         if(begins(key,"fleet.")) {
             auto owner=std::string("traffic.")+key[6];
-            check(m.api==2&&fields.count(owner),key+" requires API 2 with "+owner+" in this package.");
+            check(m.api>=2&&fields.count(owner),key+" requires API 2 with "+owner+" in this package.");
             continue;
         }
         if(begins(key,"vehicle.")) {
-            check(m.api==2&&car!=player,"Per-car physics requires API 2 with either car or player.");
+            check(m.api>=2&&car!=player,"Per-car physics requires API 2 with either car or player.");
             // A car owns its own settings. A player replacement owns all of
             // its settings through its single player claim.
             continue;
         }
         if(key!="car"&&key!="prop"&&key!="widget"&&key!="element") m.claims.insert(key);
     }
-    if(m.api==2) {
+    if(m.api>=2) {
         for(auto& name:m.capabilities)
             check(declared.count(name),"Add '"+name+"' to capabilities in "+m.id+".");
         for(auto& name:declared)
