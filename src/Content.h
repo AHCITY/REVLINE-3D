@@ -126,7 +126,17 @@ struct HudElement {
         return {left,top,w*s,h*s};
     }
 };
+struct TimedRules {
+    std::string name;
+    int seconds=90,goal=0,clean=70,close=155,razor=290;
+    float minimumSpeed=31.f,spawnRate=1.f;
+    bool custom()const{return !name.empty();}
+    std::string description()const{
+        return std::to_string(seconds)+" seconds. "+(goal?"First to "+std::to_string(goal)+" points.":"Highest score wins.");
+    }
+};
 struct Content {
+    TimedRules timed;
     float challenge=.5f;
     std::vector<HudElement> elements;
     bool fullHud=false;

@@ -186,7 +186,9 @@ void Team::step(const std::array<DriveInput,4>& inputs) {
         any|=!r.finished;
     }
     populate();
-    finished=!any || (world.mode==Mode::Rush && world.ticks_>=10800);
+    finished=!any || (world.mode==Mode::Rush && world.ticks_>=content.timed.seconds*120);
+    if(world.mode==Mode::Rush&&content.timed.goal)
+        for(int i=0;i<count;++i)if(racers[i].score>=content.timed.goal)finished=true;
 }
 
 bool Team::verify(std::ostream& report) {

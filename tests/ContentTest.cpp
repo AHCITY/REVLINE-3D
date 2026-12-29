@@ -41,6 +41,22 @@ int main() {
         CHECK(mount("third\n")!=Digest{}&&content.challenge==.7f);
         std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=physics\nchallenge=4\n";
         mount("third\n",false);
+        std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=mode\nmode.timed=Sprint,15,200,20,30,40,90,1.2\n";
+        CHECK(mount("third\n")!=Digest{});
+        {
+            Sim solo;solo.start(Mode::Rush,1);
+            CHECK(solo.remaining()==15);
+            solo.score=200;solo.step({});
+            CHECK(solo.finished);
+            Team seats;seats.start(2,Mode::Rush,1,false,{});
+            seats.racers[1].score=200;seats.step({});
+            CHECK(seats.finished);
+            solo.start(Mode::Rush,1);
+            solo.player.speed=0;
+            for(int tick=0;tick<1799;++tick)solo.step({});
+            CHECK(!solo.finished);
+            solo.step({});CHECK(solo.finished&&solo.remaining()==0);
+        }
         auto model=std::string("capabilities=vehicle,physics\ncar=GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n");
         for(auto id:{"quick","tour"}) {
             make(id,model+(id==std::string("quick")?

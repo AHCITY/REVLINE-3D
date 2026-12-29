@@ -311,6 +311,19 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="mode.timed"){
+                auto a=split(v,',');
+                require(a.size()==8,"mode.timed expects title,seconds,target,clean,close,razor,min_kmh,spawn_rate");
+                auto& rules=next.timed;
+                label(a[0],20);rules.name=a[0];
+                rules.seconds=integer(a[1],15,600);
+                rules.goal=integer(a[2],0,1000000);
+                rules.clean=integer(a[3],1,1000);
+                rules.close=integer(a[4],1,1000);
+                rules.razor=integer(a[5],1,1000);
+                rules.minimumSpeed=value(a[6],36,270)/3.6f;
+                rules.spawnRate=value(a[7],.5f,1.5f);
+            }
             else if(k=="challenge")next.challenge=value(v,-1,1);
             else if(setTune(next.tune,k,v)) continue;
             else if(k=="traffic_density") next.density=value(v,.3f,1.5f);

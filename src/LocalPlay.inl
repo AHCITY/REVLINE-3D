@@ -72,7 +72,7 @@ void Game::crewMenu(MenuView& view) const {
         add("Back");
         view.notice=crew_.issue(b);
         view.subtitle=crew_.mode==Mode::Flow?"Last driver out ends the run.":
-            crew_.mode==Mode::Rush?"90 seconds. Wrecked drivers spectate.":"No permanent damage. No record is saved.";
+            crew_.mode==Mode::Rush?(content.timed.custom()?content.timed.description():"90 seconds. Wrecked drivers spectate."):"No permanent damage. No record is saved.";
         view.tip="Select a driver to edit their car, name or controls.";
     } else if(screen_==Screen::Seat) {
         auto& line=view.seats[seat_];

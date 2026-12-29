@@ -6,6 +6,18 @@ Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive
 
 API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
 
+## Timed game modes
+
+Enable [Needle Run](examples/needle.run/mod.ini) to replace the Rush slot in solo, split-screen and online play. Only one package can own mode.timed at a time. Everyone in a room needs the same package ID, version and gameplay data. Disable it to restore the normal 90-second run.
+
+    api=3
+    id=needle.run
+    version=1.0.0
+    capabilities=mode
+    mode.timed=Needle Run,60,5000,40,160,350,115,1.1
+
+In order, set a printable ASCII title of 1–20 characters without commas, duration in seconds (15–600), target score (0–1,000,000), base points for clean, close and razor passes (1–1,000 each), minimum passing speed in km/h (36–270) and forward traffic spawn rate (0.5–1.5). The normal combo and speed bonuses still apply. A positive target ends the event when reached. Zero uses the full timer. Existing crash, ranking, population and lane safety rules remain in force. This format cannot define arbitrary logic or add more menu slots.
+
 ## Driving difficulty
 
 Under Handling, Easy gives more grip during braking and assists countersteer. Medium keeps the Sport baseline. Hard reduces the steering reserve under braking and increases weight transfer at speed. Classic 1.2 retains the earlier model. Custom uses the API 3 physics field `challenge`, from -1 (Easy) through 0 (Medium) to 1 (Hard). The default for Custom is 0.5. Try [Trail Balance](examples/trail.balance/mod.ini) with Custom selected. The field only affects Custom, but the package participates in multiplayer matching whenever enabled.

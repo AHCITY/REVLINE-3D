@@ -100,8 +100,8 @@ private:
     float spawnDelay(float jitter)const {
         // At 250 km/h the player catches two or more cars per second in Dense.
         // Replenish ahead of the visible road without shortening safe lane gaps.
-        if(traffic==2)return .20f+jitter*(.26f-.12f*difficulty);
-        return .34f+jitter*(.44f-.22f*difficulty);
+        const float delay=traffic==2?.20f+jitter*(.26f-.12f*difficulty):.34f+jitter*(.44f-.22f*difficulty);
+        return mode==Mode::Rush?delay/content.timed.spawnRate:delay;
     }
     static constexpr std::size_t trafficPerSeat = 44;
     std::size_t trafficLimit_ = trafficPerSeat;

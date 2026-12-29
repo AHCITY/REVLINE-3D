@@ -102,7 +102,7 @@ float rowOffset(Screen screen,int i) {
 const char* modeTitle(Mode mode) {
     switch (mode) {
     case Mode::Flow: return "Endless";
-    case Mode::Rush: return "90-Second Rush";
+    case Mode::Rush: return content.timed.custom()?content.timed.name.c_str():"90-Second Rush";
     default: return "Practice";
     }
 }
@@ -400,7 +400,7 @@ void Interface::drawInstruments(const RunView& r) const {
     }
     if(!content.hideStatus) {
         const bool rush=r.mode==Mode::Rush;
-        right(edge,22,rush?"RUSH    "+timer(r.remaining):modeTitle(r.mode),22,
+        right(edge,22,rush?(content.timed.goal?count(content.timed.goal)+" PTS   ":"RUSH    ")+timer(r.remaining):modeTitle(r.mode),22,
               rush&&r.remaining<12?kAmber:kWhite,1);
         right(edge,54,fixed(p.s/1000,2)+" km",13,kSoft,1);
         if(r.mode!=Mode::Practice) {
@@ -591,7 +591,7 @@ void Interface::hud(const RunView& r) const {
     if (r.showFps) {
         text(x,122,fixed(r.fps,0)+" FPS  /  P95 "+fixed(r.p95)+" ms",13,kSoft,1);
     }
-    right(rightEdge,23,r.mode==Mode::Rush ? "RUSH  /  "+timer(r.remaining) : modeTitle(r.mode),19,
+    right(rightEdge,23,r.mode==Mode::Rush ? (content.timed.goal?count(content.timed.goal)+" PTS  /  ":"RUSH  /  ")+timer(r.remaining) : modeTitle(r.mode),19,
           r.mode==Mode::Rush&&r.remaining<12 ? kAmber : kWhite,1);
     for(int i=0;i<6;++i) {
         const float fill=std::clamp(p.integrity*6-i,0.f,1.f);
@@ -684,7 +684,7 @@ void Interface::menu(const MenuView& m) const {
     }
     if(m.screen==Screen::Results&&m.run) {
         const auto& r=*m.run;
-        text(x,y+164,m.personalBest ? "NEW PERSONAL BEST" : modeTitle(r.mode),17,m.personalBest?kAmber:kSoft,1);
+        text(x,y+164,r.mode==Mode::Rush&&content.timed.goal?(r.score>=content.timed.goal?"TARGET REACHED":"TARGET MISSED"):m.personalBest ? "NEW PERSONAL BEST" : modeTitle(r.mode),17,m.personalBest?kAmber:kSoft,1);
         text(x,y+192,count(r.score),77,kMint,2);
         line(x,y+307,w);
         text(x,y+320,"DISTANCE",13,kSoft,1); text(x+145,y+320,"CLOSE PASSES",13,kSoft,1);

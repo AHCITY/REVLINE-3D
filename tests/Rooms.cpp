@@ -111,6 +111,16 @@ int main(){
         host.close();guest.close();
         return issues;
     };
+    fs::create_directory(dir/"sprint.mode");
+    auto modePackage=[&](const char* version){
+        std::ofstream(dir/"sprint.mode"/"mod.ini")<<"api=3\nid=sprint.mode\nversion="<<version
+            <<"\ncapabilities=mode\nmode.timed=Sprint,45,2500,50,175,300,110,1.1\n";
+        return profile("sprint.mode\n");
+    };
+    auto sprint=modePackage("1.0.0"),changedMode=modePackage("1.0.1");
+    connect(sprint,sprint,"","Matching custom mode");
+    connect(sprint,Content{},"Missing mod    /    sprint.mode","Missing mode diagnosed");
+    connect(sprint,changedMode,"Different version    /    sprint.mode","Mode version mismatch diagnosed");
     connect(shared,reversed,"","Mixed API load order and guest HUD do not block play");
     connect(Content{},hud,"","A stock host accepts a local-only HUD");
     connect(shared,partial,"Missing mod    /    engine","First missing synchronized package identified");

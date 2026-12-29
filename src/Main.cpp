@@ -50,7 +50,7 @@ constexpr Award awards[]={
 };
 unsigned earnedAwards(const Sim& s){
     if(s.mode==Mode::Practice)return 0;
-    const bool clean=s.impacts==0, rush=s.mode==Mode::Rush&&s.finished&&!s.crashed&&s.elapsed>=89.9f;
+    const bool clean=s.impacts==0, rush=s.mode==Mode::Rush&&!content.timed.custom()&&s.finished&&!s.crashed&&s.elapsed>=89.9f;
     const bool hit[]={s.bestCombo>=3,s.bestCombo>=8,s.bestCombo>=15,s.bestCombo>=25,
         s.closePasses>=3,s.closePasses>=12,s.closePasses>=30,s.razorPasses>=2,s.razorPasses>=8,
         s.passes>=15,s.passes>=50,s.passes>=100,clean&&s.player.s>=2000,clean&&s.player.s>=8000,
@@ -421,14 +421,14 @@ MenuView Game::menu() const {
     if(screen_==Screen::Home||screen_==Screen::Pause) view.notice=warning_;
     if(screen_==Screen::Home&&view.notice.empty())view.notice=startupNotice_;
     const auto& s=profile_.settings;
-    const auto row=[](const char* title,const char* description="") {return Row{title,"",description,false};};
+    const auto row=[](const char* title,const std::string& description="") {return Row{title,"",description,false};};
     const auto choice=[](const char* title,std::string value,const char* description="") {
         return Row{title,std::move(value),description,true};
     };
     switch(screen_) {
     case Screen::Home:
         view.rows={row("Endless","Chain close passes in heavier traffic."),
-            row("90-Second Rush","Same traffic every run. Beat your best."),
+            row(modeTitle(Mode::Rush),content.timed.custom()?content.timed.description():"Same traffic every run. Beat your best."),
             row("Practice","Lighter traffic without permanent damage."),
             row("Split screen","2-4 drivers. One highway, one team score."),
             row("Multiplayer","LAN and online rooms."),row("Local records"),row("Settings"),row("Controls"),row("Garage"),row("Quit")};

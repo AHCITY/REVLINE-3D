@@ -91,7 +91,7 @@ float Sim::multiplier() const {
 }
 
 float Sim::remaining() const {
-    return mode == Mode::Rush ? std::max(0.0f, rushLength - elapsed) : 0.0f;
+    return mode == Mode::Rush ? std::max(0.0f, content.timed.seconds - elapsed) : 0.0f;
 }
 
 void Sim::advanceClock() {
@@ -120,7 +120,7 @@ void Sim::step(const DriveInput& input) {
     const bool contact=resolveTraffic(*this,0);
     scorePasses(before,*this,0,contact);
     updatePopulation();
-    if (mode == Mode::Rush && ticks_ >= 10800) finished = true;
+    if (mode == Mode::Rush && (ticks_ >= content.timed.seconds*120 || (content.timed.goal&&score>=content.timed.goal))) finished = true;
 }
 
 void Sim::handling(bool classic,bool weather,int difficulty) {
@@ -581,7 +581,9 @@ void Sim::scorePasses(const Player& before,Sim& world,int seat,bool contact) {
 
         driver.passed = true;
         if (driver.invalidPass || driver.contacted || player.offRoad || contact || crashed) continue;
-        if (player.speed < minimumPassSpeed || player.speed - car.speed < minimumClosingSpeed) continue;
+        const bool custom=mode==Mode::Rush&&content.timed.custom();
+        const float threshold=custom?content.timed.minimumSpeed:minimumPassSpeed;
+        if (player.speed < threshold || player.speed - car.speed < minimumClosingSpeed) continue;
         if (driver.clearance > cleanClearance || driver.clearance <= 0.0f) continue;
         const bool isRazor = driver.clearance <= razorClearance;
         const bool isClose = driver.clearance <= closeClearance;
@@ -590,8 +592,9 @@ void Sim::scorePasses(const Player& before,Sim& world,int seat,bool contact) {
         if (isRazor) ++razorPasses;
         bestCombo = std::max(bestCombo, ++combo);
         comboTime = comboWindow;
-        const int base = isRazor ? 290 : isClose ? 155 : 70;
-        const float speedBonus = 1.0f + unit((player.speed - minimumPassSpeed) / 54.0f) * 0.88f;
+        const int base = custom?(isRazor?content.timed.razor:isClose?content.timed.close:content.timed.clean)
+                               :(isRazor ? 290 : isClose ? 155 : 70);
+        const float speedBonus = 1.0f + unit((player.speed - threshold) / 54.0f) * 0.88f;
         const int points = static_cast<int>(std::round(base * speedBonus * multiplier()));
         score += points;
         event = {event.id + 1, points, isRazor ? PassGrade::Razor : isClose ? PassGrade::Close : PassGrade::Clean,
