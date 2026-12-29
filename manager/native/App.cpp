@@ -435,6 +435,9 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
         Uint64 activeUntil=SDL_GetTicks()+160;
         auto start=SDL_GetTicks();
         Uint64 frameNs=0;
+        std::string retainedKey;
+        Uint64 retainedAt=0;
+        bool hiddenByFilter=false,restored=false;
         while(run) {
             if(idleStart&&SDL_GetTicks()-idleStart>=3500)break;
             SDL_Event e;
@@ -490,7 +493,27 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
             glViewport(0,0,w,h);glClearColor(.07f,.09f,.11f,1);glClear(GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL2_RenderDrawData(ui::GetDrawData());
             if(bench) {
+                // Track one "Night" cover across a real filter-out / filter-in cycle.
+                if(retainedKey.empty()&&!*app.search){
+                    for(const auto& [key,t]:app.images){
+                        auto sep=key.find(':');
+                        if(!t.id||!t.lastView||sep==std::string::npos||key.rfind("p:",0)==0)continue;
+                        auto id=key.substr(sep+1);
+                        if(lib.items.at(id).title.rfind("Night ",0)!=0)continue;
+                        retainedKey=key;
+                        retainedAt=t.loaded;
+                        std::ofstream(capture/"manager.txt",std::ios::app)<<"first_visible_ms "<<SDL_GetTicks()-start<<"\n";
+                        break;
+                    }
+                }
+                if(!retainedKey.empty()&&!restored){
+                    auto t=app.images.find(retainedKey);
+                    require(t!=app.images.end()&&t->second.loaded==retainedAt,"Thumbnail evicted during filtering");
+                    if(*app.search)hiddenByFilter=true;
+                    else if(hiddenByFilter)restored=true;
+                }
                 if(renders==99) {
+                    require(restored,"No thumbnail survived a full filter cycle");
                     std::ofstream(capture/"manager.txt",std::ios::app)<<"frame_us "<<frameNs/100000.0<<" idle\n";
                     idleStart=SDL_GetTicks();activeUntil=0;
                 }

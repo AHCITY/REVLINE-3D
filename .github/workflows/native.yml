@@ -37,6 +37,15 @@ jobs:
       - name: X11 and software OpenGL
         if: runner.os == 'Linux'
         run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }
+      - name: Check thumbnail retention and report Manager timings
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p bench-large
+          touch bench-large/large
+          for out in bench-small bench-large; do
+            SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ./build/RevlineManager --bench "$out"
+            cat "$out/manager.txt"
+          done
       - name: Confirm Mesa ran the new graphics passes
         if: runner.os == 'Linux'
         run: |
