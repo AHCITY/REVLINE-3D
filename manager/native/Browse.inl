@@ -132,6 +132,11 @@ void browse(float x,float w,float h) {
             if(ui::BeginPopupContextItem("menu")) {
                 if(ui::Selectable(enabled?"Disable":"Enable",false,0,pt(150,28)))change=id;
                 if(ui::Selectable(isStar?"Unfavorite":"Favorite",false,0,pt(150,28)))star=id;
+                if(p.kind=="Patch"&&id.rfind("patch.",0)==0&&ui::Selectable("Roll back patch",false,0,pt(150,28))){
+                    confirm("Roll back patch?",id+" will return to its previous version or be removed if no earlier version is stored.","Roll back",[this,id]{
+                        lib.rollbackPatch(id);slot.clear();refresh();saveState();notify("Rolled back "+id);
+                    });
+                }
                 if(ui::Selectable("Update from file",false,0,pt(150,28))) pick(false,id);
                 ui::EndPopup();
             }

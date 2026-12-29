@@ -6,7 +6,18 @@ Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive
 
 API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
 
-This branch currently supports data packages. It does not load executable patches or scripts.
+## Patch Update
+
+Ctrl+1 through Ctrl+6 switch sections in the displayed navigation order. Choose **Workshop → Patch Update** or drop one .rvpatch file into Manager. Try [Speed Watch](examples/patches/speed-watch.rvpatch) or copy the [template](examples/patches/template.rvpatch). Review the commands and version before applying. The example shows a Manager count and an extra speed readout above 160 km/h. Restart the game to load changed packages. Toggle a patch like a regular library entry. To undo an update, right-click its card and select **Roll back patch**. The previous source is stored for one step. Without a previous version, rollback removes the patch. Older transactions remain in Archive. Launch Stock to bypass the selection.
+
+Start with REVLINE-PATCH 1 on its own line. Supply id (lowercase package token, up to 36 characters), version (semantic version) and game (supported engine range). The ID becomes patch.<id>. For updates keep the same ID and use a different version. Add up to 24 instructions, one per line, up to 240 bytes per line and 8 KiB total. Lines starting with # are comments.
+
+- **readout enabled**, **readout cars** or **readout packages** changes the Manager footer. Only one owner is allowed.
+- **draw** followed by ten comma-separated element arguments adds a HUD or popup element.
+- **when speed,160,999** followed by ten element arguments draws within that inclusive range. Other numeric HUD fields work too.
+- **set accent=FFBB22** changes a validated setting. Other allowed names are redline, dial_scale, dial_side, sky, asphalt, foliage, fps_limit and draw_scale.
+
+Manager translates this limited language to API 3 data and checks the selected package set before committing. There are no loops, external calls, file instructions, native plugins or Lua runtime. Patch commands cannot edit executable files or issue admin actions. Use separate IDs for independent changes. Two patches that claim the same setting conflict.
 
 Mods are local data packages for Revline 2.x. Existing API 1 packages still work. Install packages from sources you trust and keep their license files. This format is specific to Revline. Assetto Corsa files, scripts and DLLs are outside its scope.
 

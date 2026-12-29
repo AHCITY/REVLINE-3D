@@ -1,0 +1,6 @@
+REVLINE-PATCH 1
+# Pick a unique lowercase ID. Change the version on each update.
+id my-panel
+version 1.0.0
+game >=2.3.0 <3.0.0
+readout packages

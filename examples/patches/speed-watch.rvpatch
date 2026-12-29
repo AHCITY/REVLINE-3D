@@ -1,0 +1,9 @@
+REVLINE-PATCH 1
+id speed-watch
+version 1.0.0
+game >=2.3.0 <3.0.0
+# Display the enabled package count and a conditional driving readout.
+readout enabled
+when speed,160,999 hud@tr,glass,-,25,140,174,56,101920,218,1
+when speed,160,999 hud@tr,text,speed,96,149,90,34,FFDA8F,255,1
+when speed,160,999 hud@tr,label,KM/H,35,160,55,16,FFFFFF,255,1

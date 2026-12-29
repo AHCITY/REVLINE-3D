@@ -11,7 +11,7 @@ struct Motion {float hover=0,press=0;int frame=0;};
 std::unordered_map<ImGuiID,Motion> motion;
 float entrance(Uint64 start) {
     if(!start||reducedMotion)return 1;
-    float t=std::min(1.f,float(SDL_GetTicks()-start)/165.f);
+    float t=std::min(1.f,float(SDL_GetTicks()-start)/135.f);
     if(t<1)animating=true;
     return 1-(1-t)*(1-t)*(1-t);
 }

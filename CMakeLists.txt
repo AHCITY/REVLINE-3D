@@ -127,7 +127,7 @@ foreach(model sprint.gt/sprint.obj strata.rs/strata.obj sundial/beacon.obj)
   install(FILES mods/${model} DESTINATION mods/${folder} COMPONENT Player)
 endforeach()
 install(DIRECTORY examples/ DESTINATION examples COMPONENT Player
-        FILES_MATCHING PATTERN "mod.ini" PATTERN "*.obj")
+        FILES_MATCHING PATTERN "mod.ini" PATTERN "*.obj" PATTERN "*.rvpatch")
 install(FILES LICENSE.txt Credits.md README.md Modding.md Multiplayer.md DESTINATION . COMPONENT Player)
 
 if(REV_MANAGER AND REV_GAME)

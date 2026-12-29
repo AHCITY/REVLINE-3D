@@ -150,7 +150,9 @@ struct App {
         static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj"}};
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
-        if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
+        static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch"}};
+        if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
+        else if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
         else if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
         else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
         else SDL_ShowOpenFileDialog(picked,ctx,window,filters,1,nullptr,expected.empty());
@@ -174,6 +176,17 @@ struct App {
             customFace=path.u8string();
             auto next=theme;next.font="Custom";
             setTheme(next);saveState();go("Settings");return;
+        }
+        if(expected=="@patch"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvpatch")){
+            require(files.size()==1&&!job.valid()&&!staging.valid(),"Finish the previous operation first.");
+            auto patch=compilePatch(read(path,8192));
+            auto previous=lib.items.find(patch.id);
+            auto heading=previous==lib.items.end()?"Install and enable patch?":"Update from v"+previous->second.version+"?";
+            confirm(heading,patch.review+"\n\nManager backs up the current version before applying.","Apply patch",[this,patch]{
+                lib.applyPatch(patch);slot.clear();go("Library");clearFilters();choose(patch.id);refresh();saveState();
+                notify("Applied "+patch.id+". Restart the game for driving changes.");
+            });
+            return;
         }
         if(expected=="@project"){setProject(path);return;}
         if(expected=="@profile"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvprofile")){

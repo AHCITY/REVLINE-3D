@@ -145,6 +145,38 @@ void verify(const fs::path& out,Library& lib,bool display) {
     require(lib.enabled("check.v3")&&lib.items.at("check.v3").manifest.api==3,"API 3 recognition");
     lib.toggle("check.v3");
     lib.remove("check.v3");
+    {
+        const auto before=lib.active;
+        const auto patches=lib.game.parent_path()/"examples"/"patches";
+        if(plain(patches,true)){
+            for(auto file:{"speed-watch.rvpatch","template.rvpatch"}){
+                auto sample=compilePatch(read(patches/file,8192));
+                lib.applyPatch(sample);
+                require(lib.enabled(sample.id),"Bundled patch did not activate");
+                lib.rollbackPatch(sample.id);
+            }
+        }
+        const std::string header="REVLINE-PATCH 1\nid monitor\nversion 1.0.0\ngame >=2.3.0 <3.0.0\n";
+        const auto one=compilePatch(header+"readout enabled\nwhen speed,100,500 hud@tr,label,FAST,20,80,100,20,ffbb12,255,1\n");
+        lib.applyPatch(one);
+        require(lib.enabled(one.id)&&lib.items.at(one.id).manifest.api==3,"Patch enabled");
+        rejects([&]{lib.applyPatch(one);});
+        rejects([&]{compilePatch(header+"exec run\n");});
+        rejects([&]{compilePatch(header+"readout unknown\n");});
+        rejects([&]{compilePatch(header+std::string(8200,'a'));});
+        rejects([&]{compilePatch("REVLINE-PATCH 1\nid ../bad\nversion 1.0.0\ngame >=2.0.0\nreadout enabled\n");});
+        rejects([&]{compilePatch("REVLINE-PATCH 1\nid later\nversion 1.0.0\ngame >=9.0.0\nreadout enabled\n");});
+        auto clash=compilePatch("REVLINE-PATCH 1\nid clash\nversion 1.0.0\ngame >=2.0.0\nreadout packages\n");
+        rejects([&]{lib.applyPatch(clash);});
+        require(!lib.items.count(clash.id)&&lib.enabled(one.id),"Conflict reverted");
+        auto two=compilePatch("REVLINE-PATCH 1\nid monitor\nversion 1.1.0\ngame >=2.0.0\nreadout cars\n");
+        lib.applyPatch(two);
+        require(lib.items.at(one.id).version=="1.1.0","Patch updated");
+        lib.toggle(one.id);lib.rollbackPatch(one.id);
+        require(!lib.enabled(one.id)&&lib.items.at(one.id).version=="1.0.0","Rollback preserved disabled state");
+        lib.rollbackPatch(one.id);
+        require(!lib.items.count(one.id)&&lib.active==before,"Clean patch rollback");
+    }
     const auto original=lib.active;
     std::string plugin="api=2\nversion=1.1.0\nid=check.v2\ncapabilities=hud\n"
         "requires=amber.dials@>=1.0.0 <2.0.0\noverrides=amber.dials\naccent=ff5500\n";

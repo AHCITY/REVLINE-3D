@@ -34,6 +34,10 @@ struct Package {
     std::set<std::string> claims;
 };
 using Catalog = std::map<std::string,Package>;
+struct Patch {
+    std::string id,source,manifest,review,version;
+};
+Patch compilePatch(const std::string& source);
 struct Library {
     fs::path home, game, root, stock, cache;
     Catalog items;
@@ -50,6 +54,8 @@ struct Library {
     Names health() const;
     void commit(const Names& ids, const Temporary& temp);
     void toggle(const std::string& id);
+    void applyPatch(const Patch& patch,bool rollback=false);
+    void rollbackPatch(const std::string& id);
     void remove(const std::string& id);
     fs::path archiveSelection();
     fs::path prepareLaunch(const std::string& profile={});

@@ -238,6 +238,7 @@ void tools(float x,float w,float h){
         report(x,185,w,h-243);
         return;
     }
+    if(action("patch-update",x+w-610,86,151,35,"Patch Update","download"))pick(false,"@patch");
     if(action("docs",x+w-176,86,176,35,"Modding guide","external_link")) {
         auto path=lib.game.parent_path()/"Modding.md";
         require(plain(path),"See Modding.md in the source or portable build.");openPath(path);

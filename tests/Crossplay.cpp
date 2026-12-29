@@ -169,6 +169,10 @@ int run(std::string role,const std::string& code,const std::string& ip){
             g.publish(view);
         }
         if((!host||hostDone)&&(!guest||guestDone)&&(!guest||host||Time::now()+10ms>=deadline))break;
+        // A remote host closes immediately upon receiving the verified final
+        // acknowledgement. The guest may still be repeating it for packet loss.
+        if(!host&&guestDone&&g.stage==Room::Results&&g.players[g.me].finalAck&&
+           g.error=="The host closed the room.")break;
         if(!h.error.empty()||!g.error.empty()){
             std::cerr<<h.error<<" "<<g.error<<std::endl;return 1;
         }

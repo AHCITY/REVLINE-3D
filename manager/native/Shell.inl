@@ -43,11 +43,14 @@ void frame(){
             bool active=section==tab;
             ui::PushID(tab.c_str());
             if(action("tab",nav+11,y,48,47,"",navIcon.at(tab),active?highlight:rail,active?accentInk:muted))go(tab);
-            tooltip(tab.c_str());
+            if(prompts.empty()&&!inspecting&&!ui::GetIO().WantTextInput&&
+               !ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)&&
+               ui::Shortcut(ImGuiMod_Ctrl|(ImGuiKey_1+i),ImGuiInputFlags_RouteGlobal))go(tab);
+            tooltip((tab+"   Ctrl+"+std::to_string(i+1)).c_str());
             if(active)rect(nav+(theme.flip?67:0),y+10,3,27,accentInk);
             ui::PopID();++i;
         }
-        float slide=(1-entrance(sectionAt))*8;
+        float slide=(1-entrance(sectionAt))*4;
         x+=slide;w-=slide;
         if(section=="Library"||section=="Favorites") {
             auto pane=std::min(w-425.f,std::clamp(w*(theme.wide?.475f:.374f),366.f,theme.wide?775.f:610.f));
@@ -71,7 +74,19 @@ void frame(){
     if(busy)spinner(26,h-18,7,accentInk);
     label(busy?44:22,h-26,busy?(job.valid()?taskName+"…":"Checking packages…"):hint,15,status.empty()&&lib.activationProblem.empty()?muted:amber,false,width-211);
     if(staging.valid()) {if(action("cancel",width-130,h-32,108,28,"Cancel","x"))cancel=true;}
-    else label(width-158,h-25,"Mod API  1 + 2",14,muted,true);
+    else {
+        std::string badge="Mod API  1 / 2 / 3";
+        for(const auto& id:lib.active){
+            auto it=lib.items.find(id);
+            if(it==lib.items.end()||!it->second.problem.empty()||!it->second.manifest.capabilities.count("manager"))continue;
+            for(const auto& [key,value]:it->second.manifest.entries)if(key=="manager.readout"){
+                if(value=="enabled")badge=std::to_string(lib.active.size())+" enabled";
+                if(value=="cars")badge=std::to_string(lib.installedCars)+" cars";
+                if(value=="packages")badge=std::to_string(lib.items.size())+" packages";
+            }
+        }
+        label(width-158,h-25,badge,14,muted,true);
+    }
     if(ui::IsMouseHoveringRect(pt(22,h-36),pt(width-166,h)))ui::SetTooltip("%s",hint.c_str());
     try {messages(width,h);}catch(const std::exception& e){fail(e.what());}
     ui::End();ui::PopFont();

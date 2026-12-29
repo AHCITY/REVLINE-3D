@@ -216,6 +216,8 @@ void toggle(const std::string& id){
 void clearFilters(){category.clear();onlyActive=false;search[0]=0;browser.dirty=reveal=true;}
 void go(std::string tab){
     if(tab!=section) {
+        // Clear the previous gallery hit state before routing keyboard input.
+        overPreview=false;
         if(tab=="Library"||tab=="Favorites"){search[0]=0;browser.dirty=reveal=true;}
         else if(section=="Library"||section=="Favorites"){
             // A newly hidden grid must not keep launching thumbnail renders.

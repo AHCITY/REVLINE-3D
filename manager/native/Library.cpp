@@ -626,7 +626,11 @@ void Library::transact(const Names& ids,const Temporary* incoming,const Names& s
         throw;
     }
 }
+#include "Patches.inl"
 void Library::commit(const Names& ids,const Temporary& temp) {
+    for(const auto& id:ids)
+        require(!items.count(id)||items.at(id).kind!="Patch"||!plain(root/id/"patch.txt"),
+                "Use Workshop > Patch Update to update an installed patch.");
     auto before=active;
     transact(ids,&temp,before);
 }
