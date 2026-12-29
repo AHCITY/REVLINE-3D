@@ -78,6 +78,8 @@ jobs:
             ./Revline/RevlineManager.exe --verify check
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/needle.run" mode-check.txt
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/paddock.panel" panel3-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
@@ -102,6 +104,8 @@ jobs:
             ./Revline/RevlineManager --verify check
             ./Revline/Revline --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/needle.run" mode-check.txt
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/paddock.panel" panel3-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/mods/sprint.gt" check.txt
@@ -199,11 +203,16 @@ jobs:
           - High adds instanced scenery, bloom and color grading. Ultra adds PBR materials, wet-road planar reflections and volumetric lighting.
           - Open Settings > Display to switch individual effects off. Low and Standard keep the lightweight renderer.
           ## Modding and Content Manager
-          - Updated Modding API 2 with custom steering wheels, dashboard attachments, cabin controls and bounded, interactive HUD panels. See Modding.md, Ember GT and Pit Panel.
-          - Content Manager adds lazy image loading, more font choices and customizable interface settings.
+          - Modding API 3 adds anchored HUD telemetry, timed rules, practice car controls, player panels and a host-only caution signal. API 1 and 2 packages remain supported.
+          - Try Drive Monitor, Paddock Panel and Needle Run in the examples folder. Choose Classic, Instrumental or None in HUD settings.
+          - Workshop > Patch Update reviews bounded commands for HUD, visual settings and Manager readouts. Roll back from the library card menu. Native plugins and arbitrary scripts are unsupported.
+          - Manager keeps recent thumbnails, preloads supplied artwork through 1,024 packages, and adds font choices and Ctrl+1 through Ctrl+6 navigation.
+          ## Driving and multiplayer
+          - Easy, Medium, Hard and Custom adjust steering assistance and combined braking grip. Medium keeps the previous Sport tuning. Classic is still available.
+          - Hosts select difficulty. All peers need matching builds and gameplay packages, including the timed mode. Disconnect handling now drains final traffic before teardown.
           ## Installation
           Extract into a fresh folder. Use matching builds and gameplay mods for multiplayer. Linux includes distinct game and manager icons. Run ./install-icons.sh from the extracted folder for application menu and Wayland integration.
-          Existing profiles and older mod formats remain supported. Handling is unchanged.
+          Existing profiles keep their previous handling choice. Back up your profile before upgrading.
           NOTES
           gh release create v2.3.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Revline 2.3.0" \

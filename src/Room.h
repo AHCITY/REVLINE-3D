@@ -48,6 +48,8 @@ public:
     void start();
     void rematch();
     void finish();
+    bool requestCaution();
+    bool caution()const{return stage==Drive&&cautionActive&&now-cautionAt<5000u;}
     void poll(Team& world);
     void publish(Team& world);
     void predict(Team& world,double dt);
@@ -57,6 +59,8 @@ public:
     bool inGame() const {return stage==Drive||stage==Results;}
     bool connected() const {return stage>=Lobby;}
 private:
+    bool cautionActive=false,pendingCaution=false;
+    uint32_t cautionAt=0;
     std::unique_ptr<Link> link;
     Snapshot codec;
     uint64_t serverAddr{},room{},key{};

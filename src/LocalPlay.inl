@@ -365,6 +365,7 @@ void Game::renderTeam(float dt) {
                 }
                 r.showFps=s.fps;
                 panel.connection=net_.status();
+                if(panel.connection.empty()&&net_.caution())panel.connection="CAUTION  /  HOST";
 
                 if(!connected(crew_.solo.device,desktop_.keys))panel.connection="Reconnect controller";
             }

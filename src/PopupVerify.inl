@@ -1,3 +1,11 @@
+        {
+            const auto car=garageIndex_;
+            content.elements={{true,"button","practice.next",100,100,280,36,1,0xffffffff},
+                              {true,"button","host.caution",100,150,280,36,1,0xffffffff}};
+            press(VK_F10);press(VK_RETURN);press(VK_TAB);press(VK_RETURN);
+            check(ui_.popup&&garageIndex_==car&&!net_.caution(),"Race blocks practice car switch and host command");
+            press(VK_ESCAPE);
+        }
         // No script or raw event dispatch. Exercise the same input path used in play.
         {
             const int original=profile_.settings.volume;

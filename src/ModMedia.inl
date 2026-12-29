@@ -44,7 +44,11 @@ void addElement(Content& next,const std::string& line,size_t first,int api){
     else if(k=="action"||k=="toggle"||k=="slider"||k=="button"){
         require(popup&&a.size()==10,"controls require an unconditional popup layer");
         if(k=="slider")require(local||field=="master"||field=="engine"||field=="cockpit_fov"||field=="chase_fov","invalid slider");
-        else if(k=="button")require(field=="close","invalid popup button");
+        else if(k=="button"){
+            const bool panel=field=="practice.next"||field=="practice.previous"||field=="host.caution"||
+                             field=="player.1"||field=="player.2"||field=="player.3"||field=="player.4";
+            require(field=="close"||(api>=3&&panel),"invalid popup button");
+        }
         else require(toggle||(k=="toggle"&&local),"invalid popup toggle");
         for(size_t i=local?first:0;i<next.elements.size();++i){
             const auto& e=next.elements[i];

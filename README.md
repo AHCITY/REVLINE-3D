@@ -16,7 +16,7 @@ Choose **High** for batched scenery, bloom and color grading. **Ultra** also ena
 
 The Linux build supplies separate window icons. Run `./install-icons.sh` once from the extracted folder for application menu and Wayland icons, without sudo. Repeat after moving the folder. The launchers use the current user’s XDG data directory.
 
-See [Modding.md](Modding.md) for API 3 HUD and patch support and the API 2 cockpit and popup controls. Use the included Ember GT and Pit Panel examples to try them.
+See [Modding.md](Modding.md) for API 3 HUD and patch support and the API 2 cockpit and popup controls. Try Ember GT, Pit Panel, Drive Monitor, Trail Balance, Needle Run and Paddock Panel from the examples folder. For a patch, choose Workshop > Patch Update and open examples/patches/speed-watch.rvpatch.
 
 ## Content Manager preferences
 

@@ -6,6 +6,14 @@ Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive
 
 API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
 
+## Player and host panels
+
+[Paddock Panel](examples/paddock.panel/mod.ini) uses API 3 popup buttons. Press F10 to open or close and Escape to return to driving. Try it separately from other popup layouts to avoid overlapping controls.
+
+- player.1 through player.4 show read-only seat information. They never send commands.
+- practice.next and practice.previous select an adjacent garage entry and restart solo Practice on the same seed. They are locked during races and multiplayer.
+- host.caution signals a five-second warning during an online drive. The room checks the host role and cooldown. Clients cannot trigger it. This is a visual advisory, with no effect on handling or scores.
+
 ## Timed game modes
 
 Enable [Needle Run](examples/needle.run/mod.ini) to replace the Rush slot in solo, split-screen and online play. Only one package can own mode.timed at a time. Everyone in a room needs the same package ID, version and gameplay data. Disable it to restore the normal 90-second run.

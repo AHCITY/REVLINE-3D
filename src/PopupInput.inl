@@ -72,8 +72,39 @@
             std::replace(name.begin(),name.end(),'_',' ');
             row.locked=false;
             if(e.kind=="button"){
-                row.label="Close";
-                if(activate&&!consumed){ui_.popup=false;break;}
+                if(f=="close"){
+                    row.label="Close";
+                    if(activate&&!consumed){ui_.popup=false;break;}
+                }else if(f=="host.caution"){
+                    row.locked=!networkDrive_||!net_.host||net_.stage!=Room::Drive||net_.caution();
+                    row.label=net_.caution()?"Caution active":row.locked?"Caution / Host only":"Signal caution (5s)";
+                    if(activate&&!consumed&&!row.locked)consumed=net_.requestCaution();
+                }else if(f.rfind("player.",0)==0){
+                    const int j=f.back()-'1';
+                    row.locked=true;
+                    row.label="P"+std::to_string(j+1)+"   ";
+                    if(j<0||j>=4)continue;
+                    if(networkDrive_&&j<net_.count){
+                        const auto& pilot=net_.players[j];
+                        row.label+=pilot.id.name+(pilot.gone?"  /  Left":"  /  "+std::to_string(team_.racers[j].score)+" pts");
+                    }else if(split&&j<team_.count)
+                        row.label+=crew_.seats[j].name+"  /  "+std::to_string(team_.racers[j].score)+" pts";
+                    else if(!coop_&&j==0)row.label+=content.player.name;
+                    else row.label+="Empty";
+                }else if(f=="practice.next"||f=="practice.previous"){
+                    row.locked=coop_||networkDrive_||net_.stage!=Room::Idle||sim_.mode!=Mode::Practice||
+                               crew_.roster.size()<2||!connected(crew_.solo.device,b);
+                    row.label=row.locked?"Solo practice only":f=="practice.next"?"Next car / Restart":"Previous car / Restart";
+                    if(activate&&!consumed&&!row.locked){
+                        garageIndex_=cycle(garageIndex_,f=="practice.next"?1:-1,int(crew_.roster.size()));
+                        const auto& car=crew_.roster[garageIndex_];
+                        s.model=car.id;content.player=car.model;
+                        vehicles_.selectPlayer();
+                        ui_.popup=false;state.focus=state.drag=-1;
+                        persist();start(Mode::Practice,sim_.seed);
+                        return;
+                    }
+                }
             }else if(e.kind=="slider"){
                 int *v=nullptr,lo=0,hi=100;
                 if(custom)v=&row.local;

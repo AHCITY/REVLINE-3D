@@ -1632,6 +1632,17 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
           "Rush timer flows into results after exactly 90 seconds");
     press(VK_ESCAPE);press(VK_DOWN);press(VK_DOWN);press(VK_RETURN);
     check(screen_==Screen::Driving&&sim_.mode==Mode::Practice,"menu starts the separate Practice mode");
+    if(!profileOnly&&crew_.roster.size()>1){
+        auto saved=content.elements;
+        const auto car=garageIndex_;
+        content.elements={{true,"button","practice.next",100,100,280,36,1,0xffffffff}};
+        press(VK_F10);press(VK_RETURN);
+        check(!ui_.popup&&garageIndex_!=car&&sim_.mode==Mode::Practice,"Practice car selection restarts the session");
+        content.elements[0].field="practice.previous";
+        press(VK_F10);press(VK_RETURN);
+        check(garageIndex_==car&&!ui_.popup,"Practice car selection returns to previous entry");
+        content.elements=std::move(saved);
+    }
     if(!profileOnly) {
     press(VK_F11);
     check(screen_==Screen::ConfirmDisplay&&profile_.settings.display.mode==DisplayMode::Windowed,

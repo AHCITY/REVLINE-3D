@@ -166,9 +166,16 @@ void Room::rulesChanged(){
     ++round;lastSend=0;
     for(int i=1;i<count;++i)players[i].ready=false;
 }
+bool Room::requestCaution(){
+    // No inbound client packet reaches this command.
+    if(!host||stage!=Drive||caution())return false;
+    cautionAt=now;cautionActive=true;
+    return true;
+}
 void Room::start(){
     if(!host||stage!=Lobby||count<2)return;
     for(int i=1;i<count;++i)if(!players[i].ready||now-players[i].last>1500)return;
+    cautionActive=false;
     stage=Drive;++round;tick=0;seed=uint32_t(nonce())|1;
     countdown=3.42f;lastState=lastSend=0;
     startAt=now;
@@ -394,6 +401,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         if(epoch!=round||stage==Joining){
             lastValid=sampleStart=now;pendingSerial=stateCount=stateHz=0;
             for(auto& p:next)p.finalAck=false;
+            cautionActive=pendingCaution=false;
             codec.reset();pending.clear();lastState=0;
             for(auto& p:next){p.lamp={};p.horn=p.flash=false;p.manual=0;p.lights=-1;}
         }
@@ -409,8 +417,10 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     if(!inGame()||epoch!=round||!newer(sn,lastState)||(!pending.empty()&&!newer(sn,pendingSerial)))return;
     auto stamp=r.get<uint32_t>();
     auto next=players;
+    bool cautionFlag=false;
     for(int j=0;j<count;++j){
-        int flags=r.byte(63);
+        int flags=r.byte(j==0?127:63);
+        if(j==0)cautionFlag=(flags&64)!=0;
         if(((flags>>2)&3)==3)return;
         auto& p=next[j];p.lamp.side=(flags&3)-1;p.lights=((flags>>2)&3)-1;
         p.horn=flags&16;p.flash=flags&32;p.lamp.age=blinkPeriod*r.byte()/255;
@@ -419,6 +429,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
     if(!r.ok||r.pos>=data.size())return;
     next[me].input=players[me].input;
     next[me].lights=players[me].lights;next[me].horn=players[me].horn;next[me].flash=players[me].flash;
+    pendingCaution=cautionFlag;
     pending=data.substr(r.pos);pendingLights=next;pendingSerial=sn;pendingStamp=stamp;
 }
 
@@ -523,7 +534,7 @@ void Room::publish(Team& world){
             Packet b(State,q.key);b.put(room);b.put(serial);b.put(round);b.put(now);
             for(int j=0;j<count;++j){
                 const auto& p=players[j];
-                b.byte(p.lamp.side+1+4*(p.lights+1)+16*p.horn+32*p.flash);
+                b.byte(p.lamp.side+1+4*(p.lights+1)+16*p.horn+32*p.flash+64*(j==0&&caution()));
                 b.byte(int(std::fmod(p.lamp.age,blinkPeriod)*255/blinkPeriod));
                 b.byte(p.input.brake>.1f||p.input.handbrake);
             }
@@ -539,6 +550,8 @@ void Room::publish(Team& world){
 void Room::predict(Team& world,double dt){
     if(!pending.empty()){
         if(codec.apply(world,me,pending)){
+            cautionActive=pendingCaution;
+            if(cautionActive)cautionAt=now;
             ++stateCount;
             lastState=pendingSerial;echo=pendingStamp;lastValid=lastHost=now;
             for(int i=0;i<count;++i){
