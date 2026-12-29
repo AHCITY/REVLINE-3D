@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 #include "Controls.h"
+#include "AppIcon.h"
 #include "Sound.h"
 
 #include <SDL3/SDL_opengl.h>
@@ -126,6 +127,23 @@ bool testAudio(bool defaultDevice) {
 
 int main(int argc,char** argv) {
     SDL_SetMainReady();
+#ifdef __linux__
+    if(argc==2&&SDL_strncmp(argv[1],"--icon-",7)==0) {
+        const bool manager=SDL_strcmp(argv[1],"--icon-manager")==0;
+        revicon::identify(manager);
+        if(!SDL_Init(SDL_INIT_VIDEO))return 1;
+        auto w=SDL_CreateWindow("Revline icon probe",320,200,0);
+        if(!w)return 1;
+        revicon::apply(w,manager);
+        SDL_SyncWindow(w);
+        auto id=SDL_GetNumberProperty(SDL_GetWindowProperties(w),SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
+        std::cout<<"WINDOW="<<id<<std::endl;
+        for(int i=0;i<100;++i){SDL_PumpEvents();SDL_Delay(20);}
+        SDL_DestroyWindow(w);
+        SDL_Quit();
+        return 0;
+    }
+#endif
     bool pass=median::verifyControls(std::cout);
     pass&=median::verifySound(std::cout);
     pass&=testInput();

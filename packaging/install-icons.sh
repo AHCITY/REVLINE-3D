@@ -17,6 +17,10 @@ for exe in Revline RevlineManager; do
     if [[ $exe == RevlineManager ]]; then title="Revline Content Manager"; fi
     test -x "$root/$exe"
     install -m 644 -- "$root/assets/$exe.png" "$icons/$id.png"
+    for size in 16 24 32 48 64 96 128; do
+        dest="$data/icons/hicolor/${size}x${size}/apps"
+        install -D -m 644 -- "$root/assets/icons/$size/$exe.png" "$dest/$id.png"
+    done
     cat > "$apps/$id.desktop" <<EOF
 [Desktop Entry]
 Type=Application

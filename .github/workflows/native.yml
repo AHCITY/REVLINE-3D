@@ -25,7 +25,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth weston libgl1-mesa-dri desktop-file-utils
+          sudo apt-get install --no-install-recommends -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxrender-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libudev-dev libdbus-1-dev xvfb xauth x11-utils weston libgl1-mesa-dri desktop-file-utils
       - name: Configure
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then export CC=gcc CXX=g++; fi
@@ -54,6 +54,9 @@ jobs:
           grep -Eq 'Graphics q=3 instances=1 draws=[1-9].*pbr=1 mirror=1 .*bloom=1 grade=1 volume=1' build/qa-game/Verification.txt
       - name: Repeat native modded join, results and shutdown
         run: ctest --test-dir build -R '^WebRTCMods$' --repeat until-fail:3 --output-on-failure
+      - name: Check X11 window identities and icons
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash tests/icons.sh x11
       - name: Wayland
         if: runner.os == 'Linux'
         run: |
@@ -63,6 +66,7 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/wayland-ci" && break; sleep .2; done
           WAYLAND_DISPLAY=wayland-ci SDL_VIDEO_DRIVER=wayland ctest --test-dir build -R SDLDesktop --output-on-failure || { cat weston.log; exit 1; }
+          WAYLAND_DISPLAY=wayland-ci bash tests/icons.sh wayland
       - name: Package and check contents
         run: |
           cmake --build build --target portable
@@ -70,6 +74,7 @@ jobs:
           cd unpacked
           if [[ "$RUNNER_OS" == Windows ]]; then
             7z x ../build/Revline-*.zip
+            powershell.exe -NoProfile -File ../tests/icons.ps1
             ./Revline/RevlineManager.exe --verify check
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
@@ -86,6 +91,9 @@ jobs:
             ./Revline/install-icons.sh
             desktop-file-validate "$XDG_DATA_HOME/applications/"*.desktop
             for exe in Revline RevlineManager; do
+              for size in 16 24 32 48 64 96 128; do
+                cmp "Revline/assets/icons/$size/$exe.png" "$XDG_DATA_HOME/icons/hicolor/${size}x${size}/apps/io.github.ahcity.$exe.png"
+              done
               cmp "Revline/assets/$exe.png" "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.ahcity.$exe.png"
             done
             if grep -q 'Icon load failed' ../build/Testing/Temporary/LastTest.log; then exit 1; fi
