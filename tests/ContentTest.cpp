@@ -57,6 +57,40 @@ int main() {
             CHECK(!solo.finished);
             solo.step({});CHECK(solo.finished&&solo.remaining()==0);
         }
+        {
+            const auto loadGrade=[&](const std::string& grade){
+                std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=graphics\n"
+                  "render.material=1.1,-0.12,1,1\nrender.light=1.2,1.4,1,1,1\nrender.grade="<<grade<<"\n";
+                CHECK(mount("third\n")==Digest{});
+            };
+            loadGrade("replace,contrast:1.12,night:0.02");
+            CHECK(content.render.replace&&content.render.grade.size()==2&&content.render.material[1]==-.12f);
+            for(auto bad:{"extend,unknown:0","replace,exposure:99","replace,night:nan","replace,night:0,night:0"}){
+                loadGrade(bad);
+                CHECK(content.render.grade.empty()&&!content.render.replace&&!content.render.warning.empty());
+            }
+        }
+        {
+            fs::copy(fs::path(__FILE__).parent_path().parent_path()/"examples"/"courier.truck",root/"courier.truck",fs::copy_options::recursive);
+            mount("courier.truck\n");
+            const auto& rig=content.garage.back().car;
+            CHECK(rig.sizeAware()&&rig.halfLength==3.88f&&rig.tandem==1.1f&&rig.wheelMesh);
+            CHECK(rig.cameras[1].forward==3.13f&&rig.cameras[0].height==0);
+            fs::create_directory(root/"mini");
+            std::ofstream(root/"mini"/"micro.obj")<<"v -0.6 0.1 -1.2\nv 0.6 0.1 -1.2\nv 0.6 0.1 1.2\n"
+                "v -0.6 0.1 1.2\nv 0 1 0\nf 1 2 3 4\nf 1 5 2\nf 2 5 3\nf 3 5 4\nf 4 5 1\n";
+            const auto mini=[&](int api,std::string extra,bool valid){
+                std::ofstream(root/"mini"/"mod.ini")<<"api="<<api<<"\nid=mini\nversion=1.0.0\ncapabilities=vehicle\n"
+                    "car=Micro,micro.obj,1.2,2.4,0.18,0.6,0.6,0.45,0.45,0.5\n"<<extra;
+                mount("mini\n",valid);
+            };
+            mini(3,"finish.chase_camera=0,2,-5,-10\nfinish.bumper_camera=0,0.4,1.4,0\nfinish.hood_camera=0,1.2,0.8,-5\n",true);
+            CHECK(content.garage.back().car.cameras[0].forward==-5);
+            mini(2,"",false);
+            for(auto field:{"tandem=0.1","bumper_camera=0,1,0,0","cabin_camera=0,nan,0,0","chase_camera=0,2,-5,99",
+                            "part.test=micro.obj,1","wheel_mesh=micro.obj","socket.test=0,1,0,0\nfinish.part.test=micro.obj,5"})
+                mini(3,std::string("finish.")+field+"\n",false);
+        }
         auto model=std::string("capabilities=vehicle,physics\ncar=GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62\n");
         for(auto id:{"quick","tour"}) {
             make(id,model+(id==std::string("quick")?

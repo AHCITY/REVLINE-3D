@@ -137,6 +137,8 @@ const std::map<std::string,std::string> domains={
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
 };
 std::string domain(const std::string& key) {
+    if(key=="finish.tandem"||key=="finish.chase_camera"||key=="finish.cabin_camera"||key=="finish.hood_camera"||key=="finish.bumper_camera")return "vehicle";
+    if(begins(key,"finish.part.")||begins(key,"finish.socket.")||key=="finish.wheel_mesh")return "vehicle";
     if(cockpit.count(key))return "vehicle";
     if(tuning.count(key)||(begins(key,"vehicle.")&&tuning.count(key.substr(8)))) return "physics";
     if(begins(key,"finish.")||begins(key,"fleet.")) {
@@ -192,6 +194,12 @@ bool contains(const std::vector<Requirement>& reqs,const std::string& id) {
 } // namespace
 
 std::string cockpitAsset(const std::string& key,const std::string& value) {
+    if(key=="finish.wheel_mesh")return value;
+    if(begins(key,"finish.part.")){
+        auto a=parts(value,',',true);
+        check(a.size()==2,"Body parts need filename,scale.");
+        return a[0];
+    }
     if(key=="finish.steering_obj")return value;
     if(key=="finish.dash_item"){
         const auto a=parts(value,',',true);
@@ -238,7 +246,7 @@ Manifest parseManifest(const std::string& text) {
     const bool car=fields.count("car"),player=fields.count("player");
     check(!fields.count("finish.steering_obj")||!fields.count("finish.steering"),
           "Choose either finish.steering or finish.steering_obj.");
-    unsigned int dashItems=0;
+    unsigned int dashItems=0,bodyMounts=0;
     for(auto& [key,value]:m.entries) {
         if(key=="x.min_version") {
             auto nums=parts(value,'.');
@@ -291,6 +299,21 @@ Manifest parseManifest(const std::string& text) {
         // Garage entries into a conflict just because both specify a finish.
         if(begins(key,"finish.")) {
             check(m.api>=2&&car!=player,key+" requires API 2 with either car or player.");
+            if(key=="finish.tandem"||key.find("_camera")!=key.npos)check(m.api==3,key+" requires API 3.");
+            if(begins(key,"finish.socket.")||begins(key,"finish.part.")||key=="finish.wheel_mesh"){
+                check(m.api==3,key+" requires API 3.");
+                if(key!="finish.wheel_mesh"){
+                    const bool socket=begins(key,"finish.socket.");
+                    auto slot=key.substr(socket?14:12);
+                    check(token(slot)&&slot.size()<=24&&fields.count((socket?"finish.part.":"finish.socket.")+slot),
+                          key+" requires a matching part and socket.");
+                    if(socket)check(++bodyMounts<=16,"Up to 16 body sockets per car.");
+                }
+                if(!begins(key,"finish.socket.")){
+                    auto file=cockpitAsset(key,value);
+                    check(token(file)&&file.size()>4&&file.substr(file.size()-4)==".obj","Expected local OBJ part.");
+                }
+            }
             if(cockpit.count(key)){
                 check(engine.compare(Version("2.3.0"))>=0,key+" requires Revline 2.3.0 or later.");
                 if(key=="finish.dash_item"){

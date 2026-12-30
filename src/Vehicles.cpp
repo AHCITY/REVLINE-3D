@@ -1415,14 +1415,22 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     const int rimStyle=custom?int(model.rims):b==Expedition||b==Pickup?3:b==Saloon||b==Cab?2:b==Metro||b==6?1:0;
     const float turn=static_cast<float>(std::fmod(-car.s*180/(kPi*shape.tire),360.0));
     for (float side : {-1.f,1.f}) {
-        for (float ax : {-1.f,1.f}) {
+        const int axles=custom&&model.tandem>0?3:2;
+        for(int i=0;i<axles;++i){
+            const float ax=i==0?-1.f:1.f;
             glPushMatrix();
-            glTranslatef(side*track,shape.tire,axle(ax));
+            glTranslatef(side*track,shape.tire,axle(ax)+(i==2?model.tandem/lengthScale:0));
             if(custom) glScalef(1/widthScale,1,1/lengthScale);
             if (ax<0 && player) glRotatef(-steer*(15.f-9.f*std::clamp(car.speed/42.f,0.f,1.f)),0,1,0);
             glRotatef(turn,1,0,0);
             glScalef(side*(custom?model.tireWidth:1.f),shape.tire,shape.tire);
-            if(custom&&fine&&model.rimColor)buildWheel(30,rimStyle,rgbColor(model.rimColor),true);
+            if(custom&&fine&&model.wheelMesh){
+                glPushAttrib(GL_ENABLE_BIT);
+                glDisable(GL_CULL_FACE);
+                cabinPart(model.wheelMesh,model.rimColor?model.rimColor:0xaeb8c0,
+                          model.trim<=0xffffff?model.trim:0x25292f,1.f-.44f*night);
+                glPopAttrib();
+            }else if(custom&&fine&&model.rimColor)buildWheel(30,rimStyle,rgbColor(model.rimColor),true);
             else if (wheels_) glCallList(wheels_+(fine?1+rimStyle:0)); else buildWheel(fine ? 30 : 10,fine?rimStyle:0);
             glPopMatrix();
         }
@@ -1523,7 +1531,14 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
     glScalef(1,1,-1);
     const auto& cabinModel=seat_<0?content.player:team_[seat_];
-    if(wing&&cabinModel.mirrors){
+    if(cabinModel.sizeAware()){
+        const auto& mount=cabinModel.cameras[1];
+        const float eye=mount.height>0?mount.height:std::clamp(.78f*cabinModel.bodyHeight,.76f,2.45f);
+        const float fore=mount.height>0?mount.forward:std::min(cabinModel.halfLength-.45f,-.14f+std::max(0.f,cabinModel.halfLength-2.22f)*1.16f);
+        glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*(22+cabinModel.mirrorYaw),0,1,0);
+        glTranslatef(-x-side*(cabinModel.halfWidth+cabinModel.mirrorX),-eye-(wing?cabinModel.mirrorY-.18f:.1f),
+                     wing?fore+.8f-cabinModel.mirrorZ:-cabinModel.halfLength);
+    }else if(wing&&cabinModel.mirrors){
         const float recess=side>0?.131f:.055f;
         glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*(22+cabinModel.mirrorYaw),0,1,0);
         glTranslatef(-x-side*(.926f+cabinModel.mirrorX),-.925f-cabinModel.mirrorY,

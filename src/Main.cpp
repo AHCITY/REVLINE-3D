@@ -1229,6 +1229,15 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         world_.resetCamera();
         render(1.f/60);
         ok&=desktop_.capture(path/L"cockpit.bmp");
+        if(std::getenv("REVLINE_TRUCK_QA")){
+            for(int cam=0;cam<4;++cam){
+                profile_.settings.camera=cam;
+                world_.resetCamera();
+                render(1.f/60);
+                ok&=desktop_.capture(path/("truck-"+std::to_string(cam)+".bmp"));
+            }
+            profile_.settings.camera=1;
+        }
         if(std::getenv("REVLINE_COCKPIT_QA")){
             profile_.settings.quality=3;
             profile_.settings.firstPersonFov=95;

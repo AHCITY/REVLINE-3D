@@ -592,6 +592,24 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         // Stationary three-quarter preview keeps the selected paint in daylight.
         ahead=-5.35f; side=-3.58f; height=2.03f; tilt=-.196f;
     }
+    if(model.sizeAware()){
+        const float roof=model.bodyHeight;
+        const float tall=std::max(0.f,roof-1.55f);
+        const float stretch=std::max(0.f,model.halfLength-2.22f);
+        if(view.menu){
+            const float fit=std::max({1.f,model.halfLength/2.5f,roof/1.95f,model.halfWidth/1.12f});
+            ahead*=fit;side*=fit;height=std::min(4.85f,height+.8f*tall);
+            if(view.garage)tilt=-std::atan2(height-.48f*roof,std::hypot(ahead,side));
+        }else if(index==0){
+            height=std::min(4.95f,height+.98f*tall);
+            ahead-=tall*.95f+.28f*stretch;
+            tilt-=.018f*tall;
+        }else if(index==1){
+            side=-.35f*model.halfWidth;
+            height=std::clamp(.78f*roof,.76f,2.45f);
+            ahead=std::min(model.halfLength-.45f,-.14f+stretch*1.16f);
+        }else if(index==3)height=std::max(.35f,model.beamHeight);
+    }
     if(chase) {
         // Track bends separately from the car's lateral path. This keeps a quick
         // change of steering from whipping the horizon through the full body yaw.
@@ -627,6 +645,10 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         ahead-=.58f*narrow-.35f*smooth(60,80,lens)+pace*.34f+chaseLoad_*.17f;
         height-=pace*.09f+chaseLoad_*.085f;
         tilt+=chaseLoad_*.011f-narrow*.018f;
+    }
+    if(!view.menu&&model.cameras[index].height>0){
+        const auto& mount=model.cameras[index];
+        side=mount.right; height=mount.height; ahead=mount.forward; tilt=mount.pitch;
     }
     const bool neck=index==1&&!view.menu&&view.cameraFx;
     if(cut||!neck){

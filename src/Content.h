@@ -33,7 +33,11 @@ struct CarTuning {
     }
 };
 struct CarModel {
-    Mesh body;
+    Mesh body,wheelMesh;
+    struct CameraMount {float right{},height{},forward{},pitch{};};
+    std::array<CameraMount,4> cameras{};
+    float bodyHeight{},tandem{};
+    bool sizeAware()const{return bodyHeight>0;}
     float halfWidth=.92f, halfLength=2.22f, tire=.335f, front=1.31f, rear=1.45f;
     float frontZ=2.229f, rearZ=2.194f;
     float beamHeight=.53f, tailHeight=.56f, track=.823f;

@@ -79,6 +79,7 @@ jobs:
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/needle.run" mode-check.txt
+            ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/courier.truck" truck-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/paddock.panel" panel3-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline.exe --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt
@@ -92,6 +93,9 @@ jobs:
             grep -F "Grade hook harbor.light: active" render-check.log
             test -s cockpit-test/mounts-2.bmp
             test -s cockpit-test/panel.bmp
+            printf '%s\n' courier.truck > Revline/examples/truck.txt
+            REVLINE_TRUCK_QA=1 SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=x11 xvfb-run -a ./Revline/Revline --preview-set "$PWD/Revline/examples/truck.txt" "$PWD/truck-test" courier.truck
+            python3 -c 'from pathlib import Path; views=[Path(f"truck-test/truck-{i}.bmp").read_bytes()[1024:] for i in range(4)]; assert len(set(views))==4 and all(len(set(v))>50 for v in views)'
             export XDG_DATA_HOME="$RUNNER_TEMP/Revline icons"
             ./Revline/install-icons.sh
             desktop-file-validate "$XDG_DATA_HOME/applications/"*.desktop
@@ -106,6 +110,7 @@ jobs:
             ./Revline/Revline --check-mod "$PWD/Revline/examples/drive.monitor" api3-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/trail.balance" handling-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/needle.run" mode-check.txt
+            ./Revline/Revline --check-mod "$PWD/Revline/examples/courier.truck" truck-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/paddock.panel" panel3-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/ember.gt" ember-check.txt
             ./Revline/Revline --check-mod "$PWD/Revline/examples/pit.panel" panel-check.txt

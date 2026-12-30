@@ -168,7 +168,37 @@ x.previews=night.jpg,day.png,cockpit.jpg
 car=Sprint GT,sprint.obj,1.92,4.54,0.34,1.38,1.44,0.862,0.55,0.62
 ```
 
-Values are name, OBJ file, full width, full length, tire radius, front and rear axle distances from center, half track, front and rear lamp heights. Units are metres. Center the exterior at X/Z zero with +Y up, -Z forward, ground at Y zero. Use width 1.5–2.3, length 3.6–5.4, radius 0.24–0.45, axle distances from 0.7 to half length minus tire radius, half track from 0.54 to half width. Lamp heights start at 0.35 front and 0.4 rear, up to 1 and 1.1. Body Y spans 0.05–2.55 with roof above 1.0. Match the declared bounds within 0.16 m sideways and 0.13 m at each end. Omit wheels and lights. The game supplies them, a common cockpit and road-aligned collision bounds.
+Values are name, OBJ file, full width, full length, tire radius, front and rear axle distances from center, half track, front and rear lamp heights. Units are metres. Center the exterior at X/Z zero with +Y up, -Z forward, ground at Y zero. For API 1 and 2 use width 1.5–2.3, length 3.6–5.4, radius 0.24–0.45, axle distances from 0.7 to half length minus tire radius, half track from 0.54 to half width. Lamp heights start at 0.35 front and 0.4 rear, up to 1 and 1.1. Body Y spans 0.05–2.55 with roof above 1.0. Match the declared bounds within 0.16 m sideways and 0.13 m at each end. Omit wheels and lights. The game supplies them, a common cockpit and road-aligned collision bounds.
+
+### API 3 compact cars and rigid trucks
+
+Copy `examples/courier.truck` and change folder and id together. Courier Six demonstrates a rigid six-wheel truck. Trailers and independent axle physics are unsupported.
+
+For API 3, width is 1.2-2.65, length 2.4-10, tire radius 0.18-0.62, half track 0.38 to half width. Each axle distance starts at 0.42 and ends at half length minus radius. Allow one tire diameter plus 0.08 between axles. Front lamps accept 0.24-1.55 and rear lamps 0.26-1.85. Body vertices must stay between 0.05 and 3.9 high with a roof above 0.72. The same mesh fit tolerances apply. These dimensions also apply to traffic. The finish keys below belong to a car or player.
+
+```ini
+finish.chase_camera=auto
+finish.cabin_camera=-0.54,2.14,3.13,-4
+finish.hood_camera=auto
+finish.bumper_camera=auto
+finish.tandem=1.10
+finish.socket.visor=0,2.61,-3.65,0
+finish.part.visor=visor.obj,1
+finish.wheel_mesh=alloy.obj
+```
+
+Each camera defaults to automatic fitting. To override one, give right offset, height above road, **forward** distance from center (opposite OBJ Z), and pitch in degrees (-30 to +12, negative looks down). Check visibility in motion after editing.
+
+| View | Forward distance using half length L | Height | Maximum absolute right offset |
+|---|---|---|---|
+| Chase | -18 to -L-2.5 | 1.3-5.1 | 1.5 |
+| Cabin | -L+0.12 to L-0.08 | 0.28-4.5 | half width minus 0.06 |
+| Hood | 0 to L-0.08 | 0.28-4.5 | half width minus 0.06 |
+| Bumper | L+0.10 to L+1 | 0.28-4.5 | half width minus 0.06 |
+
+Tandem adds a visual axle behind the rear axle. Leave a tire diameter plus 0.04 and keep the tire inside the rear end. A custom wheel rotates around X with unit radius and centered tread within +/-0.155 on X, spanning at least +/-0.035. Cover all 12 angular sectors with radius 0.925-1.015. Limit wheels to 4096 triangles.
+
+Pair up to 16 named sockets (OBJ X,Y,Z and yaw in degrees) with local OBJ parts and scale 0.05-5. Swap the filename to replace a spoiler, bumper or other accessory. Keep a vertex within 0.6 of the socket and all vertices within 0.10 sideways and 0.12 longitudinally of the body envelope, Y 0.04-3.9. Parts share a 16,000 triangle limit and count towards the package budget.
 
 **Geometry.** Export Wavefront OBJ positions and planar convex faces with outward winding. Triangulate concave faces. Use `usemtl paint` for selectable paint or `usemtl 263549` for a fixed RGB color. Use `usemtl glow_ffaa44` for illuminated scenery. Standard rendering uses baked shading. Ultra derives face normals from vehicle triangles and applies a per-car paint and trim finish on supported GPUs. UVs, normals, material libraries and texture maps aren't loaded. Positive and relative face indices work. Maximum 32 vertices per face and 2,500 triangles per traffic model. API 1 allows 40,000 vertices and 16,000 triangles per file, 40,000 triangles per package. API 1 supports 2 MiB per OBJ. Both APIs support 256 KiB per manifest.
 

@@ -185,7 +185,7 @@ struct Loader {
     std::map<std::string,Mesh> meshes;
     std::map<std::string,Digest> hashes;
     size_t faces=0,bytes=0,faceLimit=40000,byteLimit=16u<<20;
-    bool modern=false;
+    bool modern=false,extended=false;
     Loader(fs::path path,Usage& shared):folder(std::move(path)),usage(shared) {}
 
     Mesh mesh(const std::string& name) {
@@ -252,21 +252,25 @@ struct Loader {
         CarModel m;
         label(a[0],22);
         m.name=a[0]; m.body=mesh(a[1]);
-        m.halfWidth=value(a[2],1.5f,2.3f)*.5f;
-        m.halfLength=value(a[3],3.6f,5.4f)*.5f;
-        m.tire=value(a[4],.24f,.45f);
-        m.front=value(a[5],.7f,m.halfLength-m.tire);
-        m.rear=value(a[6],.7f,m.halfLength-m.tire);
-        m.track=value(a[7],.54f,m.halfWidth);
-        m.beamHeight=value(a[8],.35f,1.f); m.tailHeight=value(a[9],.4f,1.1f);
+        m.halfWidth=value(a[2],extended?1.2f:1.5f,extended?2.65f:2.3f)*.5f;
+        m.halfLength=value(a[3],extended?2.4f:3.6f,extended?10.f:5.4f)*.5f;
+        m.tire=value(a[4],extended?.18f:.24f,extended?.62f:.45f);
+        m.front=value(a[5],extended?.42f:.7f,m.halfLength-m.tire);
+        m.rear=value(a[6],extended?.42f:.7f,m.halfLength-m.tire);
+        m.track=value(a[7],extended?.38f:.54f,m.halfWidth);
+        m.beamHeight=value(a[8],extended?.24f:.35f,extended?1.55f:1.f); m.tailHeight=value(a[9],extended?.26f:.4f,extended?1.85f:1.1f);
         float width=0,front=0,rear=0,height=0;
         for(const auto& t:*m.body) for(auto v:t.v) {
-            require(v.y>=.05f&&v.y<=2.55f,"car height outside body envelope");
+            require(v.y>=.05f&&v.y<=(extended?3.9f:2.55f),"car height outside body envelope");
             width=std::max(width,std::abs(v.x)); height=std::max(height,v.y);
             front=std::max(front,-v.z);rear=std::max(rear,v.z);
         }
         require(std::abs(width-m.halfWidth)<.16f&&std::abs(front-m.halfLength)<.13f&&
-                std::abs(rear-m.halfLength)<.13f&&height>1,"car bounds disagree with declared size");
+                std::abs(rear-m.halfLength)<.13f&&height>(extended?.72f:1.f),"car bounds disagree with declared size");
+        if(extended){
+            require(m.front+m.rear>=2*m.tire+.08f,"Axles overlap");
+            m.bodyHeight=height;
+        }
         m.frontZ=(front+.012f)*2.22f/m.halfLength;
         m.rearZ=(rear+.012f)*2.22f/m.halfLength;
         // Clip triangles at the hood mount. Include a margin for pitch and
@@ -285,9 +289,10 @@ struct Loader {
     }
 
     #include "CockpitMounts.inl"
+    #include "BodyMounts.inl"
 
     void load(Content& next,const Manifest& m) {
-        modern=m.api>=2;
+        modern=m.api>=2;extended=m.api>=3;
         CarTuning local;
         for(auto& [k,v]:m.entries) {
             if(k=="budget.triangles") faceLimit=budget(v,120000);
@@ -429,10 +434,12 @@ struct Loader {
         for(const auto& [key,v]:m.entries) {
             if(key.rfind("finish.",0)==0) {
                 auto& target=addedCar?next.garage.back().car:next.player;
+                if(key=="finish.tandem"||key.find("_camera")!=key.npos||key.rfind("finish.part.",0)==0||key.rfind("finish.socket.",0)==0||key=="finish.wheel_mesh")continue;
                 if(!mountCockpit(target,key,v))setFinish(target,key,v);
             }
             else if(key.rfind("fleet.",0)==0) setFinish(next.traffic.at(key[6]-'0'),key,v);
         }
+        if(m.api==3)mountBody(addedCar?next.garage.back().car:next.player,m);
         if(m.gameplay) {
             next.sharedMods.push_back(sharedIdentity(m,hashes));
             for(const auto& key:m.claims)
