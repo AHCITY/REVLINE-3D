@@ -10,6 +10,12 @@ Extract the full archive and run **Revline.exe** on Windows or **./Revline** on 
 
 **Multiplayer** supports two to four PCs over LAN or online. Compete individually or drive for a shared score. For local play, choose **Split screen**.
 
+## Customize your drive
+
+Select **Settings → Handling difficulty** before driving. Medium keeps the previous Sport handling. Easy adds assistance and Hard reduces it. In multiplayer the host sets handling for everyone.
+
+Open **Content Manager → Workshop → Livery Editor** to add PNG artwork to your car. Select a view, position the image and choose Apply. Restart the game to load it. Export and share editable designs with players who have the same car. See [PNG liveries](Modding.md#png-liveries-in-api-3) for limits and projection details.
+
 ## Graphics and desktop integration
 
 Choose **High** for batched scenery, bloom and color grading. **Ultra** also enables PBR materials, wet-road reflections and volumetric light on supported hardware. Use **Settings > Display** for individual controls. Low and Standard skip these effects. For driver troubleshooting, set the environment variable `REVLINE_LEGACY_GL=1` before starting the game.

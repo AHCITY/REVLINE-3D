@@ -1,10 +1,40 @@
 #include "Vehicles.h"
 #include "World.h"
+#include "Livery.h"
 
 #include <SDL3/SDL_opengl.h>
 #include <algorithm>
 
 namespace median {
+struct PaintList {
+    std::string id;
+    wrap::Layers layers;
+    GLuint list=0;
+    ~PaintList(){if(list)glDeleteLists(list,1);}
+    explicit PaintList(const CarModel& model):id(wrap::key(model)){
+        try{
+            auto file=wrap::path(id);
+            if(!std::filesystem::is_regular_file(file)||isLink(file)||isLink(file.parent_path()))return;
+            auto n=std::filesystem::file_size(file);
+            if(n>wrap::maxFile)return;
+            std::string raw(n,0);
+            if(!std::ifstream(file,std::ios::binary).read(raw.data(),n))return;
+            layers=wrap::unpack(id,raw);
+            if(layers.empty())return;
+            auto paint=wrap::geometry(model);
+            glPushAttrib(GL_TEXTURE_BIT);
+            try{for(auto& layer:layers)layer.art->upload();}
+            catch(...){glPopAttrib();throw;}
+            glPopAttrib();
+            list=glGenLists(1);
+            if(list){
+                glNewList(list,GL_COMPILE);
+                wrap::overlay(layers,*paint);
+                glEndList();
+            }
+        }catch(const std::exception&){layers.clear();}
+    }
+};
 namespace {
 struct V { float x, y, z; };
 struct Color { float r, g, b; int role=0; };
@@ -1072,6 +1102,7 @@ void Vehicles::init(WorldRenderer& world) {
 }
 
 void Vehicles::release() {
+    finishes_={};
     for(auto& part:cabinParts_){
         if(part.list)glDeleteLists(part.list,1);
         part={};
@@ -1401,6 +1432,16 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     if(night>.01f&&lightRamp_) {
         if(beamActive_&&distance>1&&distance<92) glDisable(GL_TEXTURE_GEN_T);
         glTexCoord2f(0,0);
+    }
+    if(player&&!ghost&&!hoodOnly&&range<95&&(!model.body||custom)){
+        auto& paint=finishes_[seat_+1];
+        if(!paint||paint->id!=wrap::key(model))paint=std::make_shared<PaintList>(model);
+        if(paint->list){
+            glPushMatrix();
+            if(custom)glScalef(1/widthScale,1,1/lengthScale);
+            glCallList(paint->list);
+            glPopMatrix();
+        }
     }
     lamps(shape,car.braking,false,night,car.signal,signalTime,detail>0&&distance<165,!custom&&b==5,custom?&model:nullptr);
     if(!hoodOnly&&distance<3) lamps(shape,false,true,player?(high_?1.f:lights_?.70f:0.f):night,car.signal,signalTime,true,b==5,custom?&model:nullptr);

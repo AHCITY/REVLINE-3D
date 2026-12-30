@@ -42,7 +42,7 @@ Patch compilePatch(const std::string& source){
             static const std::map<std::string,std::string> allowed={
                 {"accent","hud"},{"redline","hud"},{"dial_scale","hud"},{"dial_side","hud"},
                 {"sky","environment"},{"asphalt","environment"},{"foliage","environment"},
-                {"fps_limit","performance"},{"draw_scale","performance"}};
+                {"manager.decal_size","manager"},{"fps_limit","performance"},{"draw_scale","performance"}};
             require(allowed.count(key)&&arg.find('=')!=arg.npos,"Unsupported patch setting.");
             caps.insert(allowed.at(key));
             body+=arg+"\n";

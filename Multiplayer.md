@@ -1,6 +1,12 @@
-# Revline 2.1 · Multiplayer
+# Revline 2.3 · Multiplayer
 
 Choose **Multiplayer** to set a driver name, car and paint. Each PC controls one driver using the solo bindings. Two to four PCs can share a room. For a single PC, use **Split screen**.
+
+## Handling and appearance
+
+The host chooses Handling in the room before the drive starts. Easy, Medium and Hard affect player grip and assistance. Traffic density and AI behavior are independent. Custom and Classic are also available. Clients use the room setting for the session and retain their local preferences afterward.
+
+PNG liveries are local cosmetics. Peers can share .rvlivery files separately and import them for the same model. The game does not transfer artwork during a connection.
 
 ## Join a drive
 

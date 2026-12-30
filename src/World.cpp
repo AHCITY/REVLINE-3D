@@ -1016,14 +1016,16 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     }
 
     const auto dash=blend(rgb(223,218,210),rgb(187,192,195),dark*.8f);
+    const float halfDash=content.dashWidth*.5f;
     for(double s=start;s<end;s+=10) {
+        const double tip=s+.16+content.dashLength;
         for(int boundary=-1;boundary<=1;++boundary) {
             const float x=boundary*kLaneWidth;
             color(dash);
-            strip({s+.16,s+4.06,start,x-.072f,x+.072f,.017f,.017f});
+            strip({s+.16,tip,start,x-halfDash,x+halfDash,.017f,.017f});
             if(quality) {
                 color(rgb(237,219,171));
-                strip({s+4.22,s+4.39,start,x-.064f,x+.064f,.017f,.017f});
+                strip({tip+.16,tip+.33,start,x-.064f,x+.064f,.017f,.017f});
             }
         }
     }

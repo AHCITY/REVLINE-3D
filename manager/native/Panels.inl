@@ -204,6 +204,7 @@ void appearance(float x,float w,float h){
     if(next.encode()!=theme.encode())setTheme(next);
 }
 void report(float x,float y,float w,float h) {
+    if(section=="Workshop"&&editingWrap){liveryPage(x,w,h);return;}
     bool health=section=="Health";
     const auto& text=health?healthLog:log;
     rect(x,y,w,h,rail,7);
@@ -223,7 +224,9 @@ void report(float x,float y,float w,float h) {
     ui::PopTextWrapPos();ui::EndChild();
 }
 
+#include "LiveryEditor.inl"
 void tools(float x,float w,float h){
+    if(section=="Workshop"&&editingWrap){liveryPage(x,w,h);return;}
     bool health=section=="Health";
     label(x,88,health?"Library health":"Workshop",28,white,true);
     if(health){
@@ -249,6 +252,9 @@ void tools(float x,float w,float h){
     }
     const bool working=job.valid()||staging.valid();
     if(project.empty()){
+        if(action("open-livery",x+w-183,142,183,35,"Livery Editor","palette")){
+            wrapView.open(lib);editingWrap=true;return;
+        }
         label(x,153,"New project",19,white,true);
         label(x+136,155,"Use a unique ID such as studio.coast",16,muted);
         field("##id","Project ID",projectId,sizeof projectId,x,187,w-195);

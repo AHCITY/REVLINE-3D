@@ -126,13 +126,14 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
+    {"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
     {"foliage","environment"},{"trees","environment"},
     {"fps_limit","performance"},{"draw_scale","performance"},
     {"render.material","graphics"},{"render.light","graphics"},{"render.grade","graphics"},
-    {"mode.timed","mode"},{"challenge","physics"},{"manager.readout","manager"},{"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
+    {"mode.timed","mode"},{"challenge","physics"},{"manager.readout","manager"},{"manager.decal_size","manager"},{"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
     {"audio.environment","audio"},{"audio.ui","audio"},{"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
 };
@@ -287,6 +288,10 @@ Manifest parseManifest(const std::string& text) {
         if(begins(key,"render."))check(m.api==3,"Graphics hooks require API 3.");
         if(key=="mode.timed")check(m.api==3,"mode.timed requires API 3.");
         if(key=="challenge")check(m.api==3,"challenge requires API 3.");
+        if(key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
+        if(key=="manager.decal_size")
+            check(m.api==3&&(value=="small"||value=="normal"||value=="wide"),
+                  "Use API 3 decal size small, normal or wide.");
         if(key=="manager.readout"){
             check(m.api==3&&(value=="enabled"||value=="cars"||value=="packages"),
                   "manager.readout requires API 3 and enabled, cars or packages.");

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <unordered_map>
 #include "Paths.h"
+#include "Livery.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_opengl.h>
@@ -85,7 +86,10 @@ struct Texture {
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,img.rgba.data());
     }
 };
+#include "LiveryView.inl"
 struct App {
+    LiveryView wrapView;
+    bool editingWrap=false;
     Library& lib;
     SDL_Window* window;
     Gallery gallery;
@@ -151,7 +155,9 @@ struct App {
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
         static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch"}};
-        if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
+        static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery","rvlivery"}};
+        if(expected=="@png"||expected=="@wrap")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@png"?artwork:design,1,nullptr,false);
+        else if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
         else if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
         else if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
         else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
@@ -170,6 +176,12 @@ struct App {
         if(files.empty()) return;
         require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
+        if(expected=="@png"||expected=="@wrap"){
+            require(editingWrap&&section=="Workshop","Open the Livery Editor first.");
+            wrapView.importFile(path,expected=="@png");
+            notify("Imported. Apply to save changes.");
+            return;
+        }
         if(expected=="@font"){
             require(installedFont(path,fontRoots)&&standaloneTTF(read(path,8u<<20)),
                     "Choose a trusted installed .ttf from a system or user Fonts folder. Standalone TrueType only, up to 8 MiB.");
@@ -398,6 +410,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,16);
     int initialW=1180,initialH=810;bool maximized=false;
     try {
         if(plain(lib.home/"window.ini")){
@@ -543,7 +556,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
-                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":"Health.bmp";
+                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
@@ -565,7 +578,28 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         app.go("Workshop");
                     }
                     if(scene==7)app.go("Health");
-                    if(++scene>8){app.browser.sort=2;app.saveState();run=false;}
+                    if(scene==8&&!showcase){
+                        app.go("Workshop");
+                        auto& editor=app.wrapView;
+                        editor.testing=true;editor.open(lib);
+                        require(editor.cars.size()>5,"Installed car missing from editor");
+                        for(int i=int(editor.cars.size())-1;i>=0;i--)editor.select(i);
+                        editor.select(5);
+                        auto png=capture/"decal.png";
+                        write(png,std::string(reinterpret_cast<const char*>(icon::logo),sizeof(icon::logo)));
+                        editor.importFile(png,true);
+                        editor.layers[0].angle=15;
+                        auto file=capture/"design.rvlivery";
+                        editor.save(file);
+                        editor.importFile(file,false);
+                        require(editor.layers.size()==1&&editor.layers[0].angle==15&&
+                            editor.layers[0].art->png==read(png,wrap::maxFile),"Livery round trip failed");
+                        bool rejected=false;
+                        try{wrap::unpack("stock-1",read(file,wrap::maxFile));}catch(...){rejected=true;}
+                        require(rejected,"Wrong car accepted artwork");
+                        app.editingWrap=true;
+                    }
+                    if(++scene>(showcase?8:9)){app.browser.sort=2;app.saveState();run=false;}
                 }
             }
             SDL_GL_SwapWindow(window);

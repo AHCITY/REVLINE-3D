@@ -1,5 +1,25 @@
 # Revline modding guide for API 1, 2 and 3
 
+## PNG liveries in API 3
+
+Open **Content Manager → Workshop → Livery Editor**. Choose a stock car or installed vehicle, including disabled packages. Choose Left, Right, Top, Front or Rear before **Add PNG**. Import transparent artwork for logos, text or stripes. Adjust its position in metres, width and rotation. Fit panel sets the width and centers the graphic. Use the layer list to move a graphic to another panel or remove it.
+
+**Apply** saves a local design under the game's user data folder in Liveries. Restart the game to load it. Remove all layers and apply to restore stock paint. **Export** writes an editable .rvlivery to Manager/Exports and opens the folder. On another PC, select the same car, import the file and apply. Editing and exporting do not rewrite the original PNGs or vehicle package.
+
+- A design targets the stock style or package ID and OBJ digest. Changing the model can invalidate an old design. Keep an export. Artwork is local to the matching player model and never sent to peers.
+- Use OBJ material `paint` on the intended exterior panels. Fixed colors, trim and emissive parts are excluded. The preview shows body geometry without wheel assemblies or separate accessories. The game skips ghost cars, traffic and distant vehicles.
+- For a wrap, create one transparent image per projection. Each triangle uses its dominant axis and side of the car. Artwork stops at panel boundaries. Match adjoining edges manually. This version has no UV unwrapping, interior stickers or automatic seam correction.
+- Use up to 10 PNGs, each at most 2048 × 2048, totaling at most 8,388,608 pixels and 16 MiB including package overhead. Prefer smaller textures for split screen.
+- The standalone RVL3 package starts with `RVL3 target count` and LF. Each layer starts with `side x y width degrees byteCount` and LF, immediately followed by that many original PNG bytes. Sides 0–4 follow the view order above. Coordinates use the center of the car horizontally and road height vertically. Top uses forward as up. Width preserves aspect ratio.
+- Manual patches can set the initial width of newly added decals with `set manager.decal_size=small`, `normal` or `wide` (0.35, 1 or 1.75 metres). Reopen the editor after changing the patch. Existing layers stay unchanged. Patches cannot run code or install editor plugins.
+
+## Highway controls in API 3
+
+Try [Calm Highway](examples/calm.highway/mod.ini) for longer following distances, less speed variation and wider lane dividers.
+
+- With the traffic capability, `traffic_flow=1.25,0.65,0.5` scales AI following time (1–1.6), random cruise speed variation (0–1.25) and discretionary lane-change probability (0–1.5). Stock uses 1,1,1. Blocked vehicles can still overtake. Clearances and signals remain enforced. All multiplayer peers need matching traffic settings.
+- With the environment capability, `road.markings=4.5,0.18` sets divider length (2–6 m) and width (0.10–0.22 m). Stock uses 3.9,0.144. Reflectors follow the dash ends. This visual option leaves the 10 m repeat interval and lane geometry unchanged.
+
 ## First mod on the API 3 test branch
 
 Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive.monitor` as `mod.ini`. Drag the folder into Manager, review it, enable it and choose Play. In solo driving, look at the top right for steering and longitudinal load. F10 opens the weather toggle. Escape closes it. Weather is locked in online rooms. The HUD setting cycles through Instrumental, Classic and None. None hides the driving HUD and disables interactive popups. Menus remain accessible.
@@ -40,7 +60,7 @@ In order, set a printable ASCII title of 1–20 characters without commas, durat
 
 ## Driving difficulty
 
-Under Handling, Easy gives more grip during braking and assists countersteer. Medium keeps the Sport baseline. Hard reduces the steering reserve under braking and increases weight transfer at speed. Classic 1.2 retains the earlier model. Custom uses the API 3 physics field `challenge`, from -1 (Easy) through 0 (Medium) to 1 (Hard). The default for Custom is 0.5. Try [Trail Balance](examples/trail.balance/mod.ini) with Custom selected. The field only affects Custom, but the package participates in multiplayer matching whenever enabled.
+Choose handling difficulty before a session. It is locked while paused. The host selects the room setting. Traffic uses independent controls. Easy gives more grip during braking and assists countersteer. Medium keeps the Sport baseline. Hard reduces the steering reserve under braking and increases weight transfer at speed. Classic 1.2 retains the earlier model. Custom uses the API 3 physics field `challenge`, from -1 (Easy) through 0 (Medium) to 1 (Hard). The default for Custom is 0.5. Try [Trail Balance](examples/trail.balance/mod.ini) with Custom selected. The field only affects Custom, but the package participates in multiplayer matching whenever enabled.
 
 The host picks handling in the lobby. Use matching game builds. Lobby revision 4 carries the difficulty in the upper two bits of the options byte and rejects older revisions during the handshake.
 

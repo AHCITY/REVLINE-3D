@@ -35,6 +35,37 @@ int main() {
         CHECK(mount("legacy\nprior\nthird\n")==Digest{}&&content.elements.size()==2);
         const auto box=content.elements.back().bounds(1600,720);
         CHECK(box.x==1490&&box.y==690);
+        {
+            auto road=[&](std::string options,bool ok=true){
+                std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\n"<<options<<"\n";
+                return mount("third\n",ok);
+            };
+            CHECK(road("capabilities=environment\nroad.markings=5,0.18")==Digest{});
+            CHECK(content.dashLength==5&&content.dashWidth==.18f);
+            auto flow=road("capabilities=traffic\ntraffic_flow=1.3,0.5,0");
+            CHECK(flow!=Digest{}&&content.headwayScale==1.3f&&content.speedSpread==.5f&&content.laneActivity==0);
+            CHECK(content.dashLength==3.9f&&content.dashWidth==.144f);
+            Sim calm;calm.start(Mode::Practice,42);
+            CHECK(!calm.cars.empty());
+            CHECK(road("capabilities=traffic,environment\ntraffic_flow=1.3,0.5,0\nroad.markings=2,0.1")==flow);
+            Sim visual;visual.start(Mode::Practice,42);
+            for(int tick=0;tick<1200;++tick){calm.step({});visual.step({});}
+            CHECK(calm.cars.size()==visual.cars.size()&&!calm.cars.empty());
+            for(size_t n=0;n<calm.cars.size();++n){
+                CHECK(calm.cars[n].s==visual.cars[n].s&&calm.cars[n].x==visual.cars[n].x);
+                CHECK(calm.cars[n].speed>=0&&calm.cars[n].speed<60);
+            }
+            CHECK(road("capabilities=traffic\ntraffic_flow=1.3,0.5,1")!=flow);
+            CHECK(road("capabilities=environment\nroad.markings=6,0.22")==Digest{});
+            CHECK(road("capabilities=traffic\ntraffic_flow=1.6,1.25,1.5")!=Digest{});
+            road("capabilities=environment\nroad.markings=2,0.099",false);
+            road("capabilities=environment\nroad.markings=6,0.221",false);
+            road("capabilities=traffic\ntraffic_flow=0.2,1,1",false);
+            road("capabilities=traffic\ntraffic_flow=1,nan,1",false);
+            road("capabilities=environment\nroad.markings=7,0.12",false);
+            make("legacyflow","capabilities=traffic\ntraffic_flow=1,1,1");
+            mount("legacyflow\n",false);
+        }
         make("invalid","capabilities=hud\nelement=hud@br,text,long_g,30,10,80,20,123456,255,1");
         mount("invalid\n",false);
         std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=physics\nchallenge=0.7\n";

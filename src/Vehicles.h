@@ -16,7 +16,9 @@ struct BodyMotion {
     void step(const Player& before, const Player& now);
 };
 
+struct PaintList;
 class Vehicles {
+    mutable std::array<std::shared_ptr<PaintList>,5> finishes_{};
 public:
     void init(WorldRenderer& world);
     void release();

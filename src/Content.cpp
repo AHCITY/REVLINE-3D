@@ -253,6 +253,7 @@ struct Loader {
         CarModel m;
         label(a[0],22);
         m.name=a[0]; m.body=mesh(a[1]);
+        m.liveryKey=digestHex(hashes.at(a[1]));
         m.halfWidth=value(a[2],extended?1.2:1.5f,extended?2.65:2.3f)*.5f;
         m.halfLength=value(a[3],extended?2.4:3.6f,extended?10.:5.4f)*.5f;
         m.tire=value(a[4],extended?.18:.24f,extended?.62:.45f);
@@ -313,9 +314,9 @@ struct Loader {
         bool resetStages=false,addedCar=false;
         for(const auto& [k,v]:m.entries) {
             if(k=="name"||k=="author"||k=="license") label(v,100);
-            else if(k=="player") {next.player=model(v);next.player.tuning=local;}
+            else if(k=="player") {next.player=model(v);next.player.liveryKey=m.id+"-"+next.player.liveryKey;next.player.tuning=local;}
             else if(k=="car") {
-                auto car=model(v);
+                auto car=model(v);car.liveryKey=m.id+"-"+car.liveryKey;
                 car.tuning=local;
                 next.garage.push_back({m.id,std::move(car)});
                 addedCar=true;
@@ -375,6 +376,19 @@ struct Loader {
             else if(setTune(next.tune,k,v)) continue;
             else if(k=="traffic_density") next.density=value(v,.3f,1.5f);
             else if(k=="traffic_speed") next.cruise=value(v,.7f,1.2f);
+            else if(k=="traffic_flow") {
+                const auto a=split(v,',');
+                require(a.size()==3,"traffic_flow needs headway, speed spread and lane activity");
+                next.headwayScale=value(a[0],1,1.6);
+                next.speedSpread=value(a[1],0,1.25f);
+                next.laneActivity=value(a[2],0,1.5f);
+            }
+            else if(k=="road.markings") {
+                const auto a=split(v,',');
+                require(a.size()==2,"road.markings needs dash length and width in metres");
+                next.dashLength=value(a[0],2,6);
+                next.dashWidth=value(a[1],.10,.22);
+            }
             else if(k=="route") {
                 next.knots.clear();
                 for(auto& n:split(v,',')) next.knots.push_back(value(n,-1000,1000));
@@ -577,6 +591,16 @@ bool loadSet(const fs::path& root,const std::string& order,std::ostream& log,Con
 }
 } // namespace
 
+CarModel liveryModel(const fs::path& folder){
+    auto manifest=parseManifest(readFile(folder,"mod.ini",maxManifestBytes));
+    Usage usage;
+    Loader loader(folder,usage);
+    Content scratch;
+    loader.load(scratch,manifest);
+    if(!scratch.garage.empty())return scratch.garage.back().car;
+    require(bool(scratch.player.body),"No playable vehicle found");
+    return scratch.player;
+}
 bool validatePackage(const fs::path& folder,std::ostream& log,bool inspect) {
     try {
         Content scratch;

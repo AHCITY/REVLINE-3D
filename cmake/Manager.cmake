@@ -3,14 +3,11 @@ include(FetchContent)
 FetchContent_Declare(imgui
   URL https://codeload.github.com/ocornut/imgui/tar.gz/6d910d5487d11ca567b61c7824b0c78c569d62f0
   URL_HASH SHA256=b715a3226320aaebaea79dc6af6405ae37cdcb479817fddaef12a17d8bd15a3a)
-FetchContent_Declare(stb
-  URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
-  URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
 FetchContent_Declare(miniz
   URL https://codeload.github.com/richgel999/miniz/tar.gz/174573d60290f447c13a2b1b3405de2b96e27d6c
   URL_HASH SHA256=3cb61250e4ec1890423273fe58752f1e63d9a6d0c3b58dea61e6fe6c82d6d349
   SOURCE_SUBDIR unused) # Compile only the C library, no samples or installation.
-FetchContent_MakeAvailable(imgui stb miniz)
+FetchContent_MakeAvailable(imgui miniz)
 file(WRITE "${miniz_BINARY_DIR}/miniz_export.h" "#pragma once\n#define MINIZ_EXPORT\n")
 add_library(manager_zip STATIC
   ${miniz_SOURCE_DIR}/miniz.c ${miniz_SOURCE_DIR}/miniz_zip.c

@@ -344,7 +344,7 @@ bool Sim::spawn(double s, int lane) {
     else if (shape < 0.94f || lane == 0) body = Body::Van;
     else body = Body::BoxTruck;
     const auto shapeIndex = static_cast<std::size_t>(body);
-    float cruise = laneSpeeds[static_cast<std::size_t>(lane)] + (random() - 0.5f) * 10.4f;
+    float cruise = laneSpeeds[static_cast<std::size_t>(lane)] + (random() - 0.5f) * 10.4f * content.speedSpread;
     if (body == Body::Van || body == Body::BoxTruck) cruise -= body == Body::BoxTruck ? 4.7f : 1.5f;
 
     Car car;
@@ -409,7 +409,7 @@ void Sim::updateTraffic(const Racers& racers) {
             if (delta <= 0 || delta > 115) continue;
             if (!occupies(drivers_[j], driver.lane) && !occupies(drivers_[j], driver.targetLane)) continue;
             const float gap = static_cast<float>(delta) - car.halfLength - other.halfLength;
-            const float follow = (0.70f + .02f * (car.id%6) - 0.15f * difficulty) * car.speed + 4.0f;
+            const float follow = (0.70f + .02f * (car.id%6) - 0.15f * difficulty) * car.speed * content.headwayScale + 4.0f;
             goal = std::min(goal, other.speed + (gap - follow) * 0.55f);
         }
         for(int j=0;j<racers.count;++j) {
@@ -428,7 +428,7 @@ void Sim::updateTraffic(const Racers& racers) {
         if (driver.thinkTime > 0 || driver.targetLane != driver.lane) continue;
         const bool blocked = goal < driver.cruise - 2.2f;
         driver.thinkTime = blocked ? 1.4f + random() * 2.7f : 4.0f + random() * 9.0f;
-        if (!blocked && random() > 0.19f + difficulty * 0.20f) continue;
+        if (!blocked && (content.laneActivity==0 || random() > (0.19f + difficulty * 0.20f)*content.laneActivity)) continue;
 
         const int prefer = blocked ? -1 : (random() > 0.62f ? -1 : 1);
         for (int direction : {prefer, -prefer}) {

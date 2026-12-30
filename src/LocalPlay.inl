@@ -1,7 +1,7 @@
 // Local session integration. Only the session advances the clock and traffic.
 void Game::tune(DriveInput& d) const {
     d.response=.61f+.0078f*profile_.settings.sensitivity;
-    if(profile_.settings.classicHandling) d.steer=std::clamp(d.steer*d.response,-1.f,1.f);
+    if(networkDrive_?net_.classic:profile_.settings.classicHandling) d.steer=std::clamp(d.steer*d.response,-1.f,1.f);
 }
 
 int Game::teamScore() const {

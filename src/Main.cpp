@@ -451,7 +451,7 @@ MenuView Game::menu() const {
             choice("Master volume",std::to_string(s.volume)+"%"),
             choice("Engine volume",std::to_string(s.engine)+"%"),
             choice("Steering sensitivity",std::to_string(s.sensitivity)+"%"),
-            choice("Handling",handlingName(s.classicHandling,s.difficulty)),
+            choice(settingsFrom_==Screen::Pause?"Handling (locked)":"Handling difficulty",handlingName(s.classicHandling,s.difficulty)),
             choice("HUD",s.hideHud?"None":s.classicHud?"Classic":"Instrumental"),choice("Traffic density",trafficName(s.traffic)),row("Vehicle"),row("Back")};
         break;
     }
@@ -529,7 +529,7 @@ void Game::settings(int row,int change) {
     case 6: s.volume=std::clamp(s.volume+change*5,0,100); break;
     case 7: s.engine=std::clamp(s.engine+change*5,0,100); break;
     case 8: s.sensitivity=std::clamp(s.sensitivity+change*10,0,100); break;
-    case 9: cycleHandling(s.classicHandling,s.difficulty,change); break;
+    case 9: if(settingsFrom_==Screen::Pause)return; cycleHandling(s.classicHandling,s.difficulty,change); break;
     case 10: {
         const int layout=cycle(s.hideHud?2:s.classicHud?1:0,change,3);
         s.classicHud=layout==1;s.hideHud=layout==2;
@@ -1530,6 +1530,10 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         settings(10,1);
         check(profile_.settings.classicHud&&snapshot(L"02-classic.bmp"),"Classic HUD is selectable");
         settings(9,1);
+        settingsFrom_=Screen::Pause;
+        settings(9,1);
+        check(profile_.settings.difficulty==2,"Pause menu keeps the active handling difficulty locked");
+        settingsFrom_=Screen::Home;
         Profile hardProfile(directory/L"test-profile.txt");
         check(hardProfile.load()&&hardProfile.settings.difficulty==2,"Hard difficulty survives restart");
         settings(9,1);settings(9,1);

@@ -48,7 +48,7 @@ struct CarModel {
         float surface=hoodTop>0?hoodTop:beamHeight+.25f;
         return surface+.43f+.07f*halfLength;
     }
-    std::string name="Coupe";
+    std::string name="Coupe",liveryKey;
     // Built-in visual styles reuse existing simulation and network body classes.
     enum class Style { Standard, Sable, Rally, Kestrel, Arden };
     Style style=Style::Standard;
@@ -169,6 +169,8 @@ struct Content {
     std::vector<Widget> widgets;
     double spacing=180, stageLength=1540;
     float night=-1,rain=-1,density=1,cruise=1,drawScale=1,treeScale=1;
+    float headwayScale=1,speedSpread=1,laneActivity=1;
+    float dashLength=3.9f,dashWidth=.144f;
     unsigned sky=0xdf997f, asphalt=0x4f515b, foliage=0x314e4b;
     unsigned accent=0x76f4d5ff, redline=0xff694aff;
     float gaugeScale=1;
@@ -184,6 +186,7 @@ inline Content content;
 // Validation is side-effect free. Only the game's successful mount publishes content.
 bool validateSelection(const std::filesystem::path& root,const std::vector<std::string>& ids,std::ostream& log);
 bool validateSet(const std::filesystem::path& root,const std::string& order,std::ostream& log);
+CarModel liveryModel(const std::filesystem::path& folder);
 bool validatePackage(const std::filesystem::path& folder,std::ostream& log,bool inspect=false);
 bool mountContent(const std::filesystem::path& root,const std::string& order,std::ostream& log);
 bool previewContent(const std::filesystem::path& root,const std::string& order,std::ostream& log);

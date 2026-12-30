@@ -62,6 +62,12 @@ if(BUILD_TESTING)
   endforeach()
 endif()
 
+if(REV_MANAGER OR REV_GAME)
+FetchContent_Declare(stb
+  URL https://codeload.github.com/nothings/stb/tar.gz/21866938dc8288aec83f31bb02e655a0d3847cd7
+  URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
+FetchContent_MakeAvailable(stb)
+endif()
 # The content verifier shares the pinned Mbed TLS SHA-256 implementation.
 include(cmake/Network.cmake)
 if(REV_GAME OR BUILD_TESTING)
@@ -79,8 +85,8 @@ if(REV_GAME)
   if(NOT REV_NETWORK)
     message(FATAL_ERROR "The game requires REV_NETWORK")
   endif()
-  add_executable(Revline WIN32 src/Main.cpp src/World.cpp src/Graphics.cpp src/Interface.cpp src/Vehicles.cpp src/Ultra.cpp)
-  target_include_directories(Revline PRIVATE third_party assets)
+  add_executable(Revline WIN32 src/Main.cpp src/Png.cpp src/World.cpp src/Graphics.cpp src/Interface.cpp src/Vehicles.cpp src/Ultra.cpp)
+  target_include_directories(Revline PRIVATE third_party assets ${stb_SOURCE_DIR})
   target_link_libraries(Revline PRIVATE rev_desktop rev_network)
   if(WIN32)
     target_sources(Revline PRIVATE assets/Revline.rc)

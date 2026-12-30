@@ -365,7 +365,11 @@ void Library::load() {
             require(p.id==id,"Package ID and folder differ.");
             // Resolution only needs graph metadata. Do not retain large route
             // rows or decode assets during library indexing.
-            decltype(p.manifest.entries){}.swap(p.manifest.entries);
+            decltype(p.manifest.entries) retained;
+            for(auto& field:p.manifest.entries)
+                if(field.first=="manager.readout"||field.first=="manager.decal_size")
+                    retained.push_back(std::move(field));
+            p.manifest.entries.swap(retained);
             // Supply missing gallery metadata for identical 1.x bundled packages in memory only.
             auto sample=stock/id/"mod.ini";
             if (p.icon.empty()&&p.gallery.empty()&&p.summary.empty()&&p.website.empty()&&plain(stock,true)&&plain(stock/id,true)&&plain(sample)) {
