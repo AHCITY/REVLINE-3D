@@ -27,6 +27,7 @@ struct SoundState {
     float speed{};                // m/s
     float slip{};
     float impact{};
+    float music=1,trafficVolume=1,weatherVolume=1,effects=1;
     float master{1};
     float engine{1};
     int gear{1};

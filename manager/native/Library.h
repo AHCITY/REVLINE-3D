@@ -15,6 +15,7 @@ inline void require(bool ok, const std::string& message) {
 }
 std::string lower(std::string text);
 bool plain(const fs::path& path, bool directory=false);
+std::string decodeMusic(const std::string& file);
 std::string read(const fs::path& file, size_t limit);
 void write(const fs::path& file, const std::string& bytes);
 

@@ -50,7 +50,7 @@ inline float trackX(double s, float lateral, double origin) {
 inline float trackZ(double s, double origin) { return static_cast<float>(origin - s); }
 
 enum class Mode : int { Flow, Rush, Practice };
-enum class Camera : int { Chase, Cockpit, Hood, Bumper };
+enum class Camera : int { Chase, Cockpit, Hood, Bumper, Orbit };
 enum class Quality : int { Low, Standard, High };
 enum class DisplayMode : int { Windowed, Borderless, Exclusive };
 struct DisplayConfig {

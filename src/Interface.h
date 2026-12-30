@@ -82,6 +82,7 @@ public:
         bool dirty{};
     } popupState;
     void menu(const MenuView& menu) const;
+    int volumeAt(const MenuView&,int px) const;
     int clickDirection(const MenuView& menu,int pixelX) const;
     int hit(const MenuView& menu, int pixelX,int pixelY) const;
 

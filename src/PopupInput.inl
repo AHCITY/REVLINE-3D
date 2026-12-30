@@ -111,6 +111,10 @@
                 else if(f=="master"){name="Master";v=&s.volume;}
                 else if(f=="engine"){name="Engine";v=&s.engine;}
                 else if(f=="cockpit_fov"){name="Cockpit FOV";v=&s.firstPersonFov;lo=50;hi=95;}
+                else if(f=="music"){name="Music";v=&s.music;}
+                else if(f=="traffic_volume"){name="Traffic";v=&s.trafficVolume;}
+                else if(f=="weather_volume"){name="Weather";v=&s.weatherVolume;}
+                else if(f=="effects"){name="Effects";v=&s.effects;}
                 else if(f=="chase_fov"){name="Chase FOV";v=&s.chaseFov;lo=45;hi=80;}
                 if(!v)continue;
                 int target=*v;

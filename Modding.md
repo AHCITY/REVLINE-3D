@@ -1,10 +1,90 @@
 # Revline modding guide for API 1, 2 and 3
 
+## API 3 additions for this build
+
+Use `api=3` and declare the capabilities for the sections you use. The new hooks accept data only. Existing `finish.cabin` presets still select the base cabin. Use Content Manager validation before enabling a package. Invalid names, paths or out-of-range values cause a validation error.
+
+### Map scenery and surface
+
+Use the map capability to keep just the scenery groups listed. This example keeps terrain and light poles while removing stock city buildings, trees, mountains and overhead structures. It adds an OBJ beside the road and uses a lower-grip snow surface.
+
+```ini
+api=3
+id=winter.roadside
+version=1.0.0
+capabilities=map,environment
+map.scenery=terrain,lights
+road.surface=snow,0.65
+prop=marker.obj,115,28,0,0,1
+```
+
+For an empty backdrop use `map.scenery=none`. Available groups are trees, city, mountains, terrain, structures and lights. Omitting the setting keeps all groups. Some landmarks combine groups and need both enabled. Barriers and the drivable highway remain. Add art with repeated prop entries. Use plain Wavefront OBJ mesh data. Convert FBX, GLB or glTF to OBJ before packaging. For example, save this triangle as marker.obj beside mod.ini.
+
+```obj
+v -2 0 0
+v 2 0 0
+v 0 6 0
+usemtl ff8800
+f 1 2 3
+```
+
+Use `road.surface=asphalt,1` for normal handling. Asphalt, concrete, snow and ice select a procedural pavement texture. Grip ranges from 0.35 to 1.2. Grip applies to player handling on the road. Both map settings participate in the multiplayer content check. Neither setting changes lane geometry, the route or traffic behavior. Older route definitions remain supported.
+
+### Environment and HUD
+
+```ini
+capabilities=graphics,hud
+render.sky=0.8,1.2
+render.weather=leaves,-2,0.4
+render.light=1.1,1,1,1.2,0.9
+hud.mirror=auto,42,1.1,222C35
+```
+
+- `render.sky` multiplies cloud opacity and mountain elevation independently from 0 to 2. Zero hides that layer.
+- `render.weather` selects rain, leaves or off, sets wind between −6 and 6 and adds storm darkening from 0 to 1. Default values are rain, 1 and 0. Leaves and off suppress visual rainfall and dynamic rain audio. This is a presentation change. Road physics still use the driving session weather. The player's weather toggle takes priority.
+- `render.light` retains the existing bloom, fog, reflection, sun and lamp controls.
+- `hud.mirror` selects auto, always or off, a 5–80 metre rear range, a 0.5–1.4 size multiplier and a hex frame color. Auto follows approaching traffic outside the cabin and stays on inside. The player's HUD visibility setting still applies. A physical mirror takes precedence in the cabin.
+
+### Vehicle interiors
+
+Add these to a vehicle manifest with one car or player definition and the vehicle capability.
+
+```ini
+finish.interior=no_wheel,no_console,mirror
+finish.object=wheel.obj,-0.34,0.86,-0.45,1,0,0,0,222222
+finish.panel=SPEED,0,0.91,-0.78,1,-15,99FFEE
+finish.panel=TOURING,0,0.82,-0.78,0.75,-15,FFFFFF
+```
+
+- `finish.interior` takes a comma-separated selection of no_shell (main dashboard and footwell), no_cluster, no_wheel, no_console, no_pillars, no_hood and no_wings (side mirrors). Add mirror to render a live rear view on the windshield. Omit the entry to retain all stock geometry. Shifter and pedals remain opt-in.
+- Repeat `finish.object` for up to 16 local OBJ meshes with up to 8,192 triangles each, within the package budget. Supply filename, x (−3 to 3), y (−1 to 5), z (−6 to 6), uniform scale (0.01 to 5), pitch, yaw and roll (−180 to 180 degrees), then hex tint. Units are metres, right is positive X, up is positive Y and forward is negative Z. These mounts are static. Use finish.steering_obj for a rotating wheel. Keep the driver's sight line clear.
+- Repeat `finish.panel` up to four times. Supply SPEED (km/h), GEAR, RPM, LOAD or a static label of up to 16 uppercase letters, digits and spaces. Then set x (−1.5 to 1.5), y (0 to 2), z (−2 to −0.2), scale (0.25 to 2), yaw (−75 to 75 degrees) and hex text color. Panels read local telemetry only. Network requests, credentials and executable scripts are unsupported.
+
+### Settings entries
+
+Package-local popup sliders and toggles also appear in **Settings → Vehicle → Mod settings**. A local field keeps its value for the current session. New game volume targets are music, traffic_volume, weather_volume and effects. They save to the player's profile. Examples for the hud capability follow.
+
+```ini
+element=popup,toggle,local.show_load,470,320,340,28,FFBB77,255,1
+element=popup,slider,music,470,356,340,38,FFFFFF,255,1
+element=hud,text,load,60,350,100,32,FFFFFF,255,1,local.show_load,1,1
+```
+
 ## PNG liveries in API 3
+
+### Painting a full template
+
+Choose the vehicle, then **Template → Export template kit**. Extract the ZIP under Manager/Exports/Templates. For one side, open LEFT.png, RIGHT.png, TOP.png, FRONT.png or REAR.png in **Side guides**. Paint on a new layer above the reference, hide the reference and save the result as a transparent 768 × 768 PNG. Keep its margins and original size. Choose **Template → Import side PNG**, select the matching side and pick the painted PNG. This adds one aligned layer and keeps existing layers. Repeat for other sides.
+
+For the combined workflow, open **Full canvas** in the extracted kit. Open Blank.png at 2304 × 1536 and place Guide.png above it as a reference. Teal marks the paint area inset by eight pixels. Gold and coral show the edge buffer and projection seams. Keep text away from these edges. Panels.json lists the model, tile rectangles, orientation, projected centers and scale. Each square uses the same horizontal and vertical scale. Coordinates start at the top left and increase right and down. The sixth square is ignored.
+
+Hide the guide and save your artwork as an 8-bit RGBA PNG at the original size. Select the same vehicle and use **Template → Import full canvas**. A plain PNG carries no model check. Inspect the five views before applying, especially where curved surfaces meet. The editor creates one layer per painted tile. Undo restores the previous draft. Use **Empty Template Livery** to start over or open the model-specific Template.rvlivery from the kit. Share a saved .rvlivery to enforce the model check.
+
+### Individual stickers
 
 The ten bundled example mods appear in the Library automatically on first launch or upgrade. They start disabled. Existing packages and selections are preserved. Removing a seeded example is respected on later launches. To restore one, import its directory from examples. Patch templates remain separate and require review.
 
-Open **Content Manager → Workshop → Livery Editor**. Choose a stock car or installed vehicle, including disabled packages. Choose Left, Right, Top, Front or Rear before **Add PNG**. Import transparent artwork for logos, text or stripes. Adjust its position in metres, width and rotation. Fit panel sets the width and centers the graphic. Use the layer list to move a graphic to another panel or remove it.
+Open **Content Manager → Workshop → Livery Editor**. Choose a stock car or an enabled vehicle. The list follows the live selection. Click empty canvas to deselect artwork. Choose Left, Right, Top, Front or Rear before **Add PNG**. Import transparent artwork for logos, text or stripes. Adjust its position in metres, width and rotation. Fit panel sets the width and centers the graphic. Use the layer list to move a graphic to another panel or remove it.
 
 The viewport uses the game vehicle renderer. The color selector changes the preview only. Drag in Orbit to rotate, use the wheel to zoom, Shift-drag to pan and double-click to fit. Choose a straight panel view to move the selected decal by dragging. Right-drag returns to orbit. Use Center on paint to recover an off-panel layer.
 
@@ -12,9 +92,9 @@ Use the corner handles to resize and the upper handle to rotate. Snap rounds poi
 
 Layers are listed front to back. Raise and Lower change the stacking order. Mirror flips the image. Other side creates a reflected copy on the opposite side, including the rotation. Use Mirror again to restore readable lettering. Drag numeric controls, or Ctrl-click for exact values. Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+S applies. Undo history is bounded and ends when switching cars.
 
-**Apply** saves a local design under the game's user data folder in Liveries. Restart the game to load it. Remove all layers and apply to restore stock paint. **Export** writes an editable .rvlivery to Manager/Exports and opens the folder. On another PC, select the same car, import the file and apply. Editing and exporting do not rewrite the original PNGs or vehicle package.
+**Apply** saves a local design under the game's user data folder in Liveries. Restart the game to load it. Remove all layers and apply to restore stock paint. **Export** writes one named ZIP under Manager/Exports/Liveries in the vehicle folder. Repeated exports are numbered. **Import** opens the ZIP directly or reads a standalone .rvlivery. The design embeds the original artwork and layer transforms. No separate assets or extraction are needed for a shared design. On another PC, select the same car, import the file and apply. Editing and exporting do not rewrite the original PNGs or vehicle package.
 
-- A design targets the stock style or package ID and OBJ digest. Changing the model can invalidate an old design. Keep an export. Artwork is local to the matching player model and never sent to peers.
+- A design targets the stock style or package ID and OBJ digest. Game updates preserve applied designs in the user data folder. When updating a car through Manager, choose Keep livery to rebind artwork to the new model or Remove livery to archive it. Changed geometry may need placement adjustments. Keep an export before replacing files outside Manager. Artwork is local to the matching player model and never sent to peers.
 - Use OBJ material `paint` on the intended exterior panels. Fixed colors, trim and emissive parts are excluded. The preview includes wheels and installed body attachments. The studio uses standard vehicle materials without the world or Ultra postprocessing. The game skips ghost cars, traffic and distant vehicles.
 - For a wrap, create one transparent image per projection. Each triangle uses its dominant axis and side of the car. Artwork stops at panel boundaries. Match adjoining edges manually. This version has no UV unwrapping, interior stickers or automatic seam correction.
 - Use up to 10 PNGs, each at most 2048 × 2048, totaling at most 8,388,608 pixels and 16 MiB including package overhead. Prefer smaller textures for split screen.

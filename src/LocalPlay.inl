@@ -141,7 +141,7 @@ void Game::chooseCrew(int direction) {
             prepVehicles();
         }
         if(focus_==2) setup.paint=cycle(setup.paint,direction,kPaintCount);
-        if(focus_==3) setup.camera=cycle(setup.camera,direction,4);
+        if(focus_==3) setup.camera=cycle(setup.camera,direction,seat_==0?5:4);
         if(focus_==4) setup.input=defaults(seat_,cycle(setup.input.device,direction,10));
         if(focus_==6) back();
         else if(focus_==5) go(Screen::Controls);
@@ -219,7 +219,7 @@ void Game::updateTeam(const Buttons& b,double dt) {
         if(c.lights&&!team_.racers[i].crashed) d.lights=!(d.lights<0?content.condition(team_.racers[i].player.s,false)>.32f:d.lights!=0);
         d.braking=c.drive.brake>.1f||c.drive.handbrake;
         d.cameraAge+=delta;d.eventAge+=delta;
-        if(c.camera) {d.camera=cycle(d.camera,1,4);d.cameraAge=0;}
+        if(c.camera) {d.camera=cycle(d.camera,1,i==0?5:4);d.cameraAge=0;}
     }
     const float wait=std::max(0.f,startTime_-.42f);
     startTime_=std::max(0.f,startTime_-delta);
@@ -290,7 +290,10 @@ void Game::renderTeam(float dt) {
         v.dt=(live||networkDrive_)?dt:0;v.s=car.s;v.lateral=car.x;v.yaw=car.yaw;
         v.speed=p.speed;v.steer=p.steer;v.impact=p.impact;
         v.cameraFx=s.cameraFx;v.loadSide=p.lateralG;v.loadLong=p.longitudinalG;v.heave=d.motion.lift;
-        v.camera=state_[i].camera;v.quality=s.quality;v.setEffects(s.disabledEffects);v.weather=networkDrive_?net_.weather:s.weather;
+        v.camera=state_[i].camera;cameraSettings(v,i==0);v.quality=s.quality;v.setEffects(s.disabledEffects);v.weather=networkDrive_?net_.weather:s.weather;
+        if(screen_==Screen::Settings&&focus_>=3&&focus_<=5)
+            v.camera=focus_==4?1:focus_==5?0:s.camera;
+        if(screen_==Screen::Vehicle&&settingsPage_<0&&focus_>=3&&focus_<=6)v.camera=0;
         v.firstPersonFov=static_cast<float>(s.firstPersonFov);v.chaseFov=static_cast<float>(s.chaseFov);
         v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=networkDrive_?1:n;v.car=&models_[k];
         glScissor(v.viewportX,v.viewportY,tile.w,tile.h);

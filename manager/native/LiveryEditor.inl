@@ -17,6 +17,7 @@ void liveryPage(float x,float w,float h){
             animating=true;return;
         }
     }
+    if(v.registryDirty)v.open(lib,true);
     bool keys=!io.WantTextInput&&!dialog&&prompts.empty()&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup);
     bool ctrl=keys&&io.KeyCtrl;
     if(action("back-studio",x,83,36,36,"","chevron_left")){
@@ -38,13 +39,14 @@ void liveryPage(float x,float w,float h){
         if(v.dirty)confirm("Replace draft?","Import a design for the current car and replace unsaved edits?","Import",[this]{pick(false,"@wrap");});
         else pick(false,"@wrap");
     }
-    tooltip("Open an editable .rvlivery for this exact model");
+    tooltip("Open a ZIP or .rvlivery for this model. Artwork is included.");
     if(action("export-design",x+w-234,83,108,36,"Export","archive")){
-        auto folder=lib.home/"Exports";
-        v.save(folder/(v.id+"-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+".rvlivery"));
-        openFolder(folder);
+        auto path=liveryZip::destination(lib.home,v.cars.at(v.car).title,false);
+        liveryZip::Writer zip;
+        zip.add("Livery/Design.rvlivery",wrap::pack(v.id,v.layers));
+        zip.save(path);openFolder(path.parent_path());
     }
-    tooltip("Save an editable copy in Manager / Exports");
+    tooltip("Share one ZIP with all layers and original PNGs");
     if(action("apply-design",x+w-119,83,119,36,"Apply","check",accentInk,bg)||(ctrl&&ui::IsKeyPressed(ImGuiKey_S,false))){
         v.save(wrap::path(v.id));v.savedRevision=v.revision;v.dirty=false;
         notify("Design applied. Restart the game to load it.");
@@ -52,10 +54,11 @@ void liveryPage(float x,float w,float h){
     tooltip("Save to this car  Ctrl+S");
     int next=-1;
     ui::SetCursorScreenPos(pt(x,137));ui::SetNextItemWidth((left-166)*scale);
-    if(ui::BeginCombo("##vehicle",v.cars[v.car].title.c_str())){
+    if(ui::BeginCombo("##vehicle",v.cars[v.car].title.c_str(),ImGuiComboFlags_HeightRegular)){
         for(int i=0;i<int(v.cars.size());i++){
             ui::PushID(i);
             if(ui::Selectable(v.cars[i].title.c_str(),i==v.car))next=i;
+            if(i==v.car)ui::SetItemDefaultFocus();
             ui::PopID();
         }
         ui::EndCombo();
@@ -71,10 +74,32 @@ void liveryPage(float x,float w,float h){
         ui::EndCombo();
     }
     tooltip("Preview paint only. Choose your driving color in the garage.");
-    if(action("artwork",right,134,side,37,"Add PNG","plus",highlight,accentInk)){
+    if(action("artwork",right,134,side-141,37,"Add PNG","plus",highlight,accentInk)){
         require(v.layers.size()<10,"Ten layers in use. Remove one first.");pick(false,"@png");
     }
     tooltip("Add transparent artwork to the selected projection");
+    if(action("template-menu",right+side-133,134,133,37,"Template","archive"))ui::OpenPopup("Paint template");
+    tooltip("Export a mesh guide or load a painted template PNG");
+    int choice=0;
+    if(ui::BeginPopup("Paint template")){
+        if(ui::MenuItem("Export template kit"))choice=1;
+        if(ui::BeginMenu("Import side PNG")){
+            for(int i=0;i<5;++i)if(ui::MenuItem(views[i]))choice=10+i;
+            ui::EndMenu();
+        }
+        if(ui::MenuItem("Import full canvas"))choice=2;
+        if(ui::MenuItem("Empty Template Livery"))choice=3;
+        ui::EndPopup();
+    }
+    if(choice==1){
+        auto path=liveryZip::destination(lib.home,v.cars.at(v.car).title,true);
+        atlas::exportKit(v,path);openFolder(path.parent_path());
+    }
+    if(choice>=10)pick(false,"@side"+std::to_string(choice-10));
+    if(choice==2)confirm("Import painted template?","Replace layers with this car's painted PNG. You can undo before leaving.","Choose PNG",[this]{pick(false,"@template");});
+    if(choice==3&&!v.layers.empty())confirm("Empty Template Livery?","Clear this draft. Apply to save the empty design.","Clear",[this]{
+        wrapView.remember();wrapView.layers.clear();wrapView.active=0;wrapView.selected=false;
+    });
     rect(x,top,left,bottom-top,rail,10);
     float tab=(left-24)/6;
     for(int i=-1;i<5;i++){
@@ -155,8 +180,8 @@ void liveryPage(float x,float w,float h){
         auto& l=v.layers[i];ui::PushID(i);
         auto p=ui::GetCursorScreenPos();
         float rowWidth=ui::GetContentRegionAvail().x;
-        if(ui::Selectable("##select",i==v.active,0,ImVec2(rowWidth-53*scale,35*scale))){
-            v.active=i;v.focus(l.side);
+        if(ui::Selectable("##select",v.selected&&i==v.active,0,ImVec2(rowWidth-53*scale,35*scale))){
+            v.selected=true;v.active=i;v.focus(l.side);
         }
         auto* list=ui::GetWindowDrawList();
         float ratio=26*scale/std::max(l.art->w,l.art->h);
@@ -169,6 +194,10 @@ void liveryPage(float x,float w,float h){
         ui::PopID();
     }
     ui::EndChild();
+    if(!v.selected){
+        ui::TextWrapped("Select a layer to edit its placement.");
+        ui::EndChild();ui::PopStyleVar(2);return;
+    }
     auto& l=v.layers[v.active];
     float third=(full-10*scale)/3;
     if(ui::Button("Copy",{third,0})||(ctrl&&ui::IsKeyPressed(ImGuiKey_D,false)))copy=true;

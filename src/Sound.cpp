@@ -1,4 +1,5 @@
 #include "Sound.h"
+#include "Paths.h"
 #include "Content.h"
 
 #include <SDL3/SDL.h>
@@ -26,6 +27,7 @@ void SoundState::observe(const Player& listener,const Car& car) {
 }
 namespace {
 
+std::vector<short> soundtrack;
 constexpr int kSampleRate = 48000;
 constexpr float kSecond = 1.0f / kSampleRate;
 constexpr int kBlockFrames = 576;
@@ -298,12 +300,19 @@ float Mixer::events(float whiten, float trafficRumble) {
         float scrape=follow(d.grit,whiten,.34f)-follow(d.body,whiten,.057f);
         float hit=crashThud_*(.39f*waves_.sine(crash)+.36f*scrape+.095f*ring*crashThud_)
             +crashGrind_*(.21f*scrape+.29f*d.body);
-        return cue*.77f+knock+hit+waves_.sine(click)*click_*.061f;
+        return knock+targets_.effects*(cue*.77f+hit+waves_.sine(click)*click_*.061f);
     }
-    return cue + knock + crush + waves_.sine(click) * click_ * .073f;
+    return knock+targets_.effects*(cue+crush+waves_.sine(click)*click_*.073f);
 }
 
 void Mixer::music(Stereo& mix, float level) {
+    level*=targets_.music;
+    if(!soundtrack.empty()){
+        mix.left+=soundtrack[songFrame_++]*level/65536.f;
+        mix.right+=soundtrack[songFrame_++]*level/65536.f;
+        if(size_t(songFrame_)>=soundtrack.size())songFrame_=0;
+        return;
+    }
     constexpr int chords[4][4] = {{40, 59, 62, 67}, {36, 55, 59, 64},
                                  {43, 57, 59, 62}, {38, 57, 64, 66}};
     constexpr int sequence[8] = {1, 2, 3, 2, 1, 3, 2, 3};
@@ -342,12 +351,12 @@ void Mixer::dynamic(Stereo& mix,float white) {
     auto& d=audio_;
     const auto& s=targets_;
     float speed=unit(speed_/81.f);
-    float wet=follow(d.wet,unit(s.rain),.00025f);
+    float wet=follow(d.wet,unit(s.rain)*s.weatherVolume*(content.precipitation==0?1.f:0.f),.00025f);
     float side=follow(d.side,range(s.lateral,-1,1),.0008f);
     follow(d.shelter,unit(s.shelter),.00054f);
     follow(d.front,s.camera==Camera::Hood?.84f:s.camera==Camera::Bumper?1.f:0.f,.00083f);
     float motor=d.motor(waves_,s.voice,rpm_,load_,cabin_,shiftCut_,white)*engine_;
-    float horn=d.local.honk(waves_,s.localHorn&&wantedRun_>0,s.voice)*(1-.31f*cabin_);
+    float horn=s.effects*d.local.honk(waves_,s.localHorn&&wantedRun_>0,s.voice)*(1-.31f*cabin_);
     mix.centre(motor+horn);
     // Early reflections from cabin and elevated concrete decks.
     auto tap=[&](unsigned delay){return d.reflection[(d.cursor-delay)&4095];};
@@ -367,18 +376,20 @@ void Mixer::dynamic(Stereo& mix,float white) {
         float tone=p.read(d.bank,s.peerVoice[i],p.rpm,p.load);
         float filtered=follow(p.filter,tone,.13f+.18f*p.gain);
         float signal=p.honk(waves_,s.peerHorn[i],s.peerVoice[i]);
-        mix.pan(p.gain*(1-.38f*cabin_)*(filtered*engine_*(.29f+.34f*p.load)+signal*.89f),p.pan);
+        mix.pan(p.gain*(1-.38f*cabin_)*(filtered*engine_*(.29f+.34f*p.load)+signal*.89f*s.effects),p.pan);
     }
+    Stereo vehicles;
     for(auto& passing:d.traffic)if(passing.wanted||passing.level>.00001f)
-        passing.play(mix,waves_,noise(),cabin_,wet);
-    mix.left+=d.ears[0].road(noise(),speed,cabin_,wet,slip_,shoulder_);
-    mix.right+=d.ears[1].road(noise(),speed,cabin_,wet,slip_,shoulder_);
+        passing.play(vehicles,waves_,noise(),cabin_,wet);
+    mix.left+=vehicles.left*s.trafficVolume;mix.right+=vehicles.right*s.trafficVolume;
+    mix.left+=s.effects*d.ears[0].road(noise(),speed,cabin_,wet,slip_,shoulder_);
+    mix.right+=s.effects*d.ears[1].road(noise(),speed,cabin_,wet,slip_,shoulder_);
     float skid=unit((slip_-.052f)/.63f)*unit(speed_/16)*(1-.24f*wet);
     float grain=follow(d.rubber,noise(),.145f);
     float phase=nextPhase(d.skid,530+397*skid+108*grain+52*waves_.sine(nextPhase(d.drift,8.3f)));
     float scrub=.17f*grain+.077f*waves_.sine(phase+grain*.22f)+.029f*waves_.sine(phase*2);
-    mix.pan(.5f*skid*scrub*(1-.34f*cabin_),-side*.68f);
-    mix.centre(cabin_*d.tick*(.063f*waves_.sine(nextPhase(d.tickPhase,d.tickHz))+.074f*white));
+    mix.pan(s.effects*.5f*skid*scrub*(1-.34f*cabin_),-side*.68f);
+    mix.centre(s.effects*cabin_*d.tick*(.063f*waves_.sine(nextPhase(d.tickPhase,d.tickHz))+.074f*white));
     decay(d.tick,.9963f);
     mix.left*=amount_;mix.right*=amount_;
 }
@@ -420,21 +431,21 @@ void Mixer::render(Block& block,MixBuffer* sum,float gain,float pan) {
                 const float b=nextPhase(hornHigh_,499+9*hornLevel_);
                 const float brass=waves_.sine(a)+.92f*waves_.sine(b)
                     +.46f*(waves_.sine(2*a)+waves_.sine(2*b))+.24f*waves_.sine(3*a);
-                mix.centre(.19f*hornLevel_*brass*(1-.22f*cabin_));
+                mix.centre(targets_.effects*.19f*hornLevel_*brass*(1-.22f*cabin_));
             }
-            roadTone(mix, speed_, slip_, cabin_, whiten, amount_);
+            roadTone(mix, speed_, slip_, cabin_, whiten, amount_*targets_.effects);
             const float passing = trafficTone(whiten);
-            mix.pan(passing * trafficGain_ * amount_ * (1 - .47f * cabin_), trafficPan_);
+            mix.pan(targets_.trafficVolume * passing * trafficGain_ * amount_ * (1 - .47f * cabin_), trafficPan_);
             mix.centre(events(whiten, passing));
         }
         if (menu_ > .001f) music(mix, menu_);
         // Additive, predecoded sample layers in both mixer presets.
         if(amount_>.0001f){
             if(!content.samples[0].empty())mix.centre(sample(0,range(rpm_/3600.f,.35f,2.6f))*amount_*engine_*(.13f+.14f*load_));
-            if(!content.samples[1].empty())mix.pan(sample(1,range(1+targets_.trafficClosing*.008f,.55f,1.5f))*trafficGain_*amount_*.35f,trafficPan_);
-            if(!content.samples[2].empty())mix.centre(sample(2)*amount_*.13f*(1-.55f*cabin_));
+            if(!content.samples[1].empty())mix.pan(sample(1,range(1+targets_.trafficClosing*.008f,.55f,1.5f))*targets_.trafficVolume*trafficGain_*amount_*.35f,trafficPan_);
+            if(!content.samples[2].empty())mix.centre(sample(2)*targets_.effects*amount_*.13f*(1-.55f*cabin_));
         }
-        if(!content.samples[3].empty())mix.centre(sample(3)*.3f);
+        if(!content.samples[3].empty())mix.centre(sample(3)*targets_.effects*.3f);
 
         if(!targets_.classic){
             // Stereo-linked soft knee preserves direction on simultaneous peaks.
@@ -573,6 +584,16 @@ bool Sound::init() {
     if(output_) return true;
     SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,"512",SDL_HINT_DEFAULT);
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
+    soundtrack.clear();
+    try{
+        auto file=dataRoot()/"Manager"/"menu.pcm";
+        std::ifstream in(file,std::ios::binary|std::ios::ate);
+        auto size=std::streamoff(in.tellg());
+        if(size>0&&size<=48000*4*360&&size%4==0&&!isLink(file)){
+            soundtrack.resize(size/2);in.seekg(0);
+            if(!in.read(reinterpret_cast<char*>(soundtrack.data()),size))soundtrack.clear();
+        }
+    }catch(...){soundtrack.clear();SDL_Log("Custom music unavailable");}
     output_=std::make_unique<Output>();
     output_->states[output_->reader].seats[0].mute=true;
     const SDL_AudioSpec spec{SDL_AUDIO_S16,2,kSampleRate};

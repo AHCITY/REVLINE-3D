@@ -113,7 +113,7 @@ void main(){
         vec3 ambient=linear*orm.r;
         vec3 direct=day*(linear*.39*sat(dot(n,l))+.09*min(spec,vec3(.48)));
         vec3 sky=gl_Fog.color.rgb;
-        vec3 environment=sky*sky*fresnel*(1.-r)*(.077+.11*water)*orm.r;
+        vec3 environment=sky*sky*fresnel*(1.-r)*(.077+.17*water)*orm.r;
         vec3 result=sqrt(max(ambient+direct+environment,vec3(0.)));
         c=mix(result,c,smoothstep(65.,145.,-eye.z));
     }else if(partNormal.x>.5&&-eye.z<145.&&max(c.r,max(c.g,c.b))<.69){
@@ -162,13 +162,14 @@ void main(){
         gl_FragColor=vec4(tint.rgb,sat(glow*tint.w)*road*(1.-.25*marking)*(1.-haze()));
     } else {
         vec2 axle=vec2(abs(p.x)-params.x,min(abs(p.y-params.y),abs(p.y-params.z)));
-        vec2 contact=axle*vec2(5.1,3.8);
+        vec2 contact=axle*vec2(4.7,3.55);
         float contactWeight=1.-smoothstep(.34,1.56,dot(contact,contact));
-        float under=rounded(p,vec2(.89,2.06),.44+light.z);
+        float under=rounded(p,vec2(.88,2.02),.38+light.z);
+        float core=rounded(p,vec2(.73,1.82),.21+light.z);
         float t=sat(dot(p,paint.xy)/max(.01,dot(paint.xy,paint.xy)));
         float castShadow=rounded(p-paint.xy*t,vec2(.87,1.98),.14+t*paint.z+light.z);
-        float occlusion=max(under*.56,castShadow*paint.w);
-        occlusion=mix(occlusion,.83,contactWeight*light.x);
+        float occlusion=max(max(under*.62,core*.76),castShadow*paint.w);
+        occlusion=mix(occlusion,.94,contactWeight*light.x);
         gl_FragColor=vec4(.013,.017,.024,occlusion*road*light.y);
     }
 }

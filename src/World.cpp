@@ -1,3 +1,4 @@
+#include "LabelGlyph.h"
 #include "World.h"
 
 #include "GameTypes.h"
@@ -150,47 +151,7 @@ void softQuad(float x,float y,float z,float rx,float ry) {
     texPoint(x+rx,y+ry,z,1,1); texPoint(x-rx,y+ry,z,0,1);
 }
 
-std::array<unsigned char, 7> glyph(char ch) {
-    switch (ch) {
-    case 'A': return {14,17,17,31,17,17,17};
-    case 'C': return {15,16,16,16,16,16,15};
-    case 'D': return {30,17,17,17,17,17,30};
-    case 'E': return {31,16,16,30,16,16,31};
-    case 'G': return {14,17,16,23,17,17,14};
-    case 'H': return {17,17,17,31,17,17,17};
-    case 'I': return {31,4,4,4,4,4,31};
-    case 'L': return {16,16,16,16,16,16,31};
-    case 'M': return {17,27,21,17,17,17,17};
-    case 'N': return {17,25,21,19,17,17,17};
-    case 'O': return {14,17,17,17,17,17,14};
-    case 'P': return {30,17,17,30,16,16,16};
-    case 'R': return {30,17,17,30,20,18,17};
-    case 'S': return {15,16,16,14,1,1,30};
-    case 'T': return {31,4,4,4,4,4,4};
-    case 'U': return {17,17,17,17,17,17,14};
-    case 'W': return {17,17,17,21,21,21,10};
-    case 'Y': return {17,17,10,4,4,4,4};
-    case '0': return {14,17,19,21,25,17,14};
-    case '1': return {4,12,4,4,4,4,14};
-    case '2': return {14,17,1,2,4,8,31};
-    case 'B': return {30,17,17,30,17,17,30};
-    case 'F': return {31,16,16,30,16,16,16};
-    case 'J': return {7,2,2,2,2,18,12};
-    case 'K': return {17,18,20,24,20,18,17};
-    case 'Q': return {14,17,17,17,21,18,13};
-    case 'V': return {17,17,17,17,17,10,4};
-    case 'X': return {17,17,10,4,10,17,17};
-    case 'Z': return {31,1,2,4,8,16,31};
-    case '3': return {30,1,1,14,1,1,30};
-    case '4': return {2,6,10,18,31,2,2};
-    case '5': return {31,16,16,30,1,1,30};
-    case '6': return {14,16,16,30,17,17,14};
-    case '7': return {31,1,2,4,8,8,8};
-    case '8': return {14,17,17,14,17,17,14};
-    case '9': return {14,17,17,15,1,1,14};
-    default: return {};
-    }
-}
+
 
 void lettering(const char* label,float x,float y,float z,float size) {
     for (; *label; ++label, x += size * 6) {
@@ -223,6 +184,7 @@ void sign(float x,float z,int districtIndex,double s) {
 float treeHeight(std::uint32_t seed) { return content.treeScale*(4.2f+random(seed)*8.5f); }
 
 void conifer(float x,float y,float z,float height,std::uint32_t seed) {
+    if(!content.scenery.trees)return;
     const float w = height * (.19f + random(seed+8)*.1f);
     box(x,y,z,.22f,height*.47f,.22f,rgb(72,65,64));
     if(auto* batch=inst::recording){
@@ -249,6 +211,7 @@ void conifer(float x,float y,float z,float height,std::uint32_t seed) {
 }
 
 void hillside(float x,float z,float radius,float height,std::uint32_t seed) {
+    if(!content.scenery.relief)return;
     const float xTop=x+radius*(random(seed+13)-.5f)*.6f;
     const float zTop=z+radius*(random(seed+19)-.5f)*.5f;
     constexpr int facets=11;
@@ -511,6 +474,7 @@ bool galleryRoof(double center) {
 }
 // Use the same 10 m grid, spans and biome tests as the sector compiler.
 float exposureAt(double s) {
+    if(!content.scenery.structures)return 1;
     const double center=10.*std::round(s*.1);
     if(galleryRoof(center))return 0;
     float exposure=smooth(3.125f,5.5f,float(std::abs(std::remainder(s-300.,530.))));
@@ -539,12 +503,12 @@ const char* districtName(double s) {
 }
 
 void WorldRenderer::updateCamera(const RoadView& view) {
-    const int requested=std::clamp(view.camera,0,3);
+    const int requested=view.camera==4?0:std::clamp(view.camera,0,3);
     const float step=std::clamp(view.dt,0.0f,.1f);
     time_=std::fmod(time_+step,1000.0f);
     const float carYaw=roadHeading(view.s)+view.yaw;
     constexpr float transition=.18f;
-    bool cut=!cameraReady_ || view.menu!=cameraInMenu_ || std::abs(view.s-cameraOrigin_)>65;
+    bool cut=(step==0&&requested!=cameraIndex_)||!cameraReady_ || view.menu!=cameraInMenu_ || std::abs(view.s-cameraOrigin_)>65;
     if(cut) {
         cameraIndex_=requested;
         cameraFade_=0;
@@ -649,6 +613,18 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         const auto& mount=model.cameras[index];
         side=mount.right; height=mount.height; ahead=mount.forward; tilt=mount.pitch;
     }
+    if(chase){
+        side+=view.offsetX;
+        height=std::clamp(height+view.offsetY,.55f,5.1f);
+        if(view.camera==4){
+            heading+=view.orbitYaw;
+            float radius=std::max(std::hypot(ahead,side),std::hypot(model.halfLength,model.halfWidth)+1.5f);
+            ahead=-std::sqrt(radius*radius-side*side);
+            float target=std::max(.75f,model.bodyHeight*.48f);
+            height=std::clamp(height+radius*std::tan(view.orbitPitch),.55f,5.1f);
+            tilt=-std::atan2(height-target,radius);
+        }
+    }
     const bool neck=index==1&&!view.menu&&view.cameraFx;
     if(cut||!neck){
         neckSide_=neckLong_=neckLook_=neckShock_=0;
@@ -682,11 +658,11 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     yaw_=view.showroom?heading+.59f:view.garage?heading+.32f:view.menu?heading-.095f:heading;
     if(chase) yaw_+=std::atan2(-side,-ahead);
     const float roll=index==1?-.006f*neckSide_:(index==0||view.menu)?0:-.008f*view.steer*pace;
-    pitch_=cut ? tilt : blend(pitch_,tilt,tracking);
+    pitch_=(cut||step==0) ? tilt : blend(pitch_,tilt,tracking);
     roll_=cut ? roll : blend(roll_,roll,tracking);
     // Keep menu and first-person FOV fixed, including at their configured limits.
     const float framing=chase ? std::min(80.f,lens+pace*1.3f) : lens;
-    fov_=cut ? framing : blend(fov_,framing,tracking);
+    fov_=(cut||step==0) ? framing : blend(fov_,framing,tracking);
     cameraDistance_=static_cast<float>(view.s-eyeS_);
     cameraReady_=true;
 }
@@ -732,6 +708,9 @@ void WorldRenderer::loadTextures(int quality) {
             // Three scales of aggregate keep detail both under the bumper and down the lane.
             float grain=206 + 98*(random(id+211)-.5f)
                 + 62*(random((y/3)*size+x/3+353)-.5f) + 24*(random((y/11)*size+x/11+677)-.5f);
+            if(content.surfaceType==1)grain=238+35*(random(id)-.5f)+16*(random(x/8+size*(y/8))-.5f);
+            if(content.surfaceType==2)grain=227+13*(random(id)-.5f)+7*std::sin(x*.42f+y*.024f);
+            if(content.surfaceType==3)grain=(y%128<2?176:219)+24*(random(id)-.5f);
             data[id]=static_cast<unsigned char>(std::clamp(grain,0.f,255.f));
         }
         upload(asphalt_,size,GL_LUMINANCE,GL_LUMINANCE8,data,true);
@@ -840,9 +819,9 @@ void WorldRenderer::drawSky(const RoadView& view) const {
         const float y=blend(80,550,random(i*19+15));
         const float stretch=blend(95,460,random(i*5+91));
         const float thickness=blend(6.5f,42.0f,random(i*11+67));
-        color(shade(cloud,.78f),.31f + rain_*.17f);
+        color(shade(cloud,.78f),(.31f + rain_*.17f)*content.cloudScale);
         softQuad(x+time_*.36f,y+thickness*.13f,-1001,stretch,thickness);
-        color(blend(cloud,rgb(236,177,150),.27f*(1-night_)),.47f);
+        color(blend(cloud,rgb(236,177,150),.27f*(1-night_)),.47f*content.cloudScale);
         softQuad(x+time_*.36f,y,-1000,stretch*.91f,thickness*.81f);
     }
     glEnd();
@@ -882,7 +861,7 @@ void WorldRenderer::drawSky(const RoadView& view) const {
         return rings;
     }();
     const float drift=static_cast<float>(std::sin(view.s*.00022));
-    for(int layer=0;layer<3;++layer) {
+    for(int layer=0;layer<3&&content.mountainScale>0&&content.scenery.relief;++layer) {
         const auto tint=blend(mist,blend(rgb(79,95,117),rgb(37,58,83),night_),.25f+layer*.19f);
         const auto base=blend(tint,mist,.60f);
         glBegin(GL_TRIANGLE_STRIP);
@@ -892,7 +871,7 @@ void WorldRenderer::drawSky(const RoadView& view) const {
             color(base);
             point(x,-58,p.z);
             color(tint);
-            point(x,p.y,p.z);
+            point(x,p.y*content.mountainScale,p.z);
         }
         glEnd();
     }
@@ -920,7 +899,11 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     const auto rail=blend(rgb(167,168,164),rgb(94,113,125),dark*.82f);
     const int step=quality>0 ? 8 : 10;
     const double roadX=roadCenter(start);
-    const auto pavementAt=[](double s) { return blend(hexRgb(content.asphalt),rgb(41,51,68),nightAt(s)); };
+    const auto pavementAt=[](double s) {
+        const auto base=content.surfaceType==1?rgb(227,234,242):content.surfaceType==2?rgb(164,191,211):
+            content.surfaceType==3?rgb(151,152,153):hexRgb(content.asphalt);
+        return blend(base,content.surfaceType?shade(base,.5f):rgb(41,51,68),nightAt(s));
+    };
 
     glNewList(sector.list,GL_COMPILE);
     glPushAttrib(GL_CURRENT_BIT);
@@ -965,6 +948,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         const float x0=static_cast<float>(roadCenter(s)-roadX),x1=static_cast<float>(roadCenter(next)-roadX);
         const float z0=trackZ(s,start),z1=trackZ(next,start);
         for(int side : {-1,1}) {
+            if(!content.scenery.terrain)continue;
             struct Bank { float y; Rgb stone,terrain; float coastal; };
             const auto at=[side](double p) {
                 const float light=nightAt(p),water=side>0 ? districtWeight(p,isCoast) : 0;
@@ -1050,10 +1034,11 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     for(double s=start;s<end;s+=10.0) {
         const auto tick=static_cast<std::int64_t>(s/10.0);
         const float x=trackX(s,0,start), z=trackZ(s,start);
-        if(hasLamp(tick)) {
+        if(content.scenery.lights&&hasLamp(tick)) {
             const int side=tick%8==0 ? 1 : -1;
             lamp(x+side*9.62f,z,side,region!=4);
         }
+        if(!content.scenery.structures)continue;
         if(tick%27==14) sign(x,z,region,s);
         if(tick%53==30) bridge(x,z,harbor);
         if(coast && tick%67==26) {
@@ -1065,12 +1050,12 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 box(x+48,1.65f,z+1,5,.36f,5.25f,rgb(101,72,71));
             }
         }
-        if(region==1 && tick%36==15) dockCrane(x+52,z,1.0f);
-        if(region==1 && tick%36==23 && quality) dockCrane(x+82,z,.9f);
+        if(content.scenery.city&&region==1 && tick%36==15) dockCrane(x+52,z,1.0f);
+        if(content.scenery.city&&region==1 && tick%36==23 && quality) dockCrane(x+82,z,.9f);
         if(galleryRoof(s)) gallery(s,start);
     }
 
-    if(stock||region==4) {
+    if(content.scenery.structures&&(stock||region==4)) {
         const auto seed=hash(static_cast<std::uint32_t>(index)+3482u);
         const double at=start+18+42*random(seed);
         const float z=trackZ(at,start),x=trackX(at,0,start);
@@ -1083,7 +1068,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 outcrop(x+28,-3.18f,z+7,5,1.56f,rock,seed+8);
             }
         }
-        if(ridge&&districtWeight(at,isCoast)<.01f) {
+        if(content.scenery.relief&&ridge&&districtWeight(at,isCoast)<.01f) {
             // A second ridgeline behind the trees, leaving occasional long views.
             if(seed%4) hillside(x+85+random(seed+4)*32,z,54,14+random(seed+12)*31,seed+2);
             outcrop(x+24,-1,z,7.7f,2.7f+random(seed+17)*3,rock,seed);
@@ -1102,7 +1087,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 box(cx+2,5,z+4,.82f,3.42f,.96f,rock);
             }
         }
-        if(harbor) {
+        if(harbor&&content.scenery.city) {
             if(region==1&&seed%2) {
                 const float sx=x-101;
                 for(int i=-1;i<=1;++i) {
@@ -1129,6 +1114,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         const double s=start+10+i*19+random(seed)*7;
         const float x=trackX(s,0,start), z=trackZ(s,start);
         if(harbor) {
+            if(!content.scenery.city)continue;
             const int side=i%3==0 ? -1 : 1;
             const auto steel=rgb(99,116,122);
             const float shift=side*blend(31,84,random(seed+12));
@@ -1188,7 +1174,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 }
             }
         } else {
-            if(stock) {
+            if(stock&&content.scenery.relief) {
                 const int bank=ridge&&i%2==0?1:-1;
                 const float baseX=x+bank*(17.9f+random(seed+71)*8);
                 const float h=3.8f+random(seed+72)*5.7f;
@@ -1210,7 +1196,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
                 if(quality) conifer(treeX-3.7f,-.89f,z-4.1f,height*.76f,seed+16);
                 if(ridge) conifer(x+blend(12.5f,37,random(seed+16)),-.89f,z+13,height*.8f,seed+41);
             }
-            if(coast && quality && districtWeight(s,isCoast)>.995f) {
+            if(content.scenery.terrain&&coast && quality && districtWeight(s,isCoast)>.995f) {
                 for(unsigned j=0;j<(quality>=2 ? 10u : 4u);++j) {
                     const float waterX=x+blend(18,164,random(seed+413+j*19));
                     const float length=blend(2.4f,12,random(seed+17+j*99));
@@ -1287,6 +1273,7 @@ void WorldRenderer::drawLandmarks(double s,double originS,float distance,int qua
 }
 
 WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) const {
+    if(!content.scenery.lights)return {};
     // The same poles as compileSector. Fade to zero before a nearest-light switch.
     auto tick=static_cast<std::int64_t>(std::floor(s/10));
     auto a=tick,b=tick+1;
@@ -1301,7 +1288,7 @@ WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) co
 
 std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) const {
     std::array<std::array<float,4>,6> lights{};
-    if(night_<.04f)return lights;
+    if(!content.scenery.lights||night_<.04f)return lights;
     int count=0;
     const auto start=static_cast<std::int64_t>(std::floor((s-18)/10.));
     for(auto tick=start;tick<start+21&&count<6;++tick){
@@ -1316,7 +1303,7 @@ std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) cons
 }
 
 void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
-    if(night_<.08f && quality==0) return;
+    if(!content.scenery.lights||(night_<.08f && quality==0)) return;
     const auto firstLamp=static_cast<std::int64_t>(std::floor((s-26)/10));
     constexpr std::array<float,4> glowRadius{105.0f,224.0f,310.0f,435.f};
     const auto lastLamp=static_cast<std::int64_t>(std::ceil((s+std::min(distance,glowRadius[quality]))/10));
@@ -1370,7 +1357,8 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     const int quality=std::clamp(view.quality,0,3);
     loadTextures(quality);
     night_=nightAt(view.s);
-    rain_=view.weather ? rainAt(view.s) : 0.0f;
+    rain_=view.weather&&content.precipitation==0 ? rainAt(view.s) : 0.0f;
+    if(view.weather&&content.storm>0)night_=std::min(1.f,night_+content.storm*.45f);
     // Integrate travel per viewport. Multiplying elapsed time by current speed
     // caused streaks to jump across the screen whenever the car accelerated.
     const float dt=std::clamp(view.dt,0.f,.1f);

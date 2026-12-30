@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "ModDiagnostic.h"
 #include "Profiles.h"
 #include "ContentSync.h"
 #include "Gallery.h"
@@ -122,7 +123,7 @@ Package parse(const fs::path& file) {
 void inspect(const fs::path& folder) {
     std::ostringstream log;
     bool valid=median::validatePackage(folder,log,true);
-    require(valid,trim(log.str()));
+    if(!valid)throw std::runtime_error(median::modProblem(trim(log.str())));
 }
 std::string nonce() {
     std::random_device rd;
@@ -466,6 +467,18 @@ void Library::init() {
         }
         if(complete)write(marker,"1");
     }
+    auto kaido=home/"seeded-kaido-1";
+    if(!existsEntry(kaido)&&plain(examples/"kaido.raijin",true)){
+        try{
+            if(!existsEntry(root/"kaido.raijin")){
+                Temporary temp(home);
+                auto ids=stage(examples/"kaido.raijin",temp);
+                require(ids.size()==1&&ids.front()=="kaido.raijin","Invalid Kaido example");
+                fs::rename(temp.dir/"new"/ids.front(),root/ids.front());
+            }
+            write(kaido,"1");
+        }catch(const std::exception& e){SDL_Log("Kaido example skipped: %s",e.what());}
+    }
     load();
 }
 size_t Library::enabledCars() const {
@@ -494,14 +507,22 @@ Names Library::resolve(const Names& ids) const {
     for(auto& id:ids) include(id);
     return median::resolveManifestRefs(available,ids);
 }
+namespace {
+constexpr char launchHeader[]="# Revline managed selection 1\n";
+std::string launchFile(const std::string& bytes);
+}
 Names Library::health() const {
     // Explicit, read-only audit. Startup only indexes manifests.
     Library fresh(home,game);
     Names issues;
     try { fresh.load(); }
     catch(const std::exception& e) {return {e.what()};}
-    for(auto& entry:fs::directory_iterator(root))
-        if(median::isLink(entry.path()))issues.push_back(entry.path().filename().u8string()+" / Linked paths cannot be used.");
+    for(auto& entry:fs::directory_iterator(root)){
+        auto name=entry.path().filename().u8string();
+        if(median::isLink(entry.path()))issues.push_back(name+" / Linked paths cannot be used.");
+        else if(entry.is_directory()&&!token(name)&&plain(entry.path()/"mod.ini"))
+            issues.push_back(name+" / Invalid package folder name.");
+    }
     for(auto& [id,p]:fresh.items) {
         try {
             const auto selection=fresh.resolve({id});
@@ -521,11 +542,24 @@ Names Library::health() const {
     }
     try {
         require(fresh.activationProblem.empty(),fresh.activationProblem);
-        fresh.resolve(fresh.active);
+        auto selection=fresh.resolve(fresh.active);
         std::ostringstream log;
-        if(existsEntry(root/"enabled.txt")&&!median::validateSet(root,"enabled.txt",log))
-            issues.push_back("Enabled set / "+trim(log.str()));
+        if(!median::validateSelection(root,selection,log))
+            issues.insert(issues.begin(),"Enabled set / "+median::modProblem(trim(log.str())));
+        if(!selection.empty()){
+            std::string bytes=launchHeader;
+            for(const auto& id:selection)bytes+=id+"\n";
+            auto cache=root/launchFile(bytes);
+            if(existsEntry(cache)){
+                require(plain(cache)&&fs::hard_link_count(cache)==1&&read(cache,orderBytes)==bytes,
+                    "Invalid launch cache: "+cache.filename().u8string());
+                std::ostringstream actual;
+                if(!median::validateSet(root,cache.filename().u8string(),actual))
+                    issues.push_back("Launch file / "+median::modProblem(actual.str()));
+            }
+        }
     } catch(const std::exception& e) {issues.push_back("Enabled set / "+std::string(e.what()));}
+    for(auto& issue:issues)issue=median::modProblem(issue);
     return issues;
 }
 fs::path Library::archiveSelection() {
@@ -679,7 +713,6 @@ void Library::remove(const std::string& id) {
     transact({id},nullptr,before);
 }
 namespace {
-constexpr char launchHeader[]="# Revline managed selection 1\n";
 std::string launchFile(const std::string& bytes) {
     // Safe within the shared 64-character filename budget. Full bytes are
     // checked too, so a collision or corrupted cache never launches another set.
@@ -718,7 +751,7 @@ fs::path Library::prepareLaunch(const std::string& profile) {
     require(bytes.size()<=orderBytes,"The resolved launch selection is too large.");
     std::ostringstream errors;
     bool valid=median::validateSelection(root,selection,errors);
-    require(valid,trim(errors.str()));
+    if(!valid)throw std::runtime_error(median::modProblem(trim(errors.str())));
     // The game opens its list asynchronously. Passing mutable enabled.txt
     // would let a profile switch change the selection after Play was pressed.
     const auto file=root/launchFile(bytes);

@@ -1,4 +1,5 @@
 #include "Desktop.h"
+#include "ModDiagnostic.h"
 #include "Room.h"
 #include "Crew.h"
 #include "Interface.h"
@@ -220,6 +221,52 @@ private:
     bool personalBest_{}, saveError_{}, haveRun_{}, committed_{}, controller_{}, braking_{};
     bool crashTransition_{};
     unsigned lastEvent_{}, uiEvent_{}, audioEvent_{};
+    int settingsPage_=-1;
+    std::vector<int> modSettings()const{
+        std::vector<int> slots;
+        for(int i=0;i<int(content.elements.size());++i){
+            const auto& e=content.elements[i];
+            if(e.fieldSlot==i&&(e.kind=="toggle"||e.kind=="slider"))slots.push_back(i);
+        }
+        return slots;
+    }
+    float yawGoal_{},pitchGoal_{},orbitYaw_{},orbitPitch_{},orbitDx_{},orbitDy_{};
+    Uint64 lastOrbitMove_{};
+    void advanceOrbit(float x,float y,float dt,Uint64 now){
+        // Integrate slow deliberate motion but ignore one-count sensor chatter.
+        orbitDx_+=x;orbitDy_+=y;
+        if(std::hypot(orbitDx_,orbitDy_)>=2.f){
+            yawGoal_=std::remainder(yawGoal_+orbitDx_*.004f,6.2831853f);
+            pitchGoal_=std::clamp(pitchGoal_+orbitDy_*.003f,-.35f,.58f);
+            orbitDx_=orbitDy_=0;lastOrbitMove_=now;
+        }
+        bool returning=profile_.settings.orbitCenter&&now-lastOrbitMove_>=5000;
+        if(returning)yawGoal_=pitchGoal_=0;
+        float gain=1-std::exp(-dt*(returning?5.f:8.f));
+        orbitYaw_=std::remainder(orbitYaw_+gain*std::remainder(yawGoal_-orbitYaw_,6.2831853f),6.2831853f);
+        orbitPitch_+=gain*(pitchGoal_-orbitPitch_);
+        if(returning&&std::abs(orbitYaw_)+std::abs(orbitPitch_)<.001f)orbitYaw_=orbitPitch_=0;
+    }
+    void cameraSettings(RoadView& v,bool primary){
+        v.offsetX=profile_.settings.cameraX*.01f;
+        v.offsetY=profile_.settings.cameraY*.01f;
+        if(primary){v.orbitYaw=orbitYaw_;v.orbitPitch=orbitPitch_;}
+    }
+    void orbitInput(float dt){
+        bool orbit=(coop_?state_[0].camera:profile_.settings.camera)==4;
+        bool capture=orbit&&!ui_.popup&&desktop_.active&&desktop_.visible&&screen_==Screen::Driving;
+        bool current=SDL_GetWindowRelativeMouseMode(desktop_.window);
+        if(current!=capture){
+            if(!SDL_SetWindowRelativeMouseMode(desktop_.window,capture))return;
+            lastOrbitMove_=SDL_GetTicks();orbitDx_=orbitDy_=0;
+            SDL_GetRelativeMouseState(nullptr,nullptr);
+        }
+        if(!orbit||!haveRun_)yawGoal_=pitchGoal_=orbitYaw_=orbitPitch_=orbitDx_=orbitDy_=0;
+        if(!capture)return;
+        float x=0,y=0;
+        SDL_GetRelativeMouseState(&x,&y);
+        advanceOrbit(x,y,dt,SDL_GetTicks());
+    }
     float eventAge_{1000},cameraAge_{1000},fps_{},p95_{};
     double accumulator_{},demoS_{176.0},sumFrame_{};
     std::array<double,180> timings_{};
@@ -460,8 +507,28 @@ MenuView Game::menu() const {
         view.rows.push_back(row("Back"));
         break;
     case Screen::Vehicle:
+        if(settingsPage_>=0){
+            auto slots=modSettings();
+            for(int i=settingsPage_;i<std::min(int(slots.size()),settingsPage_+10);++i){
+                int slot=slots[i];const auto& e=content.elements[slot];
+                auto name=e.field.substr(6);std::replace(name.begin(),name.end(),'_',' ');
+                int local=ui_.popupState.items[slot].local;
+                view.rows.push_back(choice(name.c_str(),e.kind=="toggle"?std::string(yesNo(local)):std::to_string(local)+"%"));
+            }
+            if(slots.size()>10)view.rows.push_back(row("Next page"));
+            view.rows.push_back(row("Back"));view.tip="Mod settings   /   This session only";
+            break;
+        }
         view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),choice("First-Person Camera FX",yesNo(s.cameraFx)),
-            choice("Sound engine",s.classicAudio?"Classic 1.7":"Dynamic"),row("Back")};
+            choice("Sound engine",s.classicAudio?"Classic 1.7":"Dynamic"),
+            choice("Chase / Orbit X",std::to_string(s.cameraX)+" cm"),
+            choice("Chase / Orbit Y",std::to_string(s.cameraY)+" cm"),
+            choice("Orbit auto-center (5s)",yesNo(s.orbitCenter)),row("Reset camera offsets"),
+            choice("Music volume",std::to_string(s.music)+"%"),choice("Traffic volume",std::to_string(s.trafficVolume)+"%"),
+            choice("Weather volume",std::to_string(s.weatherVolume)+"%"),choice("Effects volume",std::to_string(s.effects)+"%"),row("Back")};
+        if(!modSettings().empty())view.rows.insert(view.rows.end()-1,row("Mod settings"));
+        if(focus_>=7){view.tip="Adjust the mix with left / right or click a volume bar.";break;}
+        if(focus_>=3){view.tip="Left / right   Adjust in 5 cm steps";break;}
         view.tip="Z   Left      X   Right      C   Hazards";
         break;
     case Screen::Display: {
@@ -523,7 +590,7 @@ void Game::settings(int row,int change) {
     switch(row) {
     case 0: s.quality=cycle(s.quality,change,4); break;
     case 2: s.weather=!s.weather; break;
-    case 3: s.camera=cycle(s.camera,change,4); break;
+    case 3: s.camera=cycle(s.camera,change,5); break;
     case 4: s.firstPersonFov=std::clamp(s.firstPersonFov+change*2,50,95); break;
     case 5: s.chaseFov=std::clamp(s.chaseFov+change*2,45,80); break;
     case 6: s.volume=std::clamp(s.volume+change*5,0,100); break;
@@ -544,6 +611,7 @@ void Game::settings(int row,int change) {
 }
 void Game::back() {
     if(screen_==Screen::Network){networkBack();return;}
+    if(screen_==Screen::Vehicle&&settingsPage_>=0){settingsPage_=-1;focus_=11;return;}
     if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=12;return;}
     if(screen_==Screen::DriverControls){go(Screen::Pause);focus_=4;seat_=-1;return;}
     if(screen_==Screen::Controls&&haveRun_){
@@ -592,7 +660,32 @@ void Game::back() {
 void Game::activate(int direction) {
     if(screen_==Screen::Network){networkAction(direction);return;}
     if(screen_==Screen::Vehicle){
-        if(focus_==3)back();
+        auto& s=profile_.settings;
+        auto slots=modSettings();
+        if(settingsPage_>=0){
+            int n=std::min(10,int(slots.size())-settingsPage_);
+            if(focus_<n){
+                int slot=slots[settingsPage_+focus_];auto& value=ui_.popupState.items[slot].local;
+                value=content.elements[slot].kind=="toggle"?!value:std::clamp(value+(direction<0?-5:5),0,100);
+            }else if(focus_==n&&slots.size()>10){
+                settingsPage_=settingsPage_+10>=int(slots.size())?0:settingsPage_+10;focus_=0;
+            }else back();
+            return;
+        }
+        if(focus_==11&&!slots.empty()){settingsPage_=focus_=0;return;}
+        if(focus_>=11)back();
+        else if(focus_>=7){
+            int* values[]={&s.music,&s.trafficVolume,&s.weatherVolume,&s.effects};
+            auto& value=*values[focus_-7];value=std::clamp(value+(direction<0?-5:5),0,100);persist();
+        }
+        else if(focus_>=3){
+            int step=direction<0?-5:5;
+            if(focus_==3)s.cameraX=std::clamp(s.cameraX+step,-100,100);
+            if(focus_==4)s.cameraY=std::clamp(s.cameraY+step,-75,150);
+            if(focus_==5)s.orbitCenter=!s.orbitCenter;
+            if(focus_==6)s.cameraX=s.cameraY=0;
+            persist();
+        }
         else {auto& on=focus_==2?profile_.settings.classicAudio:focus_?profile_.settings.cameraFx:profile_.settings.autoBlinkers;on=!on;persist();}
         return;
     }
@@ -723,7 +816,7 @@ void Game::update(const Buttons& b,double dt) {
         hornTime_=command.horn&&hornArmed_?.095f:std::max(0.f,hornTime_-static_cast<float>(dt));
         flashTime_=command.flash?.185f:std::max(0.f,flashTime_-static_cast<float>(dt));
         if(command.camera) {
-            profile_.settings.camera=cycle(profile_.settings.camera,1,4);
+            profile_.settings.camera=cycle(profile_.settings.camera,1,5);
             cameraAge_=0;
             persist();
         }
@@ -761,6 +854,16 @@ void Game::update(const Buttons& b,double dt) {
         const int index=ui_.hit(current,b.click?b.clickX:b.mouseX,b.click?b.clickY:b.mouseY);
         if(index>=0) {
             current.focus=focus_=index;
+            if(b.click){
+                int channel=screen_==Screen::Settings&&index>=6&&index<=7?index-6:
+                    screen_==Screen::Vehicle&&settingsPage_<0&&index>=7&&index<=10?index-5:-1;
+                int value=ui_.volumeAt(current,b.clickX);
+                if(channel>=0&&value>=0){
+                    auto& s=profile_.settings;
+                    int* levels[]={&s.volume,&s.engine,&s.music,&s.trafficVolume,&s.weatherVolume,&s.effects};
+                    *levels[channel]=value;persist();return;
+                }
+            }
             if(b.click) {++uiEvent_; activate(ui_.clickDirection(current,b.clickX)); return;}
         }
     }
@@ -887,6 +990,14 @@ void Game::render(float dt) {
         view.speed=p.speed; view.steer=p.steer; view.impact=p.impact;
         view.loadSide=p.lateralG;view.loadLong=p.longitudinalG;view.heave=motion_.lift;
     }
+    cameraSettings(view,true);
+    if(screen_==Screen::Settings&&focus_>=3&&focus_<=5){
+        view.menu=false;view.camera=focus_==4?1:focus_==5?0:s.camera;
+        if(!haveRun_)view.speed=0;
+    }
+    if(screen_==Screen::Vehicle&&settingsPage_<0&&focus_>=3&&focus_<=6){
+        view.menu=false;view.camera=0;view.speed=0;
+    }
     frame(view);
     if(pendingAwards_&&(screen_==Screen::Driving||screen_==Screen::Results)){
         unsigned i=0;
@@ -918,6 +1029,8 @@ void Game::audio() {
         (screen_==Screen::Results&&sim_.crashed&&crashTransition_);
     a.paused=haveRun_&&(screen_==Screen::Pause||screen_==Screen::Settings||
         screen_==Screen::Display||screen_==Screen::ConfirmDisplay);
+    const auto& mix=profile_.settings;
+    a.music=mix.music*.01f;a.trafficVolume=mix.trafficVolume*.01f;a.weatherVolume=mix.weatherVolume*.01f;a.effects=mix.effects*.01f;
     a.master=profile_.settings.volume*.01f; a.engine=profile_.settings.engine*.01f;
     a.mute=!desktop_.active;
     a.camera=static_cast<Camera>(profile_.settings.camera);
@@ -1055,6 +1168,7 @@ void Game::loop() {
         if(!desktop_.alive) break;
         tickDisplayConfirmation();
         if(!desktop_.active||!desktop_.visible) {
+            orbitInput(0);
             previouslyActive=false;
             if(net_.stage!=Room::Idle){
                 auto old=net_.stage;
@@ -1071,6 +1185,7 @@ void Game::loop() {
             const bool wasDriving=screen_==Screen::Driving;
             if(desktop_.width>0&&desktop_.height>0) ui_.resize(desktop_.width,desktop_.height);
             update(desktop_.keys,dt);
+            orbitInput(float(dt));
             crashTransition_=wasDriving&&screen_==Screen::Results;
             audio();
         }
@@ -1412,6 +1527,27 @@ bool Game::verify(const std::filesystem::path& directory,std::ostream& report,bo
         check(stored.load()&&stored.settings.classicAudio,"Classic sound preference survives restart");
         press(VK_RIGHT);
         check(stored.load()&&!stored.settings.classicAudio,"Dynamic audio restored");
+        press(VK_DOWN);press(VK_RIGHT);press(VK_DOWN);press(VK_LEFT);press(VK_DOWN);press(VK_LEFT);
+        check(stored.load()&&stored.settings.cameraX==5&&stored.settings.cameraY==-5&&!stored.settings.orbitCenter,"Camera preferences");
+        press(VK_RIGHT);press(VK_DOWN);press(VK_RETURN);
+        check(stored.load()&&!stored.settings.cameraX&&!stored.settings.cameraY&&stored.settings.orbitCenter,"Offset reset");
+        for(int i=0;i<4;++i){press(VK_DOWN);press(VK_LEFT);}
+        focus_=3;back();focus_=5;
+        auto originalLens=profile_.settings.chaseFov;
+        render(0);press(VK_RIGHT);render(0);
+        check(world_.verticalFov()==profile_.settings.chaseFov,"Frozen settings preview updates lens");
+        profile_.settings.chaseFov=originalLens;go(Screen::Vehicle);focus_=6;
+        advanceOrbit(500,400,.05f,1000);
+        advanceOrbit(1,0,.05f,5999);
+        check(yawGoal_>1&&pitchGoal_==.58f,"Orbit holds before five seconds and limits pitch");
+        advanceOrbit(-1,0,.05f,6000);
+        check(!yawGoal_&&!pitchGoal_,"Five seconds of real idle time starts return despite sensor noise");
+        for(int i=0;i<120;++i)advanceOrbit(0,0,1.f/60,6001+i*17);
+        check(!orbitYaw_&&!orbitPitch_,"Orbit returns to center");
+        profile_.settings.orbitCenter=false;advanceOrbit(100,0,.05f,9000);advanceOrbit(0,0,.05f,15000);
+        check(yawGoal_>.3f,"Disabled auto-center holds orbit");
+        profile_.settings.orbitCenter=true;advanceOrbit(0,0,2,16000);
+        check(stored.load()&&stored.settings.music==95&&stored.settings.trafficVolume==95&&stored.settings.weatherVolume==95&&stored.settings.effects==95,"Mix settings persist");
         press(VK_ESCAPE);press(VK_ESCAPE);press(VK_RETURN);
         Buttons turn;turn.held['D']=true;
         for(int i=0;i<22;++i)update(turn,1./60);
@@ -1865,8 +2001,8 @@ int main(int count,char** args) try {
                 if(!median::isLink(file)&&(!std::filesystem::exists(file)||std::filesystem::hard_link_count(file)==1))
                     std::ofstream(file)<<log.str();
                 median::diagnose("mods.failure","See mods.log");
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Mod selection failed",
-                    "Open Health in Content Manager and check the enabled packages. Details in mods.log.",nullptr);
+                auto message=median::modProblem(log.str())+"\n\nContent Manager > Health > Check library. Full report in mods.log.";
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Mod selection failed",message.c_str(),nullptr);
             }
             return 3;
         }

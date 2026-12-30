@@ -122,17 +122,17 @@ bool accepts(const Requirement& requirement,const Manifest& installed) {
 }
 const std::set<std::string> tuning={"power","brakes","grip","steering","drag","wet_loss"};
 const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","finish.shifter",
-    "finish.pedals","finish.glass_tint","finish.mirrors"};
+    "finish.panel","finish.interior","finish.object","finish.pedals","finish.glass_tint","finish.mirrors"};
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
     {"foliage","environment"},{"trees","environment"},
     {"fps_limit","performance"},{"draw_scale","performance"},
-    {"render.material","graphics"},{"render.light","graphics"},{"render.grade","graphics"},
+    {"render.sky","graphics"},{"render.weather","graphics"},{"hud.mirror","hud"},{"render.material","graphics"},{"render.light","graphics"},{"render.grade","graphics"},
     {"mode.timed","mode"},{"challenge","physics"},{"manager.readout","manager"},{"manager.decal_size","manager"},{"element","hud"},{"hud_mode","hud"},{"audio.engine","audio"},{"audio.traffic","audio"},
     {"audio.environment","audio"},{"audio.ui","audio"},{"widget","hud"},{"accent","hud"},{"redline","hud"},{"dial_scale","hud"},
     {"dial_side","hud"},{"hide_dial","hud"},{"hide_score","hud"},{"hide_status","hud"}
@@ -202,6 +202,11 @@ std::string cockpitAsset(const std::string& key,const std::string& value) {
         check(a.size()==2,"Body parts need filename,scale.");
         return a[0];
     }
+    if(key=="finish.object"){
+        auto a=parts(value,',',true);
+        check(a.size()==9,"finish.object needs file,x,y,z,scale,pitch,yaw,roll,color");
+        return a.front();
+    }
     if(key=="finish.steering_obj")return value;
     if(key=="finish.dash_item"){
         const auto a=parts(value,',',true);
@@ -230,7 +235,7 @@ Manifest parseManifest(const std::string& text) {
         check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
         auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
         check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
-        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="finish.dash_item")
+        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="finish.dash_item"&&key!="finish.object"&&key!="finish.panel")
             check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
         m.entries.emplace_back(std::move(key),std::move(value));
     }
@@ -285,10 +290,11 @@ Manifest parseManifest(const std::string& text) {
             }
             continue;
         }
+        if(key=="finish.panel"||key=="finish.interior"||key=="finish.object"||key=="hud.mirror")check(m.api==3,key+" requires API 3.");
         if(begins(key,"render."))check(m.api==3,"Graphics hooks require API 3.");
         if(key=="mode.timed")check(m.api==3,"mode.timed requires API 3.");
         if(key=="challenge")check(m.api==3,"challenge requires API 3.");
-        if(key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
+        if(key=="map.scenery"||key=="road.surface"||key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
         if(key=="manager.decal_size")
             check(m.api==3&&(value=="small"||value=="normal"||value=="wide"),
                   "Use API 3 decal size small, normal or wide.");

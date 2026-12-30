@@ -1,5 +1,7 @@
 # Credits
 
+Menu music import uses dr_mp3 and dr_flac by David Reid (public domain or MIT-0, see the bundled source headers) and stb_vorbis by Sean Barrett (public domain or MIT).
+
 Revline's fictional districts, road signs, original vehicle pack, interface, audio synthesis, and icon were created for this game. Both platforms use SDL3 and compatibility OpenGL. Barlow Regular and Bold are distributed with their OFL license in assets. The renderer rasterizes them using stb_truetype. The Manager uses Dear ImGui and miniz. Both the game and Manager use stb_image for PNG artwork. Multiplayer uses libdatachannel, libjuice, usrsctp, Mbed TLS, plog and nlohmann/json. See the licenses directory in the distribution for terms and source links.
 
 ## Design research

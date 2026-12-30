@@ -1108,7 +1108,7 @@ void Vehicles::release() {
         part={};
     }
     nextCabinPart_=0;
-    glDeleteTextures(2,glass_);glass_[0]=glass_[1]=0;
+    glDeleteTextures(3,glass_);glass_[0]=glass_[1]=glass_[2]=0;
     releaseTeam();
     for(auto& base:custom_) { if(base) glDeleteLists(base,kPaintCount); base=0; }
     if (bodies_) glDeleteLists(bodies_,2*shellCount*kPaintCount);
@@ -1294,7 +1294,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             bulb(u.params,-lampCenter);bulb(u.light,lampCenter);
             Ultra::set(u.trim,sa*widthScale,ca*lengthScale,0,0);
             Ultra::set(u.tint,rear.color.r,rear.color.g,rear.color.b,
-                ultra.wet*open*(.62f+1.24f*night)*(car.braking?1.85f:1.f)*fade(82,24));
+                ultra.wet*open*(.75f+1.46f*night)*(car.braking?1.85f:1.f)*fade(82,24));
             glBlendFunc(GL_SRC_ALPHA,GL_ONE);
             // Follow the virtual lamp image even when passing a car in another lane.
             const float vx=world_->eyeOffsetX()-trackX(car.s,car.x,origin);
@@ -1543,7 +1543,7 @@ void mirror(float side,unsigned texture,float night,bool extended) {
 // Reuse the tile before the main sky clear. No readback or extra world simulation.
 void Vehicles::wings(const std::vector<Car>& cars,double s,float x,float yaw,int vx,int vy){
     if(!glass_[0]){
-        glGenTextures(2,glass_);
+        glGenTextures(3,glass_);
         glPushAttrib(GL_TEXTURE_BIT);
         for(auto id:glass_){
             glBindTexture(GL_TEXTURE_2D,id);
@@ -1555,22 +1555,28 @@ void Vehicles::wings(const std::vector<Car>& cars,double s,float x,float yaw,int
         }
         glPopAttrib();
     }
+    const auto& cabin=seat_<0?content.player:team_[seat_];
+    if(cabin.physicalMirror)rearView(cars,s,x,content.condition(s,false),vx,vy,192,96,false,yaw,true,2.f);
+    if(!cabin.wingVisible)return;
     for(int i=0;i<2;++i){
         rearView(cars,s,x,content.condition(s,false),vx,vy,192,96,false,yaw,false,i?1.f:-1.f);
     }
 }
 
 void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split,float yaw,bool cabin,float side) {
-    const bool wing=side!=0;
-    const auto behind=[&](const Car& c){return s-c.s>(wing?.15:1.4)&&s-c.s<69;};
-    if(!wing&&!cabin&&std::none_of(cars.begin(),cars.end(),behind))return;
-    const int mw=wing?w:std::min(w/3,h*39/100),mh=wing?h:std::max(1,mw*23/100);
+    const bool centerGlass=side==2.f;
+    if(centerGlass)side=0;
+    const bool wing=side!=0,texture=wing||centerGlass;
+    if(!texture&&(content.mirrorMode==2||(cabin&&(seat_<0?content.player:team_[seat_]).physicalMirror)))return;
+    const auto behind=[&](const Car& c){return s-c.s>(wing?.15:1.4)&&s-c.s<(texture?69:content.mirrorRange);};
+    if(!texture&&!cabin&&content.mirrorMode==0&&std::none_of(cars.begin(),cars.end(),behind))return;
+    const int mw=texture?w:int(std::min(w/3,h*39/100)*content.mirrorScale),mh=texture?h:std::max(1,mw*23/100);
     if(mw<24)return;
-    const int left=vx+(w-mw)/2,base=wing?vy:vy+h-mh-(split?h/19:h/8);
+    const int left=vx+(w-mw)/2,base=texture?vy:vy+h-mh-(split?h/19:h/8);
     int oldSeat=seat_;auto motion=motion_;bool lamps=lights_,bright=high_;
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     glEnable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_TEXTURE_2D);glDisable(GL_FOG);
-    if(!wing){glScissor(left-3,base-3,mw+6,mh+6);glClearColor(.04f,.065f,.084f,1);glClear(GL_COLOR_BUFFER_BIT);}
+    if(!texture){glScissor(left-3,base-3,mw+6,mh+6);auto frame=rgbColor(content.mirrorFrame);glClearColor(frame.r,frame.g,frame.b,1);glClear(GL_COLOR_BUFFER_BIT);}
     glScissor(left,base,mw,mh);glViewport(left,base,mw,mh);glDepthMask(GL_TRUE);
     glClearColor(.53f-.44f*night,.53f-.4f*night,.62f-.41f*night,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
@@ -1620,8 +1626,8 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
         draw(c,s,night,0,c.seat>=0);
     }
     glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(GL_MODELVIEW);
-    if(wing){
-        glBindTexture(GL_TEXTURE_2D,glass_[side>0?1:0]);
+    if(texture){
+        glBindTexture(GL_TEXTURE_2D,glass_[centerGlass?2:side>0?1:0]);
         glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,left,base,mw,mh);
     }
     glPopAttrib();useCar(oldSeat);setMotion(motion,lamps,bright);
@@ -1671,6 +1677,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     const Color thread=model.stitch<=0xffffff?rgbColor(model.stitch):accent;
     const Color light=model.ambient<=0xffffff?rgbColor(model.ambient):accent;
     const Color display=backlight(model.instruments,accent);
+    if(model.shell){
     // Continuous firewall, footwell, lower dash, transmission tunnel and roof.
     box(-.86f,.08f,-1.12f,.86f,.765f,-.69f,leather);
     box(-.87f,.06f,-1.09f,.87f,.18f,.69f,shadow);
@@ -1711,6 +1718,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     glEnd();
     for(float x:{-.55f,-.15f,.25f})for(int j=0;j<3;++j)
         box(x,.851f,-1.018f+j*.016f,x+.28f,.855f,-1.009f+j*.016f,shadow);
+    }
     for(float side:{-1.f,1.f}) {
         glPushMatrix();
         glScalef(side,1,1);
@@ -1726,6 +1734,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         box(.741f,.669f,-.50f,.76f,.690f,-.344f,satin);
         box(.654f,1.297f,-.267f,.77f,1.37f,.69f,dash);
         glBegin(GL_QUADS);
+        if(model.pillarsVisible){
         // Matching boxed A-pillars. A shallow return along the inner edge
         // keeps the passenger pillar solid even when seen almost edge-on.
         const V a{.711f,.823f,-1.088f},b{.807f,.823f,-1.058f};
@@ -1741,16 +1750,20 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         color(satin,.50f);quad(aa,blend(aa,bb,.034f),blend(dd,cc,.034f),dd);
         color(leather);quad({.676f,.82f,-1.067f},{.805f,.83f,-1.06f},
                            {.80f,.87f,-.64f},{.707f,.86f,-.97f});
+        }
         // Padded brow and recessed dark seal across the top of the glass.
         color(dash,.89f);quad({0,1.316f,-.257f},{.671f,1.307f,-.251f},
                               {.693f,1.35f,-.14f},{0,1.35f,-.14f});
         color(shadow);quad({0,1.306f,-.265f},{.671f,1.297f,-.26f},
                            {.671f,1.308f,-.25f},{0,1.317f,-.256f});
+        if(model.hoodVisible){
         color(paint,shade*.91f);
         quad({0,.78f,-1.f},{.848f,.78f,-1.f},{.8f,.671f,-2.18f},{0,.671f,-2.18f});
         color(paint,1.23f*shade);
         quad({.25f,.79f,-1.f},{.283f,.79f,-1.f},{.39f,.7f,-1.96f},{.361f,.7f,-1.96f});
+        }
         glEnd();
+        if(!model.wingVisible){glPopMatrix();continue;}
         // Painted mirror housing and inset glass with a horizon reflection.
         glTranslatef(0,0,side>0?-.131f:-.055f);
         if(model.mirrors)cockpitMod::mirrorMount(model);
@@ -1764,11 +1777,13 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         mirror(side,glass_[side>0?1:0],night,model.mirrors);
         glPopMatrix();
     }
+    if(model.clusterVisible){
     // Brow, two backlit instruments, digital speed, gear and tachometer band.
     box(-.544f,.77f,-1.105f,-.136f,.918f,-.753f,leather);
     box(-.531f,.80f,-.759f,-.149f,.923f,-.747f,shadow);
     box(-.542f,.919f,-.96f,-.138f,.94f,-.706f,dash);
     instruments(player,cluster,display,satin);
+    }
     dashAccessory(model.accessory,player,display,paint);
     const unsigned partTrim=model.trim<=0xffffff?model.trim:0x99a8b5;
     for(const auto& item:model.dashItems){
@@ -1788,6 +1803,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         }
         glPopMatrix();
     }
+    if(model.consoleVisible){
     glBegin(GL_QUADS);
     color(satin,.72f);vert({-.535f,.940f,-.705f});vert({-.145f,.940f,-.705f});
     color(dash);vert({-.145f,.935f,-.705f});vert({-.535f,.935f,-.705f});
@@ -1821,9 +1837,10 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         box(x-.002f,.57f,-.508f,x+.002f,.585f,-.48f,accent);
     }
     box(-.391f,.626f,-.79f,-.289f,.805f,-.415f,leather);
+    }
     if(model.shifter)cockpitMod::gearLever(model,player,leather,satin,thread);
     if(model.pedals)cockpitMod::pedals(model,player,satin);
-    if(model.steeringMesh){
+    if(model.wheelVisible&&model.steeringMesh){
         glPushMatrix();
         steeringAxis(player.steer);
         cockpitMod::shaft(-.081f,-.014f,.056f,rubber);
@@ -1831,7 +1848,37 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         const unsigned wheelColor=model.wheel<=0xffffff?model.wheel:0x222a32;
         cabinPart(model.steeringMesh,wheelColor,partTrim,shade);
         glPopMatrix();
-    }else wheelRim(player.steer,steering,thread,grip,shade);
+    }else if(model.wheelVisible)wheelRim(player.steer,steering,thread,grip,shade);
+    for(const auto& o:model.cabinObjects){
+        glPushMatrix();glTranslatef(o.x,o.y,o.z);
+        glRotatef(o.yaw,0,1,0);glRotatef(o.pitch,1,0,0);glRotatef(o.roll,0,0,1);
+        glScalef(o.scale,o.scale,o.scale);cabinPart(o.mesh,o.tint,partTrim,shade);glPopMatrix();
+    }
+    for(const auto& panel:model.panels){
+        glPushMatrix();glTranslatef(panel.x,panel.y,panel.z);glRotatef(panel.yaw,0,1,0);
+        glScalef(panel.scale,panel.scale,panel.scale);
+        box(-.116f,-.043f,-.01f,.116f,.043f,0,rubber);
+        box(-.11f,-.037f,0,.11f,.037f,.002f,shadow);
+        auto text=panel.source;
+        if(text=="SPEED")text=std::to_string(int(std::abs(player.speed)*3.6f+.5f))+" KMH";
+        else if(text=="RPM")text=std::to_string(int(player.rpm))+" RPM";
+        else if(text=="GEAR")text=player.gear<0?"R":player.gear?std::to_string(player.gear):"N";
+        else if(text=="LOAD")text="LOAD "+std::to_string(int(player.load*100));
+        cockpitMod::label(text,.19f,.044f,.003f,rgbColor(panel.ink));
+        glPopMatrix();
+    }
+    if(model.physicalMirror&&glass_[2]){
+        box(-.14f,1.19f,-.51f,.14f,1.274f,-.48f,rubber);
+        box(-.012f,1.27f,-.51f,.012f,1.33f,-.49f,rubber);
+        glPushAttrib(GL_ENABLE_BIT|GL_TEXTURE_BIT|GL_CURRENT_BIT);
+        glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,glass_[2]);glColor3f(1,1,1);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0,.24f);vert({-.133f,1.197f,-.479f});
+        glTexCoord2f(1,.24f);vert({.133f,1.197f,-.479f});
+        glTexCoord2f(1,.76f);vert({.133f,1.267f,-.479f});
+        glTexCoord2f(0,.76f);vert({-.133f,1.267f,-.479f});
+        glEnd();glPopAttrib();
+    }
     if(model.tintAlpha>0)cockpitMod::tint(model);
     glPopMatrix();
 }

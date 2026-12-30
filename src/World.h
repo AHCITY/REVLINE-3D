@@ -36,6 +36,7 @@ struct RoadView {
     bool garage = false;
     bool showroom = false;
     float firstPersonFov = 72.0f;
+    float offsetX{},offsetY{},orbitYaw{},orbitPitch{};
     float chaseFov = 58.0f;
     int viewportX{},viewportY{};
     int seats{1};
@@ -116,6 +117,7 @@ public:
     float night() const { return night_; }
     float rain() const { return rain_; }
     float cameraDistance() const { return cameraDistance_; }
+    float verticalFov() const {return fov_;}
     int cameraIndex() const { return cameraIndex_; }
     bool visible(double s,float x,float y,float radius,float* u=nullptr,float* v=nullptr) const;
 

@@ -1,4 +1,10 @@
 #include "AppIcon.h"
+#include "ModDiagnostic.h"
+#include "LabelGlyph.h"
+#include <miniz.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include <stb_image_write.h>
 #include "Gallery.h"
 #include "Appearance.h"
 #include "Search.h"
@@ -90,9 +96,24 @@ struct Texture {
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,img.rgba.data());
     }
 };
+#include "LiveryZip.inl"
 #include "LiveryView.inl"
+#include "LiveryTemplate.inl"
+#include "LiveryUpdate.inl"
 struct App {
     LiveryView wrapView;
+    Texture wallpaper;
+    int opacity=35;
+    void localAsset(const char* name,const std::string& bytes){
+        Temporary temp(lib.home);
+        write(temp.dir/name,bytes);
+        require(median::replaceFile(temp.dir/name,lib.home/name),"Unable to save personal media.");
+    }
+    void background(const std::string& data,bool save){
+        auto img=decode((const unsigned char*)data.data(),data.size(),2560);
+        if(save)localAsset("wallpaper.img",data);
+        wallpaper.set(img);
+    }
     bool editingWrap=false;
     Library& lib;
     SDL_Window* window;
@@ -118,6 +139,10 @@ struct App {
     ImVec2 pt(float x,float y) const {return {roundf(x*scale),roundf(y*scale)};}
     App(Library& l,SDL_Window* w):lib(l),window(w) {
         auto& io=ui::GetIO();
+        try{
+            if(plain(lib.home/"wallpaper.img"))background(read(lib.home/"wallpaper.img",32<<20),false);
+            if(plain(lib.home/"opacity"))opacity=std::clamp(std::stoi(read(lib.home/"opacity",8)),0,100);
+        }catch(const std::exception& e){SDL_Log("Personal background skipped: %s",e.what());}
         io.IniFilename=nullptr;
         io.ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard;
         auto font=[&](const char* name) {
@@ -141,6 +166,7 @@ struct App {
     }
     void notify(std::string msg) {status=std::move(msg); expires=SDL_GetTicks()+5000;}
     void refresh() {
+        if(editingWrap)wrapView.registryDirty=true;
         choices.clear();browser.rebuild(lib);reloadProfiles();
         gallery.reset(lib);
         warmedView.clear(); warmed.clear(); images.clear(); hero.clear(); problem.clear();
@@ -159,8 +185,10 @@ struct App {
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
         static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch"}};
-        static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery","rvlivery"}};
-        if(expected=="@png"||expected=="@wrap")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@png"?artwork:design,1,nullptr,false);
+        static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery or ZIP","rvlivery;zip"}};
+        static const SDL_DialogFileFilter music[]={{"Background music","mp3;wav;ogg;flac"}},wall[]={{"Background","png;jpg;jpeg;bmp"}};
+        if(expected=="@music"||expected=="@wall")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@music"?music:wall,1,nullptr,false);
+        else if(expected.rfind("@side",0)==0||expected=="@png"||expected=="@wrap"||expected=="@template")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@wrap"?design:artwork,1,nullptr,false);
         else if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
         else if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
         else if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
@@ -171,6 +199,7 @@ struct App {
     struct Pending {
         Temporary temp;
         Names ids;
+        std::vector<LiveryUpdate> designs;
         explicit Pending(const fs::path& home):temp(home){}
     };
     std::future<std::shared_ptr<Pending>> staging;
@@ -180,9 +209,16 @@ struct App {
         if(files.empty()) return;
         require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
-        if(expected=="@png"||expected=="@wrap"){
+        if(expected=="@wall"){background(read(path,32<<20),true);notify("Background updated");return;}
+        if(expected=="@music"){
+            localAsset("menu.pcm",decodeMusic(read(path,80<<20)));
+            notify("Menu music saved. Restart the game to hear it.");return;
+        }
+        if(expected.rfind("@side",0)==0||expected=="@png"||expected=="@wrap"||expected=="@template"){
             require(editingWrap&&section=="Workshop","Open the Livery Editor first.");
-            wrapView.importFile(path,expected=="@png");
+            if(expected.rfind("@side",0)==0)atlas::importSide(wrapView,expected.back()-'0',path);
+            else if(expected=="@template")atlas::importPaint(wrapView,path);
+            else wrapView.importFile(path,expected=="@png");
             notify("Imported. Apply to save changes.");
             return;
         }
@@ -237,8 +273,32 @@ struct App {
         });
         notify("Checking packages...");
     }
-    void commitInstall(const std::shared_ptr<Pending>& result) {
-        lib.commit(result->ids,result->temp);
+    void commitInstall(const std::shared_ptr<Pending>& result,size_t index=0) {
+        for(;index<result->ids.size();++index){
+            auto& name=result->ids[index];
+            auto it=lib.items.find(name);
+            if(it==lib.items.end()||!it->second.vehiclePreview||!it->second.problem.empty())continue;
+            auto old=wrap::key(median::liveryModel(it->second.folder));
+            if(!plain(wrap::path(old)))continue;
+            auto incoming=result->temp.dir/"new"/name;
+            auto next=wrap::key(median::liveryModel(incoming));
+            auto chooseDesign=[this,result,index,old,next](bool keep){
+                result->designs.push_back({old,next,keep});commitInstall(result,index+1);
+            };
+            auto manifest=median::parseManifest(read(incoming/"mod.ini",median::maxManifestBytes));
+            auto question=it->second.title+"  v"+it->second.version+" to v"+manifest.version+
+                "\nKeep your applied design or remove it from this car? Removed designs go to Archive.";
+            if(old!=next)question+="\nThe mesh changed. Check placement after updating.";
+            confirm("Update car livery?",question,"Keep livery",[chooseDesign]{chooseDesign(true);});
+            prompts.back().alternate=[chooseDesign]{chooseDesign(false);};
+            return;
+        }
+        applyDesignChoices(result->designs,lib.home.parent_path()/"Liveries",lib.home/"Archive",
+            [&]{lib.commit(result->ids,result->temp);});
+        if(editingWrap){
+            auto& active=wrapView.cars.at(wrapView.car);
+            for(auto& name:result->ids)if(active.folder==lib.root/name)active.stamp.clear();
+        }
         go("Library");clearFilters();
         choose(result->ids.front());refresh();
         const bool needsEnable=std::any_of(result->ids.begin(),result->ids.end(),[&](const auto& id){
@@ -475,6 +535,10 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
             if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil||app.animating?0:(app.job.valid()||app.staging.valid()?50:500))) {
                 do {
                     ImGui_ImplSDL3_ProcessEvent(&e);
+                    if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&app.section=="Workshop"&&app.editingWrap){
+                        try{app.lib.load();app.wrapView.registryDirty=true;}
+                        catch(const std::exception& e){app.fail(e.what(),"Vehicle registry");}
+                    }
                     if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&app.section=="Workshop"&&app.project.empty()){
                         try {app.listProjects();}catch(const std::exception& e){app.fail(e.what(),"Project folders");}
                     }
@@ -589,8 +653,12 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         auto& editor=app.wrapView;
                         editor.testing=true;editor.open(lib);
                         require(editor.cars.size()>5,"Installed car missing from editor");
-                        for(int i=int(editor.cars.size())-1;i>=0;i--)editor.select(i);
+                        for(int i=int(editor.cars.size())-1;i>=0;i--){editor.select(i);atlas::verifyLayout(editor);}
                         editor.select(5);
+                        auto original=lib.active;
+                        lib.active.clear();editor.open(lib,true);
+                        require(editor.cars.size()==5&&editor.car==0,"Disabled vehicle retained");
+                        lib.active=original;editor.open(lib,true);editor.select(5);
                         auto png=capture/"decal.png";
                         write(png,std::string(reinterpret_cast<const char*>(icon::logo),sizeof(icon::logo)));
                         editor.importFile(png,true);
@@ -619,6 +687,21 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         try{wrap::unpack(editor.id,extended.substr(0,extended.size()-1));}catch(...){truncated=true;}
                         require(truncated,"Truncated artwork accepted");
                         editor.history(false);
+                        Temporary files(lib.home);
+                        auto old=files.dir/(editor.id+".rvlivery"),changed=files.dir/"changed.rvlivery";
+                        editor.save(old);
+                        auto apply=[&](bool keep,bool bad){
+                            applyDesignChoices({{editor.id,"changed",keep}},files.dir,lib.home/"Archive",[&]{require(!bad,"Simulated failure");});
+                        };
+                        try{apply(true,true);}catch(const std::runtime_error&){}
+                        require(plain(old)&&!plain(changed),"Livery rollback failed");
+                        apply(true,false);
+                        require(!plain(old)&&wrap::unpack("changed",read(changed,wrap::maxFile)).size()==1,"Keep livery failed");
+                        editor.save(old);apply(false,false);
+                        require(!plain(old)&&!plain(changed),"Remove livery failed");
+                        atlas::verify(editor,files.dir);
+                        editor.pickAt(1);require(!editor.selected,"Empty click retained layer");
+                        editor.selected=true;
                         app.editingWrap=true;
                     }
                     if(scene==9)app.wrapView.focus(-1);
@@ -673,7 +756,7 @@ int main(int argc,char** argv) {
                 Temporary work(output);
                 Library test(work.dir,game);
                 write(test.home/"seeded-v2","1");
-                write(test.home/"seeded-examples-23","1");
+                write(test.home/"seeded-examples-23","1");write(test.home/"seeded-kaido-1","1");
                 test.init();
                 int n=fs::exists(output/"large")?1000:4;
                 for(int i=0;i<n;++i) {
@@ -698,6 +781,12 @@ int main(int argc,char** argv) {
                 Library test(work.dir,game);
                 test.init();
                 if(!snapshot) {
+                    require(plain(test.root/"kaido.raijin"/"mod.ini")&&std::find(test.active.begin(),test.active.end(),"kaido.raijin")==test.active.end(),"Kaido must start disabled");
+                    bool invalid=false;
+                    try{decodeMusic("invalid");}catch(...){invalid=true;}
+                    require(invalid,"Accepted invalid music");
+                    std::string wav("RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0\x77\x01\0\x02\0\x10\0" "data\x04\0\0\0\x01\0\x02\0",48);
+                    require(decodeMusic(wav).size()==8,"Stereo music conversion");
                     auto t=Theme::parse(Theme{}.encode());
                     require(t.tabs.size()==6&&t.accent=="FFA34D"&&t.background=="111113","Theme defaults");
                     for(const auto& a:accents) {

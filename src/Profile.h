@@ -7,8 +7,11 @@
 namespace median {
 
 struct Settings {
+    int cameraX=0,cameraY=0;
+    bool orbitCenter=true;
     int traffic=1,difficulty=0;
     int quality{1}, camera{0}, paint{0}, vehiclePack{0};
+    int music=100,trafficVolume=100,weatherVolume=100,effects=100;
     int volume{80}, engine{90}, sensitivity{50};
     int firstPersonFov{72}, chaseFov{58};
     bool weather{true}, fps{false}, classicHandling{false}, classicHud{false},hideHud{false};

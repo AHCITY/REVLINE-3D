@@ -92,7 +92,7 @@ void Crew::load(const std::filesystem::path& file,int paint,int camera) {
         if(!(input>>std::quoted(seat.name)>>seat.car>>seat.paint>>seat.camera)||
            seat.name.empty()||seat.name.size()>12||seat.car.size()>64||
            seat.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-.")!=std::string::npos||
-           seat.paint<0||seat.paint>=kPaintCount||seat.camera<0||seat.camera>3||!read(seat.input)) return;
+           seat.paint<0||seat.paint>=kPaintCount||seat.camera<0||seat.camera>4||!read(seat.input)) return;
     }
     for(auto& group:fresh.best) for(auto& v:group) if(!(input>>v)||v<0) return;
     *this=std::move(fresh);

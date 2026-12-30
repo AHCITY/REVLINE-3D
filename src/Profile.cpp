@@ -33,7 +33,7 @@ bool Profile::load() {
         next.display.height=std::clamp(next.display.height,360,8640);
     }
     next.quality=std::clamp(next.quality,0,3);
-    next.camera=std::clamp(next.camera,0,3);
+    next.camera=std::clamp(next.camera,0,4);
     next.paint=std::clamp(next.paint,0,kPaintCount-1);
     next.vehiclePack=0; // Reserved v2 field. Retire the Road Collection without losing scores or paint.
     next.firstPersonFov=std::clamp(next.firstPersonFov,50,95);
@@ -73,6 +73,15 @@ bool Profile::load() {
     int level=0;
     if(file>>marker&&marker=="DIFFICULTY"&&file>>level&&level>=0&&level<=3&&!next.classicHandling)
         next.difficulty=level;
+    int x,y;bool center;
+    if(file>>marker&&marker=="CAMERA"&&file>>x>>y>>center){
+        next.cameraX=std::clamp(x,-100,100);next.cameraY=std::clamp(y,-75,150);next.orbitCenter=center;
+    }
+    int m,t,w,e;
+    if(file>>marker&&marker=="MIX"&&file>>m>>t>>w>>e){
+        next.music=std::clamp(m,0,100);next.trafficVolume=std::clamp(t,0,100);
+        next.weatherVolume=std::clamp(w,0,100);next.effects=std::clamp(e,0,100);
+    }
     settings=next;
     records=rows;
     return true;
@@ -129,6 +138,8 @@ bool Profile::save() const {
         file<<"GRAPHICS "<<s.disabledEffects<<'\n';
         file<<"HUD_OFF "<<s.hideHud<<'\n';
         file<<"DIFFICULTY "<<s.difficulty<<'\n';
+        file<<"CAMERA "<<s.cameraX<<' '<<s.cameraY<<' '<<s.orbitCenter<<'\n';
+        file<<"MIX "<<s.music<<' '<<s.trafficVolume<<' '<<s.weatherVolume<<' '<<s.effects<<'\n';
         file.close();
         if (!file) return false;
     }

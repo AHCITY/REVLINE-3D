@@ -84,6 +84,12 @@ struct CarModel {
         std::string label;
     };
     std::vector<DashItem> dashItems;
+    struct CabinObject { Mesh mesh; float x,y,z,scale,pitch,yaw,roll;unsigned tint; };
+    std::vector<CabinObject> cabinObjects;
+    struct Panel {std::string source;float x,y,z,scale,yaw;unsigned ink;};
+    std::vector<Panel> panels;
+    bool shell=true,clusterVisible=true,wheelVisible=true,wingVisible=true,consoleVisible=true;
+    bool pillarsVisible=true,hoodVisible=true,physicalMirror=false;
     bool shifter{},pedals{},mirrors{};
     float shifterX{},shifterY{},shifterZ{};
     float pedalX{},pedalY{},pedalZ{},pedalScale=1;
@@ -173,6 +179,14 @@ struct Content {
     float dashLength=3.9f,dashWidth=.144f;
     unsigned sky=0xdf997f, asphalt=0x4f515b, foliage=0x314e4b;
     unsigned accent=0x76f4d5ff, redline=0xff694aff;
+    struct Scenery {
+        bool trees=true,city=true,relief=true,terrain=true,structures=true,lights=true;
+    } scenery;
+    float roadGrip=1;
+    int surfaceType=0;
+    float cloudScale=1,mountainScale=1,wind=1,storm=0,mirrorScale=1,mirrorRange=69;
+    int precipitation=0,mirrorMode=0;
+    unsigned mirrorFrame=0x0a1115;
     float gaugeScale=1;
     int gaugeCorner=1, frameLimit=0;
     bool hideScore=false,hideDial=false,hideStatus=false;

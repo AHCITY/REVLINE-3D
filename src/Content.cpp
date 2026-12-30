@@ -39,7 +39,7 @@ bool token(const std::string& s) {
 }
 void regular(const fs::path& path,bool directory) {
     require(!isLink(path)&&(directory?fs::is_directory(path):fs::is_regular_file(path)),
-            "missing or linked file/directory");
+            "missing or linked file/directory: "+path.filename().u8string());
 }
 // Read exactly one bounded buffer. Hash and parse the same bytes on both platforms.
 std::string readFile(const fs::path& dir,const std::string& name,size_t limit,bool binary=false) {
@@ -326,6 +326,22 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="render.sky"){
+                auto a=split(v,',');require(a.size()==2,"render.sky expects clouds,mountains");
+                next.cloudScale=value(a[0],0,2);next.mountainScale=value(a[1],0,2);
+            }
+            else if(k=="render.weather"){
+                auto a=split(v,',');require(a.size()==3,"render.weather expects rain/leaves/off,wind,storm");
+                require(a[0]=="rain"||a[0]=="leaves"||a[0]=="off","Unknown precipitation");
+                next.precipitation=a[0]=="leaves"?1:a[0]=="off"?2:0;
+                next.wind=value(a[1],-6,6);next.storm=value(a[2],0,1);
+            }
+            else if(k=="hud.mirror"){
+                auto a=split(v,',');require(a.size()==4,"hud.mirror expects mode,range,scale,RRGGBB");
+                require(a[0]=="auto"||a[0]=="always"||a[0]=="off","Unknown HUD mirror mode");
+                next.mirrorMode=a[0]=="always"?1:a[0]=="off"?2:0;
+                next.mirrorRange=value(a[1],5,80);next.mirrorScale=value(a[2],.5,1.4);next.mirrorFrame=color(a[3]);
+            }
             else if(k=="render.light"){
                 auto a=split(v,',');
                 require(a.size()==5,"render.light expects bloom,fog,reflection,sun,lamps");
@@ -382,6 +398,26 @@ struct Loader {
                 next.headwayScale=value(a[0],1,1.6);
                 next.speedSpread=value(a[1],0,1.25f);
                 next.laneActivity=value(a[2],0,1.5f);
+            }
+            else if(k=="map.scenery"){
+                auto& scene=next.scenery;
+                scene={false,false,false,false,false,false};
+                if(v!="none")for(const auto& name:split(v,',')){
+                    if(name=="trees")scene.trees=true;
+                    else if(name=="city")scene.city=true;
+                    else if(name=="mountains")scene.relief=true;
+                    else if(name=="terrain")scene.terrain=true;
+                    else if(name=="structures")scene.structures=true;
+                    else if(name=="lights")scene.lights=true;
+                    else throw std::runtime_error("Unknown map.scenery group: "+name);
+                }
+            }
+            else if(k=="road.surface"){
+                auto a=split(v,',');
+                require(a.size()==2&&(a[0]=="asphalt"||a[0]=="snow"||a[0]=="ice"||a[0]=="concrete"),
+                    "road.surface expects asphalt, snow, ice or concrete and grip from 0.35 to 1.2");
+                next.surfaceType=a[0]=="snow"?1:a[0]=="ice"?2:a[0]=="concrete"?3:0;
+                next.roadGrip=value(a[1],.35,1.2);
             }
             else if(k=="road.markings") {
                 const auto a=split(v,',');

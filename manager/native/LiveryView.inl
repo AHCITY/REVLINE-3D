@@ -1,6 +1,7 @@
 namespace wrap=median::wrap;
 struct LiveryView {
-    struct Option {std::string title;fs::path folder;int style;};
+    struct Option {std::string title;fs::path folder;int style;std::string stamp;};
+    bool selected=true,registryDirty=false;
     std::vector<Option> cars;
     int car=0,view=0,active=0;
     bool dirty=false,testing=false;
@@ -18,6 +19,32 @@ struct LiveryView {
     bool studio=true,grid=false,dragging=false,adjusting=false;
     bool snap=false,handles=true;
     int grip=-1;
+    bool pickPending=false,clickCandidate=false;
+    ImVec2 pickPos{};
+    void pickAt(float depth){
+        selected=false;
+        if(depth>=1||depth<0)return;
+        float u=2*extent()/span.y;
+        float x=(pickPos.x-pos.x-span.x*.5f)*u-panX;
+        float y=(pos.y+span.y*.5f-pickPos.y)*u-panY;
+        float z=24-48*depth,a=pitch*.01745329252f,b=yaw*.01745329252f;
+        float d=z*std::cos(a)-y*std::sin(a);
+        median::Vertex p{x*std::cos(b)-d*std::sin(b),height*.5f+y*std::cos(a)+z*std::sin(a),x*std::sin(b)+d*std::cos(b)};
+        if(!model.body){p.x*=.94f/model.halfWidth;p.z*=2.22f/model.halfLength;}
+        for(int i=int(layers.size())-1;i>=0;--i){
+            auto& l=layers[i];
+            if(l.hidden||l.opacity==0||(!studio&&l.side!=view))continue;
+            auto q=wrap::project(p,l.side);
+            if(q.z<0)continue;
+            float t=l.angle*.01745329252f,dx=q.x-l.x,dy=q.y-l.y;
+            float tx=.5f+(l.mirror?-1:1)*(std::cos(t)*dx+std::sin(t)*dy)/l.width;
+            float ty=.5f+(std::sin(t)*dx-std::cos(t)*dy)*l.art->w/(l.width*l.art->h);
+            if(tx<0||tx>=1||ty<0||ty>=1)continue;
+            auto pixel=size_t(ty*l.art->h)*l.art->w+size_t(tx*l.art->w);
+            if(pixel/8>=l.art->coverage.size()||!(l.art->coverage[pixel/8]&(1u<<(pixel%8))))continue;
+            active=i;selected=true;view=l.side;break;
+        }
+    }
     ImVec2 start{};
     float startX=0,startY=0,startAngle=0,startWidth=0;
     bool nudging=false;
@@ -61,7 +88,7 @@ struct LiveryView {
         (forward?undo:redo).push_back({layers,active,revision});
         auto state=std::move(from.back());from.pop_back();
         layers=std::move(state.layers);active=state.active;
-        revision=state.revision;dirty=revision!=savedRevision;
+        selected=true;revision=state.revision;dirty=revision!=savedRevision;
         if(!layers.empty())focus(layers[active].side);
     }
     void focus(int side){
@@ -94,14 +121,26 @@ struct LiveryView {
         require(layers.size()<10&&pixels<=wrap::maxPixels&&bytes<=wrap::maxFile-4096,"Layer or image budget reached. Remove a layer or use smaller PNGs.");
         remember();layers.insert(layers.begin()+active+1,copy);++active;focus(copy.side);
     }
-    void open(const Library& lib){
+    void open(const Library& lib,bool retain=false){
+        auto prior=retain?cars.at(car):Option{};
+        registryDirty=false;
         initialWidth=1;
         for(auto& id:lib.active)if(lib.items.count(id))
             for(auto& [k,v]:lib.items.at(id).manifest.entries)
                 if(k=="manager.decal_size")initialWidth=v=="small"?.35f:v=="wide"?1.75f:1.f;
         cars={{"Coupe",{},0},{"Sable GT",{},1},{"Rally RS",{},2},{"Kestrel R",{},3},{"Arden Touring",{},4}};
-        for(auto& [name,p]:lib.items)if(p.problem.empty()&&p.vehiclePreview)
-            cars.push_back({p.title+"  /  "+name,p.folder,-1});
+        for(auto& name:lib.active){
+            auto it=lib.items.find(name);if(it==lib.items.end())continue;
+            auto& p=it->second;
+            if(p.problem.empty()&&p.vehiclePreview)
+                cars.push_back({p.title+"  [MOD]  "+name+"  v"+p.version,p.folder,-1,p.sourceDigest});
+        }
+        if(retain)for(size_t i=0;i<cars.size();i++){
+            if(cars[i].style!=prior.style||cars[i].folder!=prior.folder)continue;
+            car=int(i);
+            if(cars[i].stamp!=prior.stamp){select(0);request(int(i));}
+            return;
+        }
         select(0);
     }
     void select(int next,median::CarModel m={}){
@@ -117,7 +156,7 @@ struct LiveryView {
         wrap::Layers saved;
         if(!testing&&plain(file)){
             saved=wrap::unpack(target,read(file,wrap::maxFile));
-            for(auto& l:saved)l.art->upload();
+            for(auto& l:saved)l.art->upload(true);
         }
         if(!world){
             world=std::make_unique<median::WorldRenderer>();
@@ -132,7 +171,7 @@ struct LiveryView {
         team[0]=m;engine.prepareTeam(team,1);engine.useCar(0);
         if(panels)glDeleteLists(panels,5);
         panels=wrap::compilePanels(*geometry);
-        model=m;undo.clear();redo.clear();revision=savedRevision=serial=0;
+        model=m;selected=true;undo.clear();redo.clear();revision=savedRevision=serial=0;
         mesh=geometry;id=target;car=next;dirty=false;
         length=width=height=0;
         for(auto& t:*mesh)for(auto v:t.v){
@@ -146,15 +185,16 @@ struct LiveryView {
     }
     void importFile(const fs::path& path,bool png){
         require(plain(path),"Select a regular file.");
-        auto bytes=read(path,wrap::maxFile);
+        auto bytes=read(path,png?wrap::maxFile:liveryZip::limit);
+        if(!png&&bytes.compare(0,2,"PK")==0)bytes=liveryZip::design(bytes);
         auto next=layers;
         if(png){
             wrap::Layer l;l.width=initialWidth;l.side=view;
             require(center(l),"No paint faces on this panel. Try a different view or assign usemtl paint to the body in the OBJ.");
             wrap::add(next,l,std::move(bytes));
         }else next=wrap::unpack(id,bytes);
-        for(auto& l:next)l.art->upload();
-        remember();layers=std::move(next);active=std::max(0,int(layers.size())-1);
+        for(auto& l:next)l.art->upload(true);
+        remember();selected=true;layers=std::move(next);active=std::max(0,int(layers.size())-1);
         if(!layers.empty())focus(layers[active].side);
         dirty=true;
     }
@@ -190,6 +230,12 @@ struct LiveryView {
         car.halfLength=v.model.halfLength;car.body=median::Body::Coupe;car.paint=v.paint;
         v.engine.setFrame(0,v.paint);v.engine.beginCars(0);
         v.engine.draw(car,0,0,2,true);
+        if(v.pickPending){
+            v.pickPending=false;
+            float depth=1;
+            glReadPixels(int(v.pickPos.x*scale.x),int((ui::GetIO().DisplaySize.y-v.pickPos.y)*scale.y),1,1,GL_DEPTH_COMPONENT,GL_FLOAT,&depth);
+            v.pickAt(depth);
+        }
         glPopMatrix();glMatrixMode(GL_PROJECTION);glLoadMatrixf(savedProjection);glMatrixMode(GL_MODELVIEW);
         glPopAttrib();
     }

@@ -69,7 +69,20 @@ void appearance(float x,float w,float h){
         toggle("motion","Reduce motion","Skip transitions and keep loading indicators still.",reducedMotion);
         toggle("saver","Lightweight previews","Use smaller thumbnails. Full-size gallery images stay available.",saver);
         toggle("double","Double-click to enable","Allow double-clicking a package to toggle it on or off.",doubleToggle);
-        label(x,y+8,"Preferences stay on this computer when you share a theme.",15,muted,false,w);
+        if(action("wall",x,y,142,32,"Background",""))pick(false,"@wall");
+        ui::SetCursorScreenPos(pt(x+150,y+2));ui::SetNextItemWidth(155*scale);
+        ui::SliderInt("##opacity",&opacity,0,100,"Opacity %d%%");
+        if(ui::IsItemDeactivatedAfterEdit())localAsset("opacity",std::to_string(opacity));
+        if(action("no-wall",x+314,y,88,32,"Reset","")){
+            fs::remove(lib.home/"wallpaper.img");fs::remove(lib.home/"opacity");opacity=35;
+            if(wallpaper.id)glDeleteTextures(1,&wallpaper.id);
+            wallpaper.id=0;
+        }
+        if(action("music",x+419,y,151,32,"Menu music",""))pick(false,"@music");
+        tooltip("MP3, WAV, OGG Vorbis or FLAC up to six minutes. Restart the game after changing.");
+        if(action("no-music",x+578,y,102,32,"Default","")){
+            fs::remove(lib.home/"menu.pcm");notify("Default music restored. Restart the game.");
+        }
         return;
     }
     label(x,87,"Appearance",28,white,true);
@@ -228,7 +241,7 @@ void report(float x,float y,float w,float h) {
 void tools(float x,float w,float h){
     if(section=="Workshop"&&editingWrap){liveryPage(x,w,h);return;}
     bool health=section=="Health";
-    label(x,88,health?"Library health":"Workshop",28,white,true);
+    if(health||w>=920)label(x,88,health?"Library health":"Workshop",28,white,true);
     if(health){
         if(action("scan",x+w-175,84,175,38,"Check library","circle_check",accentInk,bg))checkHealth();
         if(action("refresh",x+w-310,84,124,38,"Refresh","refresh")){lib.load();refresh();notify("Library refreshed");}
@@ -241,20 +254,21 @@ void tools(float x,float w,float h){
         report(x,185,w,h-243);
         return;
     }
-    if(action("patch-update",x+w-610,86,151,35,"Patch Update","download"))pick(false,"@patch");
-    if(action("docs",x+w-176,86,176,35,"Modding guide","external_link")) {
+    float toolbar=86.f;
+    if(action("open-livery",x+w-775,toolbar,155,35,"Livery Editor","palette")){
+        lib.load();wrapView.open(lib);editingWrap=true;return;
+    }
+    if(action("patch-update",x+w-610,toolbar,151,35,"Patch Update","download"))pick(false,"@patch");
+    if(action("docs",x+w-176,toolbar,176,35,"Modding guide","external_link")) {
         auto path=lib.game.parent_path()/"Modding.md";
         require(plain(path),"See Modding.md in the source or portable build.");openPath(path);
     }
-    if(action("projects",x+w-311,86,126,35,"Projects","folder_plus"))openFolder(projectRoot(lib));
-    if(action("exports",x+w-449,86,128,35,"Exports","archive")){
+    if(action("projects",x+w-311,toolbar,126,35,"Projects","folder_plus"))openFolder(projectRoot(lib));
+    if(action("exports",x+w-449,toolbar,128,35,"Exports","archive")){
         auto out=lib.home/"Exports";fs::create_directory(out);openFolder(out);
     }
     const bool working=job.valid()||staging.valid();
     if(project.empty()){
-        if(action("open-livery",x+w-183,142,183,35,"Livery Editor","palette")){
-            wrapView.open(lib);editingWrap=true;return;
-        }
         label(x,153,"New project",19,white,true);
         label(x+136,155,"Use a unique ID such as studio.coast",16,muted);
         field("##id","Project ID",projectId,sizeof projectId,x,187,w-195);
@@ -309,8 +323,8 @@ void tools(float x,float w,float h){
         }
     }else{
         label(x,157,project.filename().u8string(),21,white,true,w-380);
-        if(action("directory",x+w-302,150,148,35,"Open project","folder_plus"))pick(true,"@project");
-        if(action("close-project",x+w-143,150,143,35,"Close project","x")){
+        if(action("directory",x+w-302,166,148,35,"Open project","folder_plus"))pick(true,"@project");
+        if(action("close-project",x+w-143,166,143,35,"Close project","x")){
             require(!working,"Wait for the current job to finish.");
             project.clear();stamp.clear();log="Ready";listProjects();return;
         }

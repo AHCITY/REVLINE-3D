@@ -98,6 +98,10 @@ void verify(const fs::path& out,Library& lib,bool display) {
         rejects([&]{lib.prepareLaunch();});
         write(manifest,original);
         write(two,"wrong.package\n");
+        auto damaged=lib.health();
+        require(std::any_of(damaged.begin(),damaged.end(),[](const auto& issue){
+            return issue.find("Invalid launch cache")!=issue.npos&&issue.find("Next step:")!=issue.npos;
+        }),"Health missed damaged launch cache");
         rejects([&]{lib.prepareLaunch();});
         const auto old=fs::file_time_type::clock::now()-std::chrono::hours(8*24);
         fs::last_write_time(five,old);fs::last_write_time(two,old);
@@ -209,6 +213,13 @@ void verify(const fs::path& out,Library& lib,bool display) {
     require(lib.enabled("check.v2")&&lib.items.at("check.v2").manifest.api==2,"API 2 recognition");
     require(lib.resolve({"check.v2","sprint.gt"})==lib.resolve({"sprint.gt","check.v2"}),"Canonical order");
     require(lib.health().empty(),"Healthy resolved library");
+    fs::create_directory(lib.root/"Invalid name");
+    write(lib.root/"Invalid name"/"mod.ini","id=hidden\n");
+    auto invalidFolders=lib.health();
+    require(std::any_of(invalidFolders.begin(),invalidFolders.end(),[](auto& e){
+        return e.find("Invalid name")!=e.npos&&e.find("Next step:")!=e.npos;
+    }),"Health missed unindexed package");
+    fs::remove(lib.root/"Invalid name"/"mod.ini");fs::remove(lib.root/"Invalid name");
     auto enabled=lib.root/"enabled.txt";
     auto previousOrder=read(enabled,16384);
     auto basePath=lib.root/"check.v2";

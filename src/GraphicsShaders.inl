@@ -149,8 +149,8 @@ void main(){
     // Use stable road coordinates, avoiding viewport-locked noise at speed.
     vec2 grain=texture2D(second,uv*vec2(.018,.064)).rg-.5;
     float patches=texture2D(second,uv*vec2(.002,.001)).r;
-    float amount=smoothstep(.11,.85,weather.y*distWet.y);
-    vec2 radius=vec2(.0014,.0065)*(.7+patches);
+    float amount=smoothstep(.055,.76,weather.y*distWet.y);
+    vec2 radius=vec2(.00125,.0054)*(.7+patches);
     st+=radius*grain*1.8;
     vec3 mirror=texture2D(image,st).rgb*.4;
     mirror+=texture2D(image,st+radius).rgb*.2;
@@ -161,6 +161,6 @@ void main(){
     float edge=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
     float fade=(1.-smoothstep(70.,155.,distWet.x))*smoothstep(0.,.021,edge);
     float shoulder=1.-smoothstep(7.,8.65,abs(uv.x));
-    gl_FragColor=vec4(mirror,weather.w*fade*shoulder*amount*(.10+.34*grazing)*(.57+.77*patches));
+    gl_FragColor=vec4(mirror,weather.w*fade*shoulder*amount*(.16+.43*grazing)*(.65+.64*patches));
 }
 )" ;

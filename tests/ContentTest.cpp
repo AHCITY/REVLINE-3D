@@ -40,6 +40,16 @@ int main() {
                 std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\n"<<options<<"\n";
                 return mount("third\n",ok);
             };
+            auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
+            CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
+            CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);
+            CHECK(!content.scenery.terrain&&!content.scenery.structures&&!content.scenery.relief);
+            road("capabilities=map\nroad.surface=ice,0",false);
+            road("capabilities=map\nmap.scenery=roads",false);
+            CHECK(road("capabilities=hud\nhud.mirror=always,42,1.2,112233")==Digest{});
+            CHECK(content.mirrorMode==1&&content.mirrorRange==42&&content.mirrorFrame==0x112233);
+            road("capabilities=graphics\nrender.sky=1,900",false);
+            road("capabilities=graphics\nrender.weather=unknown,1,1",false);
             CHECK(road("capabilities=environment\nroad.markings=5,0.18")==Digest{});
             CHECK(content.dashLength==5&&content.dashWidth==.18f);
             auto flow=road("capabilities=traffic\ntraffic_flow=1.3,0.5,0");
@@ -91,10 +101,11 @@ int main() {
         {
             const auto loadGrade=[&](const std::string& grade){
                 std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\ncapabilities=graphics\n"
-                  "render.material=1.1,-0.12,1,1\nrender.light=1.2,1.4,1,1,1\nrender.grade="<<grade<<"\n";
+                  "render.material=1.1,-0.12,1,1\nrender.light=1.2,1.4,1,1,1\nrender.sky=0.5,1.2\nrender.weather=leaves,-2,0.4\nrender.grade="<<grade<<"\n";
                 CHECK(mount("third\n")==Digest{});
             };
             loadGrade("replace,contrast:1.12,night:0.02");
+            CHECK(content.cloudScale==.5f&&content.precipitation==1&&content.wind==-2);
             CHECK(content.render.replace&&content.render.grade.size()==2&&content.render.material[1]==-.12f);
             for(auto bad:{"extend,unknown:0","replace,exposure:99","replace,night:nan","replace,night:0,night:0"}){
                 loadGrade(bad);
@@ -245,6 +256,13 @@ int main() {
         CHECK(driver.shifter&&driver.shifterX==.10f&&driver.pedals&&driver.pedalScale==.7f);
         std::ofstream(root/"cabin"/"wheel.obj",std::ios::app)<<"# new revision\n";
         CHECK(mount("cabin\n")!=cockpitId);
+        std::ofstream(root/"cabin"/"mod.ini")<<"api=3\nid=cabin\nversion=1.2.1\n"<<cockpit
+            <<"finish.interior=no_hood,no_wings,mirror,no_wheel\nfinish.object=figure.obj,0,1,-1,1,0,45,0,FFFFFF\n"
+            <<"finish.panel=SPEED,0,0.9,-0.8,1,20,11CCFF\n";
+        mount("cabin\n");
+        auto custom=content.garage.at(1).car;
+        CHECK(!custom.hoodVisible&&!custom.wingVisible&&custom.physicalMirror&&!custom.wheelVisible);
+        CHECK(custom.cabinObjects.size()==1&&custom.panels.size()==1&&custom.panels[0].source=="SPEED");
         bad(cockpit+"finish.steering_obj=../wheel.obj");
         for(auto obj:{"v 0 0 0\nv .001 0 0\nv 0 .001 0\nf 1 2 3\n",
                       "v 0 0 0\nv .16 .16 0\nv 0 .1 0\nf 1 2 3\n",
@@ -285,7 +303,7 @@ int main() {
         std::ofstream(root/"bad"/"click.wav",std::ios::binary)<<"RIFF";
         bad("capabilities=audio\naudio.ui=click.wav");
         bad(model+"finish.headlamp=FF0000");
-        bad(model+"finish.cabin=unsupported");
+        bad(model+"finish.interior=unsupported");
         bad(model+"finish.steering=0");
         bad(model+"finish.cluster=unknown");
         bad(model+"finish.accessory=../object");

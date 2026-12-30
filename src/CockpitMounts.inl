@@ -70,6 +70,38 @@ Mesh cockpitMesh(const std::string& file,bool steering) {
 }
 
 bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
+    if(k=="finish.panel"){
+        auto a=split(v,',');
+        require(a.size()==7&&car.panels.size()<4,"Use up to four panels with source,x,y,z,scale,yaw,RRGGBB");
+        require(!a[0].empty()&&a[0].size()<=16&&a[0].find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")==std::string::npos,
+            "Panel requires SPEED, RPM, GEAR, LOAD or uppercase text");
+        car.panels.push_back({a[0],value(a[1],-1.5,1.5),value(a[2],0,2),value(a[3],-2,-.2),
+            value(a[4],.25,2),value(a[5],-75,75),color(a[6])});
+        return true;
+    }
+    if(k=="finish.interior"){
+        for(const auto& token:split(v,',')){
+            if(token=="no_shell")car.shell=false;
+            else if(token=="no_cluster")car.clusterVisible=false;
+            else if(token=="no_wheel")car.wheelVisible=false;
+            else if(token=="no_wings")car.wingVisible=false;
+            else if(token=="no_console")car.consoleVisible=false;
+            else if(token=="no_pillars")car.pillarsVisible=false;
+            else if(token=="no_hood")car.hoodVisible=false;
+            else if(token=="mirror")car.physicalMirror=true;
+            else throw std::runtime_error("Unknown cabin option: "+token);
+        }
+        return true;
+    }
+    if(k=="finish.object"){
+        auto a=split(v,',');
+        require(a.size()==9&&car.cabinObjects.size()<16,"Expected up to 16 cabin objects with 9 fields each");
+        auto shape=mesh(a[0]);
+        require(shape&&shape->size()<=8192,"Cabin object exceeds 8192 triangles");
+        car.cabinObjects.push_back({shape,value(a[1],-3,3),value(a[2],-1,5),value(a[3],-6,6),
+            value(a[4],.01,5),value(a[5],-180,180),value(a[6],-180,180),value(a[7],-180,180),color(a[8])});
+        return true;
+    }
     if(k=="finish.steering_obj"){
         car.steeringMesh=cockpitMesh(v,true);
         return true;

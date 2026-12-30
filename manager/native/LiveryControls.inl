@@ -18,8 +18,13 @@ void liveryInput(bool keys,bool hover,bool down){
         u=after;
     }
     if(hover&&ui::IsMouseDoubleClicked(0))v.focus(v.studio?-1:v.view);
+    if(ui::IsMouseClicked(0))v.clickCandidate=hover&&!io.KeyShift&&!ui::IsMouseDoubleClicked(0);
+    if(ui::IsMouseDragging(0)||io.MouseDown[1]||io.MouseDown[2])v.clickCandidate=false;
+    if(ui::IsMouseReleased(0)&&hover&&v.clickCandidate&&v.grip<=0&&io.MouseDragMaxDistanceSqr[0]<io.MouseDragThreshold*io.MouseDragThreshold){
+        v.pickPending=true;v.pickPos=cursor;animating=true;
+    }
     if(!io.MouseDown[0]){v.dragging=false;v.grip=-1;}
-    if(!v.layers.empty()&&keys&&!io.WantTextInput&&!io.KeyCtrl){
+    if(v.selected&&!v.layers.empty()&&keys&&!io.WantTextInput&&!io.KeyCtrl){
         if(hit(ImGuiKey_PageUp)||hit(ImGuiKey_PageDown)){
             v.active=std::clamp(v.active+(hit(ImGuiKey_PageUp)?1:-1),0,int(v.layers.size())-1);
             v.focus(v.layers[v.active].side);
@@ -44,7 +49,7 @@ void liveryInput(bool keys,bool hover,bool down){
                 !ui::IsKeyDown(ImGuiKey_E)&&!ui::IsKeyDown(ImGuiKey_Minus)&&!ui::IsKeyDown(ImGuiKey_Equal))v.nudging=false;
         }
     }
-    bool ready=!v.studio&&!v.layers.empty()&&v.layers[v.active].side==v.view&&!v.layers[v.active].hidden&&
+    bool ready=v.selected&&!v.studio&&!v.layers.empty()&&v.layers[v.active].side==v.view&&!v.layers[v.active].hidden&&
         !v.layers[v.active].locked&&v.yaw==v.targetYaw&&v.pitch==v.targetPitch;
     if(hover)ui::SetMouseCursor(ready?ImGuiMouseCursor_ResizeAll:ImGuiMouseCursor_Hand);
     if(down&&(io.MouseDown[2]||(io.MouseDown[0]&&io.KeyShift))){

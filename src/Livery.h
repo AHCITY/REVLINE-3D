@@ -23,12 +23,17 @@ struct Artwork {
     int w=0,h=0;
     GLuint texture=0;
     ~Artwork(){if(texture)glDeleteTextures(1,&texture);}
-    void upload(){
+    std::vector<unsigned char> coverage;
+    void upload(bool picking=false){
         if(texture)return;
         int n;
         std::unique_ptr<unsigned char,decltype(&stbi_image_free)> rgba(
             stbi_load_from_memory((const unsigned char*)png.data(),int(png.size()),&w,&h,&n,4),stbi_image_free);
         if(!rgba)throw std::runtime_error("Cannot decode this PNG. Re-export it as an RGBA PNG.");
+        if(picking){
+            coverage.resize((w*h+7)/8);
+            for(int i=0;i<w*h;i++)if(rgba.get()[i*4+3])coverage[i/8]|=1u<<(i%8);
+        }
         GLint previous=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
         glGenTextures(1,&texture);
         glBindTexture(GL_TEXTURE_2D,texture);

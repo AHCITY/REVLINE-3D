@@ -177,7 +177,7 @@ void Sim::classicPlayer(const DriveInput& input) {
     const float wantedVelocity = (3.5f + 1.95f * unit(speed / 58.0f)) * availableSpeed * player.steer;
     const float lateralDemand = (wantedVelocity - laneVelocity_) * 6.7f;
     const float grip = (11.9f - 3.6f * brake - (input.handbrake ? 4.1f : 0.0f))
-                     * (player.offRoad ? 0.68f : 1.0f);
+                     * (player.offRoad ? 0.68f : content.roadGrip);
     laneVelocity_ += std::clamp(lateralDemand, -grip, grip) * dt;
     if (speed < 0.1f) laneVelocity_ *= 1.0f - 12.0f * dt;
     const float localSlopeChange = static_cast<float>(roadSlope(player.s + 16) - roadSlope(player.s - 16));
@@ -209,7 +209,7 @@ void Sim::sportPlayer(const DriveInput& input) {
     // speed. Low speed response and the legacy Sport preset stay intact.
     const float challenge=challenge_*unit((speed-12.f)/43.f);
     const float wet=weather_?content.condition(player.s,true):0.f;
-    const float surface=(1-tune.wetLoss*wet)*(player.offRoad?.69f:1.f);
+    const float surface=(1-tune.wetLoss*wet)*(player.offRoad?.69f:content.roadGrip);
     const float steer=std::clamp(input.steer,-1.f,1.f);
     const float intent=input.analog ? steer*(.62f+.38f*std::abs(steer)) : steer;
     const float sensitivity=std::clamp(input.response,.6f,1.4f);

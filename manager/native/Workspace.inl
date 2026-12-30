@@ -229,6 +229,7 @@ void go(std::string tab){
             }
         }
         section=std::move(tab);sectionAt=SDL_GetTicks();
+        if(section=="Workshop"&&editingWrap){lib.load();wrapView.registryDirty=true;}
         if(section=="Workshop"&&project.empty())listProjects();
     }
 }
@@ -273,8 +274,16 @@ void checkHealth(){
     go("Health");
     runJob("Check library",[library=lib]{
         auto issues=library.health();
-        std::string result=issues.empty()?"No issues found.":std::to_string(issues.size())+" issues";
+        std::string result=issues.empty()?"No issues found.":std::to_string(issues.size())+(issues.size()==1?" issue":" issues");
         for(auto& row:issues)result+="\n\n"+row;
+        auto file=library.home.parent_path()/"mods.log";
+        if(plain(file)){
+            try{
+                auto last=read(file,1024*1024);
+                if(last.rfind("ERROR ",0)==0||last.rfind("SKIP ",0)==0||last.find("\nSKIP ")!=last.npos||last.find("\nERROR ")!=last.npos)
+                    result+="\n\nPrevious launch (may already be resolved)\n"+median::modProblem(last);
+            }catch(const std::exception& e){result+="\n\nCould not read previous launch log: "+std::string(e.what());}
+        }
         return result;
     });
 }

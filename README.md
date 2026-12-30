@@ -1,5 +1,17 @@
 # Revline
 
+### Troubleshooting mods
+
+In Content Manager, open **Health → Check library**. Check the current enabled group first. A previous failed launch may still be visible after the problem is fixed. A damaged launch cache can be moved out of Packages while the game is closed. Keep your actual mod folders and enabled.txt. Use **Refresh** and run the check again. Use **Copy** to send a package author the diagnostic.
+
+### Personalization
+
+Choose **Settings → Default camera → Free Mouse Orbit** or cycle the camera while driving. Move the mouse to orbit the primary car. The view returns after five idle seconds. In **Settings → Vehicle**, adjust chase and orbit offsets in 5 cm steps, reset the framing, or disable auto-centering.
+
+Master and Engine are in Settings. Music, Traffic, Weather and Effects are in Vehicle. Click a bar or use left and right. In **Content Manager → Settings → Preferences**, choose a local background, adjust opacity or reset it. Menu music accepts MP3, WAV, OGG Vorbis and FLAC (mono or stereo, 8–96 kHz, up to six minutes and 80 MiB). Restart the game to hear the change. Default restores the built-in soundtrack. Personal media stays in the Manager data folder.
+
+Kaido Raijin RS is installed disabled on first import. Existing copies and activation choices are preserved.
+
 Race through six coastal districts from sunset into rain. Chain close overtakes for a higher score, drive solo, or share the highway with up to three friends in local split-screen.
 
 **[Download Revline 2.3.1](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)

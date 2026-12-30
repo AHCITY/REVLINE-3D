@@ -1,7 +1,7 @@
 // All callbacks run on the UI thread after the dialog has finished drawing.
 struct Prompt {
     std::string heading,body,button;
-    std::function<void()> accept;
+    std::function<void()> accept,alternate;
 };
 std::deque<Prompt> prompts;
 bool inspecting=false;
@@ -93,6 +93,9 @@ void messages(float width,float height) {
         ui::PopTextWrapPos();ui::PopFont();ui::EndChild();
         rect(x+24,y+h-73,w-48,1,edge);
         bool dismiss=ui::IsKeyPressed(ImGuiKey_Escape,false);
+        if(prompt.alternate&&action("remove-design",x+20,y+h-55,147,36,"Remove livery","",surface,amber)){
+            accepted=std::move(prompt.alternate);dismiss=true;
+        }
         if(prompt.accept){
             if(action("cancel",x+w-260,y+h-55,106,36,"Cancel"))dismiss=true;
             if(ui::IsWindowAppearing())ui::SetItemDefaultFocus();

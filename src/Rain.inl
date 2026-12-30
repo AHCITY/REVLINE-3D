@@ -3,13 +3,14 @@ float WorldRenderer::rainExposure(double s)const {return exposureAt(s);}
 // Camera-relative rain volume. Depth-test against vehicles, overhead spans
 // and the ground, then draw the solid cabin in front of the glass.
 void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traffic) const {
-    if(v.menu||!v.weather||(rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
+    const bool leaves=content.precipitation==1;
+    if(v.menu||!v.weather||(!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
     glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT);
     glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     const int q=std::clamp(v.quality,0,3);
     const bool cabin=cameraIndex_==1;
-    const float wind=1.4f+1.1f*std::sin(time_*.46f);
+    const float wind=content.wind*(1.4f+1.1f*std::sin(time_*.46f));
     const float pace=std::clamp(v.speed,0.f,95.f);
     const float eyeX=float(eyeX_-cameraOriginX_),eyeZ=trackZ(eyeS_,v.s);
     const int count=int((q==0?310:q==1?450:q==2?590:840)*std::clamp(tangentX_*.87f,.65f,1.55f));
@@ -17,6 +18,18 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
     // Each ribbon has a trailing end farther away along the car's travel.
     // Wrapping the depth interval keeps memory fixed, even in split screen.
     glBegin(GL_QUADS);
+    if(leaves)for(int i=0;i<count/3;++i){
+        unsigned seed=unsigned(i)*73;
+        float d=2+28*wrap(random(seed)-eyeS_/28.);
+        float side=(2*wrap(random(seed+1)+time_*.03*content.wind)-1)*d*tangentX_;
+        float depth=d*cosYaw_-side*sinYaw_;
+        if(depth<1.3f||exposureAt(eyeS_+depth)<.5f)continue;
+        float x=eyeX+sinYaw_*d+side*cosYaw_,z=eyeZ-depth;
+        float y=8*wrap(random(seed+2)-time_*.18);
+        float r=.047f*std::sin(time_*5+i);
+        glColor4f(.67f,.21f+.33f*random(seed+3),.075f,.84f);
+        point(x-r,y,z);point(x,y+.036f,z);point(x+r,y,z);point(x,y-.03f,z+.02f);
+    }
     for(int i=0;rain_>.02f&&i<count;++i){
         unsigned seed=unsigned(i)*83+191;
         const float u=wrap(random(seed+2)-eyeS_/23.);

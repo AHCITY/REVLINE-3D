@@ -34,7 +34,7 @@ foreach(icon layout_grid list star command settings tool stack_2 package plus ch
   string(APPEND icons "static constexpr unsigned char ${icon}[] = {${data}};\n")
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ManagerIcons.h" CONTENT "${icons}" @ONLY)
-add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Library.cpp
+add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Music.cpp manager/native/Library.cpp
   manager/native/Gallery.cpp manager/native/Profiles.cpp manager/native/Workshop.cpp
   tests/ProfileChecks.cpp tests/WorkshopChecks.cpp tests/ManagerChecks.cpp)
 target_include_directories(RevlineManager PRIVATE manager/native ${CMAKE_CURRENT_BINARY_DIR} ${stb_SOURCE_DIR})

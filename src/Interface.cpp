@@ -82,7 +82,7 @@ float spacing(Screen s) {
     if(s==Screen::Seat) return 53;
     if(s==Screen::Controls) return 37;
     if(s==Screen::Display) return 40;
-    if(s==Screen::Settings) return 38;
+    if(s==Screen::Settings||s==Screen::Vehicle) return 38;
     if(s==Screen::Records) return 43;
     return 49;
 }
@@ -107,8 +107,8 @@ const char* modeTitle(Mode mode) {
     }
 }
 const char* cameraTitle(int camera) {
-    constexpr const char* names[]{"Chase","Cockpit","Hood","Bumper"};
-    return names[std::clamp(camera,0,3)];
+    constexpr const char* names[]{"Chase","Cockpit","Hood","Bumper","Free Mouse Orbit"};
+    return names[std::clamp(camera,0,4)];
 }
 
 bool Interface::loadFont(Font& f,int size,int weight) {
@@ -244,6 +244,10 @@ int Interface::clickDirection(const MenuView& m,int px) const {
     return x>left-10&&x<(left+rightEdge)*.5f ? -1:1;
 }
 
+int Interface::volumeAt(const MenuView& m,int px) const {
+    float t=(px/scale_-std::max(45.f,width_*.058f)-menuWidth(m.screen)+263)/140.f;
+    return t<0||t>1?-1:int(std::round(t*100));
+}
 int Interface::hit(const MenuView& m,int px,int py) const {
     const float x=px/scale_, y=py/scale_-(height_-720)*.5f;
     const float left=std::max(45.f,width_*.058f);
@@ -795,6 +799,11 @@ void Interface::menu(const MenuView& m) const {
             rect(x+w-6,rowY+4,4,step-12,kMint);
         text(x+16,ty,row.title,label,focus||!utility?kWhite:0xc7d8dfff,1);
         if(!row.value.empty()) {
+            if((m.screen==Screen::Settings&&(i==6||i==7))||(m.screen==Screen::Vehicle&&i>=7&&i<=10&&row.title.find("volume")!=std::string::npos)){
+                float bx=x+w-263,by=rowY+step*.5f-4;
+                rect(bx,by,140,4,kSoft);rect(bx,by,std::atoi(row.value.c_str())*1.4f,4,kMint);
+                rect(bx+std::atoi(row.value.c_str())*1.4f-2,by-4,4,12,kWhite);
+            }
             const bool adjust=focus&&row.adjustable;
             if(m.screen==Screen::Garage&&row.adjustable){
                 float edge=x+w-14,span=garageSpan(row);
