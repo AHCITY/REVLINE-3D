@@ -171,8 +171,13 @@ void verify(const fs::path& out,Library& lib,bool display) {
         require(!lib.items.count(clash.id)&&lib.enabled(one.id),"Conflict reverted");
         auto two=compilePatch("REVLINE-PATCH 1\nid monitor\nversion 1.1.0\ngame >=2.0.0\nreadout cars\n");
         lib.applyPatch(two);
-        require(lib.items.at(one.id).version=="1.1.0","Patch updated");
-        lib.toggle(one.id);lib.rollbackPatch(one.id);
+        require(lib.enabled(one.id)&&lib.items.at(one.id).version=="1.1.0","Enabled patch updated");
+        lib.rollbackPatch(one.id);
+        require(lib.enabled(one.id)&&lib.items.at(one.id).version=="1.0.0","Enabled patch restored");
+        lib.toggle(one.id);
+        lib.applyPatch(two);
+        require(lib.active==before&&lib.items.at(one.id).version=="1.1.0","Update preserved disabled state");
+        lib.rollbackPatch(one.id);
         require(!lib.enabled(one.id)&&lib.items.at(one.id).version=="1.0.0","Rollback preserved disabled state");
         lib.rollbackPatch(one.id);
         require(!lib.items.count(one.id)&&lib.active==before,"Clean patch rollback");

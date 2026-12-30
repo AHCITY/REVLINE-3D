@@ -79,7 +79,8 @@ void Library::applyPatch(const Patch& data,bool rollback){
             write(dest/"previous.txt",prior.source);
         }
     }
-    if(!enabled(id)&&!rollback)selection.push_back(id);
+    // Only new installs opt in. Updates and rollbacks retain the user selection.
+    if(!items.count(id)&&!rollback)selection.push_back(id);
     transact({id},&stage,selection);
 }
 void Library::rollbackPatch(const std::string& id){

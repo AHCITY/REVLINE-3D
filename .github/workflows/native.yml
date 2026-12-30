@@ -213,12 +213,18 @@ jobs:
           - Try Drive Monitor, Paddock Panel and Needle Run in the examples folder. Choose Classic, Instrumental or None in HUD settings.
           - Workshop > Patch Update reviews bounded commands for HUD, visual settings and Manager readouts. Roll back from the library card menu. Native plugins and arbitrary scripts are unsupported.
           - Manager keeps recent thumbnails, preloads supplied artwork through 1,024 packages, and adds font choices and Ctrl+1 through Ctrl+6 navigation.
+          - Import compact cars and rigid trucks with size-aware OBJ setup. Try Courier Truck in the examples folder. API 3 adds custom camera positions, body attachments and material controls.
+          - Updating a disabled patch now leaves it disabled.
           ## Driving and multiplayer
           - Easy, Medium, Hard and Custom adjust steering assistance and combined braking grip. Medium keeps the previous Sport tuning. Classic is still available.
           - Hosts select difficulty. All peers need matching builds and gameplay packages, including the timed mode. Disconnect handling now drains final traffic before teardown.
           ## Installation
           Extract into a fresh folder. Use matching builds and gameplay mods for multiplayer. Linux includes distinct game and manager icons. Run ./install-icons.sh from the extracted folder for application menu and Wayland integration.
           Existing profiles keep their previous handling choice. Back up your profile before upgrading.
+          ## Gallery
+          [Cockpit](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.0/docs/screenshots/cockpit.png) · [Split screen](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.0/docs/screenshots/split-screen.png)
+
+          ![Inner Harbor in the rain](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.3.0/docs/screenshots/harbor.webp)
           NOTES
           gh release create v2.3.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Revline 2.3.0" \
