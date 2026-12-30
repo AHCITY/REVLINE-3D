@@ -47,7 +47,7 @@ int main(){
     check(wait([&]{return guest.inGame()&&other.inGame();}),"Start co-op");
     replica.start(3,host.mode,host.seed,true,models);
     check(!guest.requestCaution()&&host.requestCaution()&&!host.requestCaution(),"Caution is host-only and rate limited");
-    check(wait([&]{guest.predict(replica,.01);return guest.caution();}),"Host caution delivered to player");
+    check(wait([&]{host.countdown=std::max(0.f,host.countdown-.006f);guest.predict(replica,.01);return guest.caution();}),"Host caution delivered to player");
     auto gone=other.me;
     other.close();
     check(wait([&]{return host.players[gone].gone&&guest.players[gone].gone&&game.racers[gone].finished;}),"Departure retires car");
