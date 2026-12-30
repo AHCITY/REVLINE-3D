@@ -110,6 +110,7 @@ void setFinish(CarModel& model,const std::string& key,const std::string& v) {
             throw std::runtime_error(error.str());
         }
     };
+    if(field=="tandem"){model.tandem=bounded(2*model.tire+.04f,model.halfLength-model.tire-model.rear);return;}
     if(field=="stance") {model.stance=bounded(-.045,.045);return;}
     if(field=="tire_width") {model.tireWidth=bounded(.85,1.18);return;}
     if(field=="lamp_offset") {model.lampOffset=bounded(-.05,.05);return;}
@@ -252,13 +253,13 @@ struct Loader {
         CarModel m;
         label(a[0],22);
         m.name=a[0]; m.body=mesh(a[1]);
-        m.halfWidth=value(a[2],extended?1.2f:1.5f,extended?2.65f:2.3f)*.5f;
-        m.halfLength=value(a[3],extended?2.4f:3.6f,extended?10.f:5.4f)*.5f;
-        m.tire=value(a[4],extended?.18f:.24f,extended?.62f:.45f);
-        m.front=value(a[5],extended?.42f:.7f,m.halfLength-m.tire);
-        m.rear=value(a[6],extended?.42f:.7f,m.halfLength-m.tire);
-        m.track=value(a[7],extended?.38f:.54f,m.halfWidth);
-        m.beamHeight=value(a[8],extended?.24f:.35f,extended?1.55f:1.f); m.tailHeight=value(a[9],extended?.26f:.4f,extended?1.85f:1.1f);
+        m.halfWidth=value(a[2],extended?1.2:1.5f,extended?2.65:2.3f)*.5f;
+        m.halfLength=value(a[3],extended?2.4:3.6f,extended?10.:5.4f)*.5f;
+        m.tire=value(a[4],extended?.18:.24f,extended?.62:.45f);
+        m.front=value(a[5],extended?.42:.7f,m.halfLength-m.tire);
+        m.rear=value(a[6],extended?.42:.7f,m.halfLength-m.tire);
+        m.track=value(a[7],extended?.38:.54f,m.halfWidth);
+        m.beamHeight=value(a[8],extended?.24:.35f,extended?1.55:1.f); m.tailHeight=value(a[9],extended?.26:.4f,extended?1.85:1.1f);
         float width=0,front=0,rear=0,height=0;
         for(const auto& t:*m.body) for(auto v:t.v) {
             require(v.y>=.05f&&v.y<=(extended?3.9f:2.55f),"car height outside body envelope");
@@ -266,7 +267,7 @@ struct Loader {
             front=std::max(front,-v.z);rear=std::max(rear,v.z);
         }
         require(std::abs(width-m.halfWidth)<.16f&&std::abs(front-m.halfLength)<.13f&&
-                std::abs(rear-m.halfLength)<.13f&&height>(extended?.72f:1.f),"car bounds disagree with declared size");
+                std::abs(rear-m.halfLength)<.13f&&height>(extended?.72:1.f),"car bounds disagree with declared size");
         if(extended){
             require(m.front+m.rear>=2*m.tire+.08f,"Axles overlap");
             m.bodyHeight=height;
@@ -284,6 +285,14 @@ struct Loader {
                 float t=(plane-a.z)/(b.z-a.z);
                 m.hoodTop=std::max(m.hoodTop,a.y+t*(b.y-a.y));
             }
+        }
+        if(extended){
+            // A box van's cargo roof can be much higher than the driving cab.
+            const bool cabOver=m.halfLength>2.7f&&m.hoodTop>1.75f;
+            const float roof=cabOver?m.hoodTop:m.bodyHeight;
+            const float fore=cabOver?m.front+.20f:-.14f+std::max(0.f,m.halfLength-2.22f)*1.16f;
+            m.cameras[1]={-.35f*m.halfWidth,std::clamp(.78f*roof,.55f,2.85f),
+                          std::min(m.halfLength-.45f,fore),-.035f};
         }
         return m;
     }
@@ -434,7 +443,7 @@ struct Loader {
         for(const auto& [key,v]:m.entries) {
             if(key.rfind("finish.",0)==0) {
                 auto& target=addedCar?next.garage.back().car:next.player;
-                if(key=="finish.tandem"||key.find("_camera")!=key.npos||key.rfind("finish.part.",0)==0||key.rfind("finish.socket.",0)==0||key=="finish.wheel_mesh")continue;
+                if(key.find("_camera")!=key.npos||key.rfind("finish.part.",0)==0||key.rfind("finish.socket.",0)==0||key=="finish.wheel_mesh")continue;
                 if(!mountCockpit(target,key,v))setFinish(target,key,v);
             }
             else if(key.rfind("fleet.",0)==0) setFinish(next.traffic.at(key[6]-'0'),key,v);

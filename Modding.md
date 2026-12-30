@@ -196,7 +196,7 @@ Each camera defaults to automatic fitting. To override one, give right offset, h
 | Hood | 0 to L-0.08 | 0.28-4.5 | half width minus 0.06 |
 | Bumper | L+0.10 to L+1 | 0.28-4.5 | half width minus 0.06 |
 
-Tandem adds a visual axle behind the rear axle. Leave a tire diameter plus 0.04 and keep the tire inside the rear end. A custom wheel rotates around X with unit radius and centered tread within +/-0.155 on X, spanning at least +/-0.035. Cover all 12 angular sectors with radius 0.925-1.015. Limit wheels to 4096 triangles.
+Tandem adds a visual axle behind the rear axle. For traffic use `fleet.5.tandem=1.10` alongside `traffic.5` (replace 5 with the matching slot). Leave a tire diameter plus 0.04 and keep the tire inside the rear end. A custom wheel rotates around X with unit radius and centered tread within +/-0.155 on X, spanning at least +/-0.035. Cover all 12 angular sectors with radius 0.925-1.015. Limit wheels to 4096 triangles.
 
 Pair up to 16 named sockets (OBJ X,Y,Z and yaw in degrees) with local OBJ parts and scale 0.05-5. Swap the filename to replace a spoiler, bumper or other accessory. Keep a vertex within 0.6 of the socket and all vertices within 0.10 sideways and 0.12 longitudinally of the body envelope, Y 0.04-3.9. Parts share a 16,000 triangle limit and count towards the package budget.
 

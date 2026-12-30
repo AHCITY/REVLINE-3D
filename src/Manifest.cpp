@@ -146,6 +146,7 @@ std::string domain(const std::string& key) {
         if(fleet) check(key.size()>8&&key[6]>='0'&&key[6]<='5'&&key[7]=='.',
                         "Use fleet.0 through fleet.5 followed by a vehicle property.");
         const auto name=key.substr(fleet?8:7);
+        if(fleet&&name=="tandem")return "vehicle";
         if(name=="contact") return "physics";
         if(name=="trim"||name=="rims"||name=="headlamp"||name=="taillamp"||
            name=="underglow"||name=="rim_color"||name=="stance"||name=="tire_width"||
@@ -328,6 +329,7 @@ Manifest parseManifest(const std::string& text) {
             continue;
         }
         if(begins(key,"fleet.")) {
+            if(key.substr(8)=="tandem")check(m.api==3,key+" requires API 3.");
             auto owner=std::string("traffic.")+key[6];
             check(m.api>=2&&fields.count(owner),key+" requires API 2 with "+owner+" in this package.");
             continue;

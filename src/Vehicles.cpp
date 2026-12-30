@@ -1533,8 +1533,7 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     const auto& cabinModel=seat_<0?content.player:team_[seat_];
     if(cabinModel.sizeAware()){
         const auto& mount=cabinModel.cameras[1];
-        const float eye=mount.height>0?mount.height:std::clamp(.78f*cabinModel.bodyHeight,.76f,2.45f);
-        const float fore=mount.height>0?mount.forward:std::min(cabinModel.halfLength-.45f,-.14f+std::max(0.f,cabinModel.halfLength-2.22f)*1.16f);
+        const float eye=mount.height,fore=mount.forward;
         glRotatef(float((roadHeading(s)+yaw)*180/kPi)-side*(22+cabinModel.mirrorYaw),0,1,0);
         glTranslatef(-x-side*(cabinModel.halfWidth+cabinModel.mirrorX),-eye-(wing?cabinModel.mirrorY-.18f:.1f),
                      wing?fore+.8f-cabinModel.mirrorZ:-cabinModel.halfLength);

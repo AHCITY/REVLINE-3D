@@ -76,6 +76,32 @@ int main() {
             const auto& rig=content.garage.back().car;
             CHECK(rig.sizeAware()&&rig.halfLength==3.88f&&rig.tandem==1.1f&&rig.wheelMesh);
             CHECK(rig.cameras[1].forward==3.13f&&rig.cameras[0].height==0);
+            const auto config=root/"courier.truck"/"mod.ini";
+            std::ostringstream automatic;
+            {
+                std::ifstream input(config);
+                for(std::string line;std::getline(input,line);)
+                    if(line.find("finish.cabin_camera=")!=0)automatic<<line<<"\n";
+            }
+            std::ofstream(config)<<automatic.str()<<"finish.cabin_camera=auto\n";
+            mount("courier.truck\n");
+            const auto cab=content.garage.back().car.cameras[1];
+            CHECK(cab.height>2&&cab.height<2.4f&&cab.forward>2.6f);
+            {
+                std::ofstream fleet(config);
+                fleet<<"api=3\nid=courier.truck\nversion=1.0.0\ncapabilities=vehicle\n";
+                for(int i=0;i<6;++i)
+                    fleet<<"traffic."<<i<<"=Courier Six,courier.obj,2.62,7.76,0.46,2.64,1.80,1.10,0.74,0.61\n"
+                         <<"fleet."<<i<<".tandem=1.10\n";
+            }
+            mount("courier.truck\n");
+            Sim traffic;
+            traffic.start(Mode::Flow,42);
+            CHECK(!traffic.cars.empty());
+            for(const auto& car:traffic.cars){
+                CHECK(car.halfLength==3.88f&&car.halfWidth==1.31f);
+                CHECK(content.traffic[static_cast<unsigned>(car.body)].tandem==1.1f);
+            }
             fs::create_directory(root/"mini");
             std::ofstream(root/"mini"/"micro.obj")<<"v -0.6 0.1 -1.2\nv 0.6 0.1 -1.2\nv 0.6 0.1 1.2\n"
                 "v -0.6 0.1 1.2\nv 0 1 0\nf 1 2 3 4\nf 1 5 2\nf 2 5 3\nf 3 5 4\nf 4 5 1\n";

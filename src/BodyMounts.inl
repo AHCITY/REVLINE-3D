@@ -4,9 +4,7 @@ void mountBody(CarModel& car,const Manifest& m){
     struct Socket {float x,y,z,c,s;};
     std::map<std::string,Socket> sockets;
     for(auto& [key,v]:m.entries){
-        if(key=="finish.tandem"){
-            car.tandem=value(v,2*car.tire+.04f,car.halfLength-car.tire-car.rear);
-        }else if(key=="finish.wheel_mesh"){
+        if(key=="finish.wheel_mesh"){
             auto wheel=mesh(v);
             require(wheel->size()<=4096,"Wheel mesh exceeds 4096 triangles");
             float left=0,right=0;

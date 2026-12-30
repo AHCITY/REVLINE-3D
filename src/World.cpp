@@ -604,10 +604,9 @@ void WorldRenderer::updateCamera(const RoadView& view) {
             height=std::min(4.95f,height+.98f*tall);
             ahead-=tall*.95f+.28f*stretch;
             tilt-=.018f*tall;
-        }else if(index==1){
-            side=-.35f*model.halfWidth;
-            height=std::clamp(.78f*roof,.76f,2.45f);
-            ahead=std::min(model.halfLength-.45f,-.14f+stretch*1.16f);
+            const float compact=std::clamp((2.22f-model.halfLength)*.8f,0.f,.8f);
+            ahead+=compact;
+            height-=.5f*compact;
         }else if(index==3)height=std::max(.35f,model.beamHeight);
     }
     if(chase) {
