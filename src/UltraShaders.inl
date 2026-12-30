@@ -44,7 +44,7 @@ void main(){
         // while metallic pigment and the normal pattern follow each panel.
         vec2 panel=pbrUV(position,partNormal)*(alloy?vec2(.88,3.8):vec2(1.35));
         vec4 relief=texture2D(pbrNormal,panel);
-        vec3 orm=texture2D(pbrORM,panel).rgb;
+        vec3 orm=rvORM(panel).rgb;
         N=pbrBump(N,eye*mat3(view),panel,(relief.xy*2.-1.)*(rubber?.48:alloy?.21:.095));
         float flake=relief.a-.5;
         base*=1.+flake*(metal*.64+.06);
@@ -97,7 +97,7 @@ void main(){
         // frequencies below repeat at sector boundaries, including on bends.
         vec2 tile=uv*vec2(1.3888889,1.25);
         vec4 stone=texture2D(pbrNormal,tile);
-        vec4 orm=texture2D(pbrORM,tile);
+        vec4 orm=rvORM(tile);
         float macro=texture2D(pbrORM,uv*vec2(.148,.0625)).a;
         float water=frame.y*smoothstep(.05,.76,1.-macro);
         vec3 v=normalize(viewer-position);

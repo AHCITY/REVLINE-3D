@@ -6,6 +6,18 @@ Copy [Drive Monitor](examples/drive.monitor/mod.ini) into a folder called `drive
 
 API 3 inherits API 2's manifest and capability requirements. Keep your existing API number unless you use new features. Do not change the game version range to 3 just because the API changed. The new HUD layers accept `hud@tl`, `hud@tc`, `hud@tr`, `hud@cl`, `hud@cc`, `hud@cr`, `hud@bl`, `hud@bc` and `hud@br`. Each axis follows the popup anchor rules below. Numeric fields and conditions also accept `long_g` (longitudinal G), `steer` (signed steering), `slip`, `impact`, `lane_offset` (lateral position relative to the road center) and `offroad` (0 or 1). These are read-only.
 
+## Graphics hooks
+
+Start with [Harbor Light](examples/harbor.light/mod.ini). Declare api=3 and capabilities=graphics. These settings are local and respect the player's effect switches. One package owns each key unless an explicit override resolves the conflict.
+
+- **render.light** takes five multipliers in order. Bloom (0–2), fog density (0.25–2), wet reflections (0–1.5), sunlight scattering (0–2) and lamp scattering (0–2). The defaults are all 1.
+- **render.material** adjusts existing PBR maps. Use normal strength (0–2), roughness bias (-0.25 to 0.25), metallic multiplier (0–1.5) and ambient occlusion strength (0–1.5). Defaults are 1,0,1,1.
+- **render.grade** is an ordered color shader. Begin with extend to run after the built-in grade or replace to substitute your own. Add comma-separated operation:value pairs. Exposure, contrast and saturation use lowercase names and values from 0.5 to 1.5. warmth, night and rain take -0.25 to 0.25. Each operation can occur once. Only numeric values enter engine-generated code. Invalid operations cause a warning and restore stock grading. A GPU compilation or link failure also falls back to the stock shader.
+
+Example: render.grade=extend,exposure:1.02,saturation:0.97,rain:0.05
+
+These controls do not accept arbitrary GLSL or imported texture images.
+
 ## Player and host panels
 
 [Paddock Panel](examples/paddock.panel/mod.ini) uses API 3 popup buttons. Press F10 to open or close and Escape to return to driving. Try it separately from other popup layouts to avoid overlapping controls.

@@ -1,4 +1,7 @@
 #include "World.h"
+#include <sstream>
+#include <locale>
+#include <iomanip>
 #include "Vehicles.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
@@ -160,6 +163,27 @@ void quad(){
 }
 }
 
+// Emit only engine-owned expressions. Package text never reaches a driver.
+static std::string gradeShader(const RenderMod& fx){
+    std::string source=composite;
+    auto begin=source.find("// RV_BEGIN_GRADE"),end=source.find("// RV_END_GRADE");
+    if(begin==source.npos||end==source.npos||begin>end)return {};
+    std::ostringstream code;
+    code.imbue(std::locale::classic());
+    code<<std::fixed<<std::setprecision(6);
+    for(auto& op:fx.grade){
+        if(op.name=="exposure")code<<"c*="<<op.value<<";";
+        if(op.name=="contrast")code<<"c=(c-vec3(.18))*"<<op.value<<"+vec3(.18);";
+        if(op.name=="saturation")code<<"c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,"<<op.value<<");";
+        if(op.name=="warmth")code<<"c*=vec3(1.,1.,1.)+vec3(1.,0.,-1.)*"<<op.value<<";";
+        if(op.name=="night")code<<"c*=1.+weather.x*"<<op.value<<";";
+        if(op.name=="rain")code<<"c*=1.+weather.y*"<<op.value<<";";
+        code<<"c=clamp(c,0.,1.);\n";
+    }
+    source.replace(fx.replace?begin:end,fx.replace?end-begin:0,code.str());
+    return source;
+}
+
 struct Graphics::Backend {
     Api gl;
     Program highlights,filter,volume,combine,road;
@@ -176,7 +200,14 @@ struct Graphics::Backend {
         depthOK=depth==24||(samples<=1&&depth>=16);
         copyDepth=depth!=24;
         packed=stencil==8&&depth==24;
-        enabled=combine.load(gl,composite);
+        const auto& fx=content.render;
+        if(!fx.warning.empty())SDL_Log("%s",fx.warning.c_str());
+        if(!fx.grade.empty()){
+            const auto shader=gradeShader(fx);
+            enabled=!shader.empty()&&combine.load(gl,shader.c_str());
+            SDL_Log("Grade hook %s: %s",fx.owner.c_str(),enabled?"active":"compile failed, using stock shader");
+        }
+        if(!enabled)enabled=combine.load(gl,composite);
         highlights.load(gl,extract);filter.load(gl,blur);
         if(depthOK)volume.load(gl,scatter);
         road.load(gl,roadFrag,roadVertex);
@@ -283,7 +314,7 @@ void WorldRenderer::reflect(const RoadView& v,const std::vector<Car>& cars,Vehic
     gl.texture(0,t.rgb);
     gl.UseProgram(g->road.id);
     gl.Uniform4f(g->road.texel,float(v.viewportX),float(v.viewportY),1.f/b.width,1.f/b.height);
-    gl.Uniform4f(g->road.weather,night_,rain_,eyeY_,0);
+    gl.Uniform4f(g->road.weather,night_,rain_,eyeY_,content.render.reflection);
     // Depth-test the ribbon against lane paint and scenery, never against
     // another seat. Carry local UVs with a periodic origin for long drives.
     const double start=std::floor(v.s/8.)*8.-16.;
@@ -376,9 +407,9 @@ void WorldRenderer::atmosphere(const RoadView& v){
             gl.texture(0,b.scene.rgb);
             gl.texture(4,b.scene.depth);
             gl.UseProgram(g->volume.id);
-            gl.Uniform4f(g->volume.sun,sx,sy,energy,0);
+            gl.Uniform4f(g->volume.sun,sx,sy,energy*content.render.sun,content.render.lamps);
             gl.Uniform4fv(g->volume.lamps,6,lampData.front().data());
-            gl.Uniform4f(g->volume.weather,night_,rain_,0,float(stats.lights));
+            gl.Uniform4f(g->volume.weather,night_,rain_,content.render.fog,float(stats.lights));
             gl.Uniform4f(g->volume.texel,0,0,tangentX_,tangentY_);
             gl.BindFramebuffer(GL_FRAMEBUFFER,b.mist.fbo);
             glViewport(0,0,b.mist.w,b.mist.h);
@@ -393,7 +424,7 @@ void WorldRenderer::atmosphere(const RoadView& v){
     gl.texture(0,b.scene.rgb);
     gl.UseProgram(g->combine.id);
     gl.Uniform4f(g->combine.flags,float(bloom),float(volume),float(grade),0);
-    gl.Uniform4f(g->combine.weather,night_,rain_,0,0);
+    gl.Uniform4f(g->combine.weather,night_,rain_,content.render.bloom,content.render.fog);
     quad();
     stats.bloom=bloom;stats.volume=volume;stats.grade=grade;
 }

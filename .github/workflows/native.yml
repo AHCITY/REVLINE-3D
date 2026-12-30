@@ -87,8 +87,9 @@ jobs:
             tar xzf ../build/Revline-*.tar.gz
             ldd Revline/Revline
             ldd Revline/RevlineManager
-            printf '%s\n' ember.gt pit.panel > Revline/examples/check.txt
-            REVLINE_COCKPIT_QA=1 SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=x11 xvfb-run -a ./Revline/Revline --preview-set "$PWD/Revline/examples/check.txt" "$PWD/cockpit-test" ember.gt
+            printf '%s\n' ember.gt pit.panel harbor.light > Revline/examples/check.txt
+            REVLINE_COCKPIT_QA=1 SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=x11 xvfb-run -a ./Revline/Revline --preview-set "$PWD/Revline/examples/check.txt" "$PWD/cockpit-test" ember.gt 2>&1 | tee render-check.log
+            grep -F "Grade hook harbor.light: active" render-check.log
             test -s cockpit-test/mounts-2.bmp
             test -s cockpit-test/panel.bmp
             export XDG_DATA_HOME="$RUNNER_TEMP/Revline icons"

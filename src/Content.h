@@ -135,7 +135,16 @@ struct TimedRules {
         return std::to_string(seconds)+" seconds. "+(goal?"First to "+std::to_string(goal)+" points.":"Highest score wins.");
     }
 };
+struct RenderMod {
+    float bloom=1,fog=1,reflection=1,sun=1,lamps=1;
+    std::array<float,4> material{1,0,1,1};
+    struct Operation {std::string name;float value;};
+    std::vector<Operation> grade;
+    bool replace=false;
+    std::string owner,warning;
+};
 struct Content {
+    RenderMod render;
     TimedRules timed;
     float challenge=.5f;
     std::vector<HudElement> elements;

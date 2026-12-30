@@ -311,6 +311,39 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="render.light"){
+                auto a=split(v,',');
+                require(a.size()==5,"render.light expects bloom,fog,reflection,sun,lamps");
+                auto& fx=next.render;
+                fx.bloom=value(a[0],0,2);fx.fog=value(a[1],.25,2);
+                fx.reflection=value(a[2],0,1.5);fx.sun=value(a[3],0,2);fx.lamps=value(a[4],0,2);
+            }
+            else if(k=="render.material"){
+                auto a=split(v,',');
+                require(a.size()==4,"render.material expects normal,roughness bias,metallic,occlusion");
+                next.render.material={value(a[0],0,2),value(a[1],-.25,.25),value(a[2],0,1.5),value(a[3],0,1.5)};
+            }
+            else if(k=="render.grade"){
+                auto& fx=next.render;
+                fx.grade.clear();fx.owner=m.id;fx.warning.clear();
+                try{
+                    auto a=split(v,',');
+                    require(a.size()>=2&&a.size()<=9&&(a[0]=="extend"||a[0]=="replace"),"use extend or replace with 1 to 8 operations");
+                    fx.replace=a[0]=="replace";
+                    std::set<std::string> used;
+                    for(size_t i=1;i<a.size();++i){
+                        auto op=split(a[i],':');
+                        require(op.size()==2&&used.insert(op[0]).second,"expected distinct operation:value pairs");
+                        const auto& name=op[0];
+                        bool gain=name=="exposure"||name=="contrast"||name=="saturation";
+                        require(gain||name=="warmth"||name=="night"||name=="rain","unsupported grade operation "+name);
+                        fx.grade.push_back({name,gain?value(op[1],.5,1.5):value(op[1],-.25,.25)});
+                    }
+                }catch(const std::runtime_error& e){
+                    fx.grade.clear();fx.replace=false;
+                    fx.warning=m.id+" render.grade: "+e.what()+". Using default color grading.";
+                }
+            }
             else if(k=="mode.timed"){
                 auto a=split(v,',');
                 require(a.size()==8,"mode.timed expects title,seconds,target,clean,close,razor,min_kmh,spawn_rate");
@@ -440,6 +473,8 @@ Manifest readManifest(const fs::path& folder,const std::string& id,size_t& bytes
 void apply(Content& target,const fs::path& folder,const Manifest& manifest,Usage& usage,std::ostream& log) {
     Loader loader(folder,usage);
     loader.load(target,manifest);
+    if(target.render.owner==manifest.id&&!target.render.warning.empty())log<<"WARNING "<<target.render.warning<<'\n';
+    if(loader.faces>40000||loader.bytes>(16u<<20))log<<"WARNING "<<manifest.id<<" is a heavy asset. Check performance on low-memory hardware.\n";
     log<<"OK "<<manifest.id<<" api="<<manifest.api<<" version="<<manifest.version
        <<" triangles="<<loader.faces<<"/"<<loader.faceLimit<<" mesh_bytes="<<loader.bytes<<"/"<<loader.byteLimit
        <<(manifest.gameplay?" shared":" local")<<'\n';

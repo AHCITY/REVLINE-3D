@@ -54,7 +54,7 @@ void main(){
     float rayLength=length(eyeRay);
     vec3 ray=eyeRay/rayLength;
     float limit=min(z*rayLength,360.);
-    float density=.0012+.0055*weather.y;
+    float density=weather.z*(.0012+.0055*weather.y);
     float haze=1.-exp(-density*limit);
     vec3 light=mix(vec3(.19,.21,.25),vec3(.105,.145,.195),weather.x)*haze;
     if(sun.z>.001) {
@@ -93,7 +93,7 @@ void main(){
         if(b<=a)continue;
         float integral=(b-a)*(reach-(a*a+a*b+b*b)/3.)/33.64;
         vec3 color=lamps[i].w<0.?vec3(.49,.82,1.):vec3(1.,.68,.36);
-        light+=color*integral*abs(lamps[i].w)*(.014+.025*weather.y)*exp(-density*max(t,0.));
+        light+=color*integral*sun.w*abs(lamps[i].w)*(.014+.025*weather.y)*exp(-density*max(t,0.));
     }
     gl_FragColor=vec4(light,min(z/300.,1.));
 }
@@ -105,16 +105,17 @@ void main(){
     if(flags.x>.5){
         vec3 halo=texture2D(second,uv).rgb*.60+texture2D(third,uv).rgb*.40;
         // Keep the source peak and use its remaining headroom.
-        c+=halo*(.065+.23*weather.x+.04*weather.y)*(1.-c);
+        c+=weather.z*halo*(.065+.23*weather.x+.04*weather.y)*(1.-c);
     }
     if(flags.y>.5){
         float z=depthAt(uv);
         vec4 mist=texture2D(fogMap,uv);
         float confidence=1.-smoothstep(.025,.32,abs(mist.a*300.-min(z,300.))/max(4.,z));
-        float opacity=(1.-exp(-min(z,300.)*(.0012+.0055*weather.y)))*.28;
+        float opacity=(1.-exp(-min(z,300.)*weather.w*(.0012+.0055*weather.y)))*.28;
         c=mix(c,c*(1.-opacity)+mist.rgb*.28,confidence);
     }
     if(flags.z>.5){
+        // RV_BEGIN_GRADE
         // Modest display-referred exposure and luminance contrast, soft
         // shoulder, neutral highlights. Keep black at black.
         float y=dot(c,vec3(.2126,.7152,.0722));
@@ -126,6 +127,7 @@ void main(){
         float peak=max(max(c.r,c.g),c.b);
         float shoulder=max(0.,peak-.84);
         c*=1.-(shoulder*shoulder)/max(.001,peak*(.16+shoulder));
+        // RV_END_GRADE
     }
     gl_FragColor=vec4(sqrt(max(vec3(0.),c)),1.);
 }
@@ -159,6 +161,6 @@ void main(){
     float edge=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
     float fade=(1.-smoothstep(70.,155.,distWet.x))*smoothstep(0.,.021,edge);
     float shoulder=1.-smoothstep(7.,8.65,abs(uv.x));
-    gl_FragColor=vec4(mirror,fade*shoulder*amount*(.10+.34*grazing)*(.57+.77*patches));
+    gl_FragColor=vec4(mirror,weather.w*fade*shoulder*amount*(.10+.34*grazing)*(.57+.77*patches));
 }
 )" ;

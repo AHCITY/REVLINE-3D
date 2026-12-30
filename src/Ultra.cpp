@@ -1,4 +1,5 @@
 #include "Ultra.h"
+#include "Content.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 #include "Mipmaps.h"
@@ -82,6 +83,8 @@ unsigned compile(GLenum type,const char* source) {
     DeleteShader(s);return 0;
 }
 void samplers(GLuint id){
+    const auto& a=content.render.material;
+    Uniform4f(GetUniformLocation(id,"rvMaterial"),a[0],a[1],a[2],a[3]);
     Uniform1i(GetUniformLocation(id,"pbrNormal"),1);
     Uniform1i(GetUniformLocation(id,"pbrORM"),2);
 }

@@ -7,6 +7,14 @@ inline constexpr const char* pbrSource=R"glsl(
 uniform bool pbrEnabled;
 uniform float pbrNight, pbrRain;
 uniform sampler2D pbrNormal, pbrORM;
+uniform vec4 rvMaterial;
+vec4 rvORM(vec2 coords){
+    vec4 orm=texture2D(pbrORM,coords);
+    orm.r=clamp(1.-(1.-orm.r)*rvMaterial.w,0.,1.);
+    orm.g=clamp(orm.g+rvMaterial.y,0.,1.);
+    orm.b=min(1.,orm.b*rvMaterial.z);
+    return orm;
+}
 
 float pbrFifth(float x){float y=x*x;return x*y*y;}
 vec3 pbrDirect(vec3 n,vec3 v,vec3 l,vec3 f0,float r){
@@ -35,7 +43,7 @@ vec3 pbrBump(vec3 n,vec3 p,vec2 uv,vec2 xy){
     vec2 dx=dFdx(uv),dy=dFdy(uv);
     vec3 t=sx*dx.x+sy*dy.x,b=sx*dx.y+sy*dy.y;
     float scale=inversesqrt(max(max(dot(t,t),dot(b,b)),1.e-18));
-    return normalize(n+(t*xy.x+b*xy.y)*scale);
+    return normalize(n+(t*xy.x+b*xy.y)*scale*rvMaterial.x);
 }
 
 vec3 pbrProp(vec3 color,vec3 p,vec3 n,vec3 camera,float metal,float night,float rain){
@@ -43,7 +51,7 @@ vec3 pbrProp(vec3 color,vec3 p,vec3 n,vec3 camera,float metal,float night,float 
     if(dot(n,v)<0.)n=-n;
     vec2 uv=pbrUV(p,n)*.5;
     vec4 relief=texture2D(pbrNormal,uv);
-    vec3 orm=texture2D(pbrORM,uv).rgb;
+    vec3 orm=rvORM(uv).rgb;
     n=pbrBump(n,p,uv,(relief.xy*2.-1.)*mix(.51,.16,metal));
     float m=metal*orm.b;
     float r=clamp(orm.g-.32*m-.17*rain,.25,.93);
