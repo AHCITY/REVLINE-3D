@@ -14,6 +14,18 @@ void workshopChecks(Library& original) {
         fail([&]{createProject(lib,id,"hud");});
     fail([&]{createProject(lib,"example","unknown");});
 
+    {
+        const auto courier=lib.game.parent_path()/"examples"/"courier.truck";
+        Temporary full(lib.home),loose(lib.home),compact(lib.home);
+        require(lib.stage(courier/"mod.ini",full)==Names{"courier.truck"},"Truck import failed.");
+        const auto folder=full.dir/"new"/"courier.truck";
+        require(plain(folder/"visor.obj")&&plain(folder/"alloy.obj"),"Lost attached truck models.");
+        require(lib.stage(courier/"courier.obj",loose)==Names{"local.courier"},"Loose truck import failed.");
+        const auto micro=temp.dir/"tiny.obj";
+        write(micro,"v -0.6 0.1 -1.2\nv 0.6 0.1 -1.2\nv 0 1 1.2\nf 1 2 3\n");
+        require(lib.stage(micro,compact)==Names{"local.tiny"},"Small car import failed.");
+        require(read(compact.dir/"new"/"local.tiny"/"mod.ini",4096).find("api=3\n")==0,"Wrong generated API.");
+    }
     for(std::string kind:{"hud","physics","route","performance","environment","vehicle"}) {
         auto id="test."+kind;
         auto folder=createProject(lib,id,kind);

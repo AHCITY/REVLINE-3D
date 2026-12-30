@@ -172,6 +172,8 @@ Values are name, OBJ file, full width, full length, tire radius, front and rear 
 
 ### API 3 compact cars and rigid trucks
 
+For a quick test, drop a standalone body OBJ into Content Manager. New imports generate an API 3 manifest with automatic cameras and estimated wheel spacing, radius and lights. Use the full package to preserve custom axles, sockets, tuning and manual cameras. Existing installed packages retain their manifests.
+
 Copy `examples/courier.truck` and change folder and id together. Courier Six demonstrates a rigid six-wheel truck. Trailers and independent axle physics are unsupported.
 
 For API 3, width is 1.2-2.65, length 2.4-10, tire radius 0.18-0.62, half track 0.38 to half width. Each axle distance starts at 0.42 and ends at half length minus radius. Allow one tire diameter plus 0.08 between axles. Front lamps accept 0.24-1.55 and rear lamps 0.26-1.85. Body vertices must stay between 0.05 and 3.9 high with a roof above 0.72. The same mesh fit tolerances apply. These dimensions also apply to traffic. The finish keys below belong to a car or player.

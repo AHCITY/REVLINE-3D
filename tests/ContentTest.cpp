@@ -71,7 +71,7 @@ int main() {
             }
         }
         {
-            fs::copy(fs::path(__FILE__).parent_path().parent_path()/"examples"/"courier.truck",root/"courier.truck",fs::copy_options::recursive);
+            fs::copy(fs::path("examples")/"courier.truck",root/"courier.truck",fs::copy_options::recursive);
             mount("courier.truck\n");
             const auto& rig=content.garage.back().car;
             CHECK(rig.sizeAware()&&rig.halfLength==3.88f&&rig.tandem==1.1f&&rig.wheelMesh);

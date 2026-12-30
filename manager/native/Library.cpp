@@ -237,19 +237,28 @@ void findPackages(const fs::path& dir,std::vector<fs::path>& files,int depth,int
 fs::path wrapObject(const fs::path& file,const fs::path& dir) {
     auto data=read(file,8*MiB);
     std::istringstream rows(data);
-    float half=0,front=0,rear=0;
-    for (std::string line;std::getline(rows,line);) {
-        if (line.rfind("v ",0)!=0) continue;
-        std::istringstream row(line.substr(2));
-        float x,y,z;
-        require(bool(row>>x>>y>>z),"Invalid OBJ vertex.");
-        half=std::max(half,std::abs(x)); front=std::max(front,z); rear=std::max(rear,-z);
+    double half=0,front=0,rear=0,roof=0;
+    for(std::string line;std::getline(rows,line);){
+        std::istringstream row(line);
+        std::string op;
+        if(!(row>>op)||op!="v")continue;
+        double x,y,z;
+        require(bool(row>>x>>y>>z)&&std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z),"Invalid OBJ vertex.");
+        half=std::max(half,std::abs(x));front=std::max(front,-z);rear=std::max(rear,z);
+        roof=std::max(roof,y);
     }
+    // Mirrors may protrude slightly past the declared road footprint.
+    const double width=std::min(2*half,2.65),length=front+rear;
+    require(width>=1.2&&half-width*.5<.16&&length>=2.4&&length<=10&&roof>.72&&roof<=3.9,
+            "Export a vehicle in metres, 1.2-2.65 wide and 2.4-10 long, with Y up and roof above 0.72 up to 3.9.");
+    require(std::abs(front-rear)<.26,"Center the body around Z zero with the nose facing negative Z.");
+    const double radius=std::clamp(width*.174,.18,.62);
     auto title=lower(file.stem().u8string()).substr(0,19);
     for (auto& c:title) if (!(c>='a'&&c<='z')&&!(c>='0'&&c<='9')&&c!='_') c='-';
     std::ostringstream ini;
-    ini<<"api=1\nid=local."<<title<<"\nversion=1.0\nname="<<title<<"\ncar="<<title<<",body.obj,"
-       <<2*half<<','<<front+rear<<",0.33,"<<.3f*(front+rear)<<','<<.3f*(front+rear)<<','<<half*.88f<<",0.55,0.6\n";
+    ini<<"api=3\nid=local."<<title<<"\nversion=1.0.0\ncapabilities=vehicle\nname="<<title<<"\ncar="<<title<<",body.obj,"
+       <<width<<','<<length<<','<<radius<<','<<.3*length<<','<<.3*length<<','<<width*.44
+       <<','<<radius*1.65<<','<<radius*1.8<<"\n";
     mkdirSafe(dir);
     write(dir/"body.obj",data); write(dir/"mod.ini",ini.str());
     return dir/"mod.ini";
