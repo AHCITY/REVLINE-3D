@@ -20,6 +20,9 @@ struct PaintList;
 class Vehicles {
     mutable std::array<std::shared_ptr<PaintList>,5> finishes_{};
 public:
+    // The workshop owns the draft and submits it at the same paint pass as saved designs.
+    void (*draftPaint)(const void*)=nullptr;
+    const void* draftData=nullptr;
     void init(WorldRenderer& world);
     void release();
     void selectPlayer();

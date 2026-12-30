@@ -28,7 +28,8 @@ struct Artwork {
         int n;
         std::unique_ptr<unsigned char,decltype(&stbi_image_free)> rgba(
             stbi_load_from_memory((const unsigned char*)png.data(),int(png.size()),&w,&h,&n,4),stbi_image_free);
-        check(bool(rgba));
+        if(!rgba)throw std::runtime_error("Cannot decode this PNG. Re-export it as an RGBA PNG.");
+        GLint previous=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
         glGenTextures(1,&texture);
         glBindTexture(GL_TEXTURE_2D,texture);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -36,12 +37,20 @@ struct Artwork {
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812D);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812D);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.get());
+        GLint allocated=0;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&allocated);
+        glBindTexture(GL_TEXTURE_2D,previous);
+        if(!texture||allocated!=w){
+            glDeleteTextures(1,&texture);texture=0;
+            throw std::runtime_error("Texture allocation failed. Try a smaller PNG.");
+        }
     }
 };
 struct Layer {
     int side=0;
     float x=0,y=.55f,width=1,angle=0;
     std::shared_ptr<Artwork> art;
+    float opacity=1;
+    bool mirror=false,hidden=false,locked=false; // Editing lock is session-local.
 };
 using Layers=std::vector<Layer>;
 inline void add(Layers& layers,Layer layer,std::string png){
@@ -58,20 +67,28 @@ inline void add(Layers& layers,Layer layer,std::string png){
 }
 inline std::string pack(const std::string& id,const Layers& layers){
     std::ostringstream out;out.imbue(std::locale::classic());out.precision(9);
-    out<<"RVL3 "<<id<<" "<<layers.size()<<"\n";
-    for(auto& l:layers)out<<l.side<<" "<<l.x<<" "<<l.y<<" "<<l.width<<" "<<l.angle<<" "
-        <<l.art->png.size()<<"\n"<<l.art->png;
+    bool extended=std::any_of(layers.begin(),layers.end(),[](const Layer& l){return l.opacity!=1||l.mirror||l.hidden;});
+    out<<(extended?"RVL3.1 ":"RVL3 ")<<id<<" "<<layers.size()<<"\n";
+    for(auto& l:layers){
+        out<<l.side<<" "<<l.x<<" "<<l.y<<" "<<l.width<<" "<<l.angle<<" ";
+        if(extended)out<<l.opacity<<" "<<int(l.mirror)<<" "<<int(l.hidden)<<" ";
+        out<<l.art->png.size()<<"\n"<<l.art->png;
+    }
+    check(out.tellp()<=std::streamoff(maxFile));
     return out.str();
 }
 inline Layers unpack(const std::string& id,const std::string& bytes){
     check(bytes.size()<=maxFile);
     std::istringstream in(bytes);in.imbue(std::locale::classic());
     std::string magic,target;int count;
-    check((in>>magic>>target>>count)&&magic=="RVL3"&&target==id&&count>=0&&count<=10&&in.get()=='\n');
+    check((in>>magic>>target>>count)&&(magic=="RVL3"||magic=="RVL3.1")&&count>=0&&count<=10&&in.get()=='\n');
+    if(target!=id)throw std::runtime_error("This design belongs to another model or OBJ revision. Select the matching car first.");
     Layers result;
     for(int i=0;i<count;i++){
         Layer l;size_t n;
-        check((in>>l.side>>l.x>>l.y>>l.width>>l.angle>>n)&&n<=bytes.size()&&in.get()=='\n'
+        check(bool(in>>l.side>>l.x>>l.y>>l.width>>l.angle));
+        if(magic=="RVL3.1")check((in>>l.opacity>>l.mirror>>l.hidden)&&l.opacity>=0&&l.opacity<=1);
+        check((in>>n)&&n<=bytes.size()&&in.get()=='\n'
             &&l.side>=0&&l.side<5&&std::abs(l.x)<=6&&std::abs(l.y)<=6&&l.width>=.05f&&l.width<=12&&std::abs(l.angle)<=180);
         std::string png(n,0);check(bool(in.read(png.data(),n)));
         add(result,l,std::move(png));
@@ -104,14 +121,30 @@ inline void surface(const std::vector<Triangle>& mesh,const Layer& l){
         for(auto v:t.v){
             auto q=project(v,l.side);
             float x=q.x-l.x,y=q.y-l.y;
-            glTexCoord2f(.5f+(c*x+s*y)/l.width,.5f+(s*x-c*y)/h);
+            glTexCoord2f(.5f+(l.mirror?-1:1)*(c*x+s*y)/l.width,.5f+(s*x-c*y)/h);
             glVertex3f(v.x,v.y,v.z);
         }
     }
     glEnd();
 }
-inline void overlay(const Layers& layers,const std::vector<Triangle>& mesh){
+// The editor reuses projected vertices while the artwork changes. The game
+// bakes its finished designs once, so it needs no extra projection lists.
+inline unsigned compilePanels(const std::vector<Triangle>& mesh){
+    unsigned base=glGenLists(5);
+    if(base)for(int side=0;side<5;side++){
+        glNewList(base+side,GL_COMPILE);glBegin(GL_TRIANGLES);
+        for(auto& t:mesh)if(t.rgb==0x1000000&&panel(t)==side)for(auto p:t.v){
+            auto q=project(p,side);
+            glTexCoord2f(q.x,q.y);glVertex3f(p.x,p.y,p.z);
+        }
+        glEnd();glEndList();
+    }
+    return base;
+}
+inline void overlay(const Layers& layers,const std::vector<Triangle>& mesh,unsigned panels=0){
     glPushAttrib(GL_ALL_ATTRIB_BITS);
+    GLfloat previous[16];
+    if(panels){glMatrixMode(GL_TEXTURE);glGetFloatv(GL_TEXTURE_MATRIX,previous);}
     glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_GEN_S);glDisable(GL_TEXTURE_GEN_T);
     glDisable(GL_CULL_FACE);glDisable(GL_ALPHA_TEST);glEnable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -119,9 +152,17 @@ inline void overlay(const Layers& layers,const std::vector<Triangle>& mesh){
     glPolygonOffset(-1,-1);glColor4f(1,1,1,1);
     glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
     for(auto& l:layers){
+        if(l.hidden||l.opacity<=0)continue;
+        glColor4f(1,1,1,l.opacity);
         glBindTexture(GL_TEXTURE_2D,l.art->texture);
-        surface(mesh,l);
+        if(!panels){surface(mesh,l);continue;}
+        glLoadIdentity();
+        glTranslatef(.5f,.5f,0);
+        glScalef((l.mirror?-1.f:1.f)/l.width,-float(l.art->w)/(l.width*l.art->h),1);
+        glRotatef(-l.angle,0,0,1);glTranslatef(-l.x,-l.y,0);
+        glCallList(panels+l.side);
     }
+    if(panels)glLoadMatrixf(previous);
     glPopAttrib();
 }
 #include "StockPaint.inl"

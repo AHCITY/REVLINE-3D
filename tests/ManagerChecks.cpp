@@ -32,6 +32,22 @@ void zip(const fs::path& file,const char* name,const std::string& text) {
 void verify(const fs::path& out,Library& lib,bool display) {
     std::ofstream log(out/"manager.txt");
     log<<"Seeded "<<lib.items.size()<<std::endl;
+    for(auto id:{"calm.highway","courier.truck","drive.monitor","ember.gt","harbor.light",
+                 "needle.run","paddock.panel","pit.panel","relay.hud","trail.balance"})
+        require(lib.items.count(id)&&lib.items.at(id).problem.empty()&&!lib.enabled(id),
+                std::string("Expected disabled bundled example ")+id);
+    if(!display){
+        Temporary upgrade(lib.home);
+        Library old(upgrade.dir,lib.game);
+        write(old.home/"seeded-v2","1");
+        fs::create_directories(old.root/"ember.gt");
+        const std::string own="api=1\nid=ember.gt\nversion=1.0\naccent=abcdef\n";
+        write(old.root/"ember.gt"/"mod.ini",own);
+        old.init();
+        require(read(old.root/"ember.gt"/"mod.ini",4096)==own,"Upgrade replaced custom example");
+        old.remove("courier.truck");old.init();
+        require(!old.items.count("courier.truck"),"Removed example returned after restart");
+    }
     for(auto& f:faces)require(Theme::parse(std::string("format=1\nfont=")+f.name).font==f.name,"Manager family round-trip");
     rejects([]{Theme::parse("format=1\nfont=../sample.ttf");});
     require(!standaloneTTF("truncated")&&!standaloneTTF(std::string(8192,'\0')),"Invalid TTF accepted");

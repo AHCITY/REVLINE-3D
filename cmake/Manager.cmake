@@ -39,7 +39,7 @@ add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Librar
   tests/ProfileChecks.cpp tests/WorkshopChecks.cpp tests/ManagerChecks.cpp)
 target_include_directories(RevlineManager PRIVATE manager/native ${CMAKE_CURRENT_BINARY_DIR} ${stb_SOURCE_DIR})
 target_compile_features(RevlineManager PRIVATE cxx_std_17)
-target_link_libraries(RevlineManager PRIVATE rev_core manager_gui manager_zip)
+target_link_libraries(RevlineManager PRIVATE rev_render manager_gui manager_zip)
 if(WIN32)
   target_link_options(RevlineManager PRIVATE -municode)
   target_sources(RevlineManager PRIVATE manager/native/Manager.rc)

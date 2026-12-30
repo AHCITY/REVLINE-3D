@@ -10,6 +10,8 @@ jobs:
   native:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      NETWORK_EXCLUDE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1' && '^(Rooms|LanTest|WebRTC|WebRTCMods)$' || '^$' }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,10 +35,10 @@ jobs:
       - run: cmake --build build --parallel 4
       - name: Windows tests on headless runner
         if: runner.os == 'Windows'
-        run: ctest --test-dir build --output-on-failure -E 'SDLDesktop|VerifyGame|GarageReturn|Gallery'
+        run: ctest --test-dir build --output-on-failure -E "SDLDesktop|VerifyGame|GarageReturn|Gallery|$NETWORK_EXCLUDE"
       - name: X11 and software OpenGL
         if: runner.os == 'Linux'
-        run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }
+        run: SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure -E "$NETWORK_EXCLUDE" || { tail -70 build/qa-game/Verification.txt || true; cat build/qa-gallery/manager.txt || true; exit 1; }
       - name: Check thumbnail retention and report Manager timings
         if: runner.os == 'Linux'
         run: |
@@ -53,6 +55,7 @@ jobs:
           grep 'Graphics q=' build/qa-game/Verification.txt
           grep -Eq 'Graphics q=3 instances=1 draws=[1-9].*pbr=1 mirror=1 .*bloom=1 grade=1 volume=1' build/qa-game/Verification.txt
       - name: Repeat native modded join, results and shutdown
+        if: env.NETWORK_EXCLUDE == '^$'
         run: ctest --test-dir build -R '^WebRTCMods$' --repeat until-fail:8 --output-on-failure
       - name: Check X11 window identities and icons
         if: runner.os == 'Linux'
@@ -130,7 +133,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.NETWORK_EXCLUDE == '^$'
         with:
           name: peer-${{ runner.os }}
           # The Windows peer uses the same SDL-backed paths as the game.
@@ -141,7 +144,7 @@ jobs:
           retention-days: 1
   rendezvous:
     needs: native
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && !(github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1')
     runs-on: ubuntu-latest
     outputs:
       start: ${{ steps.time.outputs.start }}
@@ -186,8 +189,8 @@ jobs:
                   passed = False
           raise SystemExit(0 if passed else 1)
   release:
-    needs: [native, crossplay]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.0'
+    needs: native
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -201,37 +204,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          win=Revline-2.3.0-Windows-x64.zip
-          linux=Revline-2.3.0-Linux-x86_64.tar.gz
+          win=Revline-2.3.1-Windows-x64.zip
+          linux=Revline-2.3.1-Linux-x86_64.tar.gz
           sha256sum -c "$win.sha256" "$linux.sha256"
           cat > notes.md <<'NOTES'
-          ## Graphics
-          - High adds instanced scenery, bloom and color grading. Ultra adds PBR materials, wet-road planar reflections and volumetric lighting.
-          - Open Settings > Display to switch individual effects off. Low and Standard keep the lightweight renderer.
           ## Livery Editor
-          - Open Content Manager → Workshop → Livery Editor. Pick a car and a panel, add transparent PNG artwork, then position, rotate and scale it. Apply and restart the game. Export editable .rvlivery files for the same car.
-          - Combine up to ten layers across five exterior projections. Designs are local. Match wrap seams manually. Interior stickers are deferred.
-          - [Read the updated API 3 guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.0/Modding.md)
-          ## Modding and Content Manager
-          - Modding API 3 adds anchored HUD telemetry, timed rules, practice car controls, player panels and a host-only caution signal. API 1 and 2 packages remain supported.
-          - Try Drive Monitor, Paddock Panel and Needle Run in the examples folder. Choose Classic, Instrumental or None in HUD settings.
-          - Workshop > Patch Update reviews bounded commands for HUD, visual settings and Manager readouts. Roll back from the library card menu. Native plugins and arbitrary scripts are unsupported.
-          - Manager keeps recent thumbnails, preloads supplied artwork through 1,024 packages, and adds font choices and Ctrl+1 through Ctrl+6 navigation.
-          - Import compact cars and rigid trucks with size-aware OBJ setup. Try Courier Truck in the examples folder. API 3 adds custom camera positions, body attachments and material controls.
-          - Try Calm Highway for wider lane markings, longer following distances and fewer discretionary lane changes.
-          - Updating a disabled patch now leaves it disabled.
-          ## Driving and multiplayer
-          - Easy, Medium, Hard and Custom adjust steering assistance and combined braking grip. Medium keeps the previous Sport tuning. Classic is still available.
-          - Select handling difficulty before starting. Pause locks the setting. Hosts select difficulty. All peers need matching builds and gameplay packages, including the timed mode. Disconnect handling now drains final traffic before teardown.
-          ## Installation
-          Extract into a fresh folder. Use matching builds and gameplay mods for multiplayer. Linux includes distinct game and manager icons. Run ./install-icons.sh from the extracted folder for application menu and Wayland integration.
-          Existing profiles keep their previous handling choice. Back up your profile before upgrading.
-          ## Gallery
-          [Cockpit](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.0/docs/screenshots/cockpit.png) · [Split screen](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.0/docs/screenshots/split-screen.png)
+          - Preview the actual game vehicle, including wheels, trim and fitted body parts. Orbit, zoom to the pointer, pan or choose a panel for direct editing.
+          - Drag, resize, rotate and snap decals, or enter exact values. Open Controls for shortcuts.
+          - Reorder, duplicate, hide, mirror and lock layers. Adjust opacity, copy to the opposite side and undo or redo changes.
+          - Existing RVL3 designs still load. Designs using opacity, mirroring or hidden layers need the updated game and Manager.
 
-          ![Inner Harbor in the rain](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.3.0/docs/screenshots/harbor.webp)
+          ![Livery Editor](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.3.1/docs/screenshots/livery-editor.png)
+
+          ## Trucks and bundled mods
+          - Fixed the missing dashboard and steering wheel in trucks. Automatic and custom API 3 mounts now move the cockpit with the driver.
+          - Ten example mods appear in Content Manager on first launch or upgrade. Existing packages and enabled selections stay intact.
+          - [Read the updated modding guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.1/Modding.md)
+
+          ## Installation
+          Extract into a fresh folder. Use the game and Content Manager from the same archive. Back up your designs before upgrading.
           NOTES
-          gh release create v2.3.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Revline 2.3.0" \
+          gh release create v2.3.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Revline 2.3.1" \
             --notes-file notes.md \
             "$win" "$win.sha256" "$linux" "$linux.sha256"

@@ -10,6 +10,10 @@
 #include <unordered_map>
 #include "Paths.h"
 #include "Livery.h"
+#include "Vehicles.h"
+#include "World.h"
+#include "Crew.h"
+#include <deque>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_opengl.h>
@@ -445,6 +449,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
         App app(lib,window);
         bool run=true;
         int renders=0,scene=0;
+        Theme captureTheme;
         Uint64 idleStart=0;
         Names drops;
         if(capture.empty()){
@@ -556,11 +561,12 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
-                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":"Health.bmp";
+                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":scene==10?"Orbit.bmp":scene==11?"Stock.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
-                    require(ok&&glGetError()==GL_NO_ERROR,"Manager screenshot failed.");
+                    const auto glError=glGetError();
+                    require(ok&&glError==GL_NO_ERROR,"Manager screenshot failed at scene "+std::to_string(scene)+" GL "+std::to_string(glError));
                     if(reopen){verifyUI(app,capture);break;}
                     if(scene==2) {
                         app.browser.grid=false;app.theme.compact=true;
@@ -597,9 +603,32 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         bool rejected=false;
                         try{wrap::unpack("stock-1",read(file,wrap::maxFile));}catch(...){rejected=true;}
                         require(rejected,"Wrong car accepted artwork");
+                        editor.clone(true);
+                        require(editor.layers.size()==2&&editor.layers[1].mirror&&editor.layers[1].side==1&&
+                            editor.layers[1].angle==-15,"Opposite projection failed");
+                        editor.layers[1].opacity=.45f;
+                        editor.layers[0].hidden=true;
+                        auto extended=wrap::pack(editor.id,editor.layers);
+                        editor.history(false);
+                        require(editor.layers.size()==1&&!editor.layers[0].hidden,"Undo failed");
+                        editor.history(true);
+                        require(wrap::pack(editor.id,editor.layers)==extended,"Redo failed");
+                        auto restored=wrap::unpack(editor.id,extended);
+                        require(restored[0].hidden&&restored[1].opacity==.45f&&restored[1].mirror,"Extended design lost transforms");
+                        bool truncated=false;
+                        try{wrap::unpack(editor.id,extended.substr(0,extended.size()-1));}catch(...){truncated=true;}
+                        require(truncated,"Truncated artwork accepted");
+                        editor.history(false);
                         app.editingWrap=true;
                     }
-                    if(++scene>(showcase?8:9)){app.browser.sort=2;app.saveState();run=false;}
+                    if(scene==9)app.wrapView.focus(-1);
+                    if(scene==10){
+                        app.wrapView.select(0);
+                        captureTheme=app.theme;app.theme=Theme{};app.styleDirty=true;
+                        SDL_SetWindowSize(window,914,568);
+                    }
+                    if(scene==11){app.theme=captureTheme;app.styleDirty=true;}
+                    if(++scene>(showcase?8:11)){app.browser.sort=2;app.saveState();run=false;}
                 }
             }
             SDL_GL_SwapWindow(window);
@@ -644,6 +673,7 @@ int main(int argc,char** argv) {
                 Temporary work(output);
                 Library test(work.dir,game);
                 write(test.home/"seeded-v2","1");
+                write(test.home/"seeded-examples-23","1");
                 test.init();
                 int n=fs::exists(output/"large")?1000:4;
                 for(int i=0;i<n;++i) {

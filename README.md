@@ -2,7 +2,7 @@
 
 Race through six coastal districts from sunset into rain. Chain close overtakes for a higher score, drive solo, or share the highway with up to three friends in local split-screen.
 
-**[Download Revline 2.3](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
+**[Download Revline 2.3.1](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
 
 [![Kestrel R in the rain at Inner Harbor](docs/screenshots/harbor.webp)](docs/screenshots/harbor.png)
 
@@ -12,9 +12,11 @@ Extract the full archive and run **Revline.exe** on Windows or **./Revline** on 
 
 ## Customize your drive
 
+Content Manager preinstalls the ten bundled example mods without enabling them. Choose Courier Six in the Library to try the truck, then press V while driving to cycle to the cockpit.
+
 Select **Settings → Handling difficulty** before driving. Medium keeps the previous Sport handling. Easy adds assistance and Hard reduces it. In multiplayer the host sets handling for everyone.
 
-Open **Content Manager → Workshop → Livery Editor** to add PNG artwork to your car. Select a view, position the image and choose Apply. Restart the game to load it. Export and share editable designs with players who have the same car. See [PNG liveries](Modding.md#png-liveries-in-api-3) for limits and projection details.
+Open **Content Manager → Workshop → Livery Editor** to add PNG artwork to your car. Orbit and zoom to inspect the game model. Switch to a panel to position artwork, adjust opacity, copy it to the opposite side or reorder layers. Ctrl+Z and Ctrl+Y undo and redo edits. Choose Apply to save. Restart the game to load it. Export and share editable designs with players who have the same car. See [PNG liveries](Modding.md#png-liveries-in-api-3) for limits and projection details.
 
 ## Graphics and desktop integration
 

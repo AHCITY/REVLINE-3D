@@ -1434,13 +1434,20 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         glTexCoord2f(0,0);
     }
     if(player&&!ghost&&!hoodOnly&&range<95&&(!model.body||custom)){
-        auto& paint=finishes_[seat_+1];
-        if(!paint||paint->id!=wrap::key(model))paint=std::make_shared<PaintList>(model);
-        if(paint->list){
+        if(draftPaint){
             glPushMatrix();
             if(custom)glScalef(1/widthScale,1,1/lengthScale);
-            glCallList(paint->list);
+            draftPaint(draftData);
             glPopMatrix();
+        }else{
+            auto& paint=finishes_[seat_+1];
+            if(!paint||paint->id!=wrap::key(model))paint=std::make_shared<PaintList>(model);
+            if(paint->list){
+                glPushMatrix();
+                if(custom)glScalef(1/widthScale,1,1/lengthScale);
+                glCallList(paint->list);
+                glPopMatrix();
+            }
         }
     }
     lamps(shape,car.braking,false,night,car.signal,signalTime,detail>0&&distance<165,!custom&&b==5,custom?&model:nullptr);
@@ -1626,6 +1633,10 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     glPushMatrix();
     glTranslatef(player.x,0,0);
     glRotatef(yaw,0,1,0);
+    // The procedural interior is authored around the original coupe eye.
+    // Move it with the model mount, leaving head bob and look independent.
+    const auto& eye=(seat_<0?content.player:team_[seat_]).cameras[1];
+    if(eye.height>0)glTranslatef(eye.right+.34f,eye.height-1.14f,-eye.forward-.14f);
     // Rotate around the seat, attenuating head movement relative to the cabin.
     glTranslatef(-.34f,1.14f+motion_.lift*.42f,.14f);
     glRotatef(motion_.roll*.48f,0,0,1);

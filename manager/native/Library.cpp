@@ -444,6 +444,28 @@ void Library::init() {
         if(!existing)write(home/"seeded","1");
         write(home/"seeded-v2","1");
     }
+    // Seed the first time this set ships, including on upgraded libraries.
+    // Entries the user already owns win, even when they are disabled or edited.
+    auto examples=game.parent_path()/"examples";
+    auto marker=home/"seeded-examples-23";
+    if(!existsEntry(marker)&&plain(examples,true)){
+        bool complete=true;
+        for(auto id:{"calm.highway","courier.truck","drive.monitor","ember.gt","harbor.light",
+                     "needle.run","paddock.panel","pit.panel","relay.hud","trail.balance"}){
+            if(existsEntry(root/id))continue;
+            if(!plain(examples/id,true)){complete=false;continue;}
+            try{
+                Temporary temp(home);
+                auto ids=stage(examples/id,temp);
+                require(ids.size()==1&&ids.front()==id,"Unexpected example ID");
+                fs::rename(temp.dir/"new"/id,root/id);
+            }catch(const std::exception& e){
+                complete=false;
+                SDL_Log("Skipping bundled example %s: %s",id,e.what());
+            }
+        }
+        if(complete)write(marker,"1");
+    }
     load();
 }
 size_t Library::enabledCars() const {

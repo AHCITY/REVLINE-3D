@@ -2,15 +2,24 @@
 
 ## PNG liveries in API 3
 
+The ten bundled example mods appear in the Library automatically on first launch or upgrade. They start disabled. Existing packages and selections are preserved. Removing a seeded example is respected on later launches. To restore one, import its directory from examples. Patch templates remain separate and require review.
+
 Open **Content Manager → Workshop → Livery Editor**. Choose a stock car or installed vehicle, including disabled packages. Choose Left, Right, Top, Front or Rear before **Add PNG**. Import transparent artwork for logos, text or stripes. Adjust its position in metres, width and rotation. Fit panel sets the width and centers the graphic. Use the layer list to move a graphic to another panel or remove it.
+
+The viewport uses the game vehicle renderer. The color selector changes the preview only. Drag in Orbit to rotate, use the wheel to zoom, Shift-drag to pan and double-click to fit. Choose a straight panel view to move the selected decal by dragging. Right-drag returns to orbit. Use Center on paint to recover an off-panel layer.
+
+Use the corner handles to resize and the upper handle to rotate. Snap rounds pointer movement to 5 cm and rotation to 15 degrees. Hold Ctrl to invert snapping. Use arrow keys to nudge, Q/E to rotate and minus/plus to scale. Alt gives finer steps and Shift gives larger ones. The transform lock is session-only. Open Controls for all shortcuts.
+
+Layers are listed front to back. Raise and Lower change the stacking order. Mirror flips the image. Other side creates a reflected copy on the opposite side, including the rotation. Use Mirror again to restore readable lettering. Drag numeric controls, or Ctrl-click for exact values. Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+S applies. Undo history is bounded and ends when switching cars.
 
 **Apply** saves a local design under the game's user data folder in Liveries. Restart the game to load it. Remove all layers and apply to restore stock paint. **Export** writes an editable .rvlivery to Manager/Exports and opens the folder. On another PC, select the same car, import the file and apply. Editing and exporting do not rewrite the original PNGs or vehicle package.
 
 - A design targets the stock style or package ID and OBJ digest. Changing the model can invalidate an old design. Keep an export. Artwork is local to the matching player model and never sent to peers.
-- Use OBJ material `paint` on the intended exterior panels. Fixed colors, trim and emissive parts are excluded. The preview shows body geometry without wheel assemblies or separate accessories. The game skips ghost cars, traffic and distant vehicles.
+- Use OBJ material `paint` on the intended exterior panels. Fixed colors, trim and emissive parts are excluded. The preview includes wheels and installed body attachments. The studio uses standard vehicle materials without the world or Ultra postprocessing. The game skips ghost cars, traffic and distant vehicles.
 - For a wrap, create one transparent image per projection. Each triangle uses its dominant axis and side of the car. Artwork stops at panel boundaries. Match adjoining edges manually. This version has no UV unwrapping, interior stickers or automatic seam correction.
 - Use up to 10 PNGs, each at most 2048 × 2048, totaling at most 8,388,608 pixels and 16 MiB including package overhead. Prefer smaller textures for split screen.
 - The standalone RVL3 package starts with `RVL3 target count` and LF. Each layer starts with `side x y width degrees byteCount` and LF, immediately followed by that many original PNG bytes. Sides 0–4 follow the view order above. Coordinates use the center of the car horizontally and road height vertically. Top uses forward as up. Width preserves aspect ratio.
+- Designs with opacity below 100%, hidden layers or mirrored images use the RVL3.1 header and insert three fields before byteCount in each layer (opacity from 0 to 1, horizontal mirror flag and hidden flag). Flags are 0 or 1. Both the updated Manager and game read both formats. Original v2.3.0 only reads RVL3, which the editor continues writing for designs without extended properties.
 - Manual patches can set the initial width of newly added decals with `set manager.decal_size=small`, `normal` or `wide` (0.35, 1 or 1.75 metres). Reopen the editor after changing the patch. Existing layers stay unchanged. Patches cannot run code or install editor plugins.
 
 ## Highway controls in API 3
@@ -194,7 +203,7 @@ Values are name, OBJ file, full width, full length, tire radius, front and rear 
 
 For a quick test, drop a standalone body OBJ into Content Manager. New imports generate an API 3 manifest with automatic cameras and estimated wheel spacing, radius and lights. Use the full package to preserve custom axles, sockets, tuning and manual cameras. Existing installed packages retain their manifests.
 
-Copy `examples/courier.truck` and change folder and id together. Courier Six demonstrates a rigid six-wheel truck. Trailers and independent axle physics are unsupported.
+Enable Courier Six in the Library to try the truck. To make your own version, copy `examples/courier.truck` and change folder and id together. Courier Six demonstrates a rigid six-wheel truck. Trailers and independent axle physics are unsupported.
 
 For API 3, width is 1.2-2.65, length 2.4-10, tire radius 0.18-0.62, half track 0.38 to half width. Each axle distance starts at 0.42 and ends at half length minus radius. Allow one tire diameter plus 0.08 between axles. Front lamps accept 0.24-1.55 and rear lamps 0.26-1.85. Body vertices must stay between 0.05 and 3.9 high with a roof above 0.72. The same mesh fit tolerances apply. These dimensions also apply to traffic. The finish keys below belong to a car or player.
 
@@ -208,6 +217,8 @@ finish.socket.visor=0,2.61,-3.65,0
 finish.part.visor=visor.obj,1
 finish.wheel_mesh=alloy.obj
 ```
+
+Press V to cycle to the cockpit. The dashboard, steering column, instruments and fitted interior parts follow the cabin mount, including on tall cab-over vehicles. Start with `finish.cabin_camera=auto`. For a manual fit put the eye at the driver seat, above the front axle on a cab-over. Test the view from the road and check the mirrors.
 
 Each camera defaults to automatic fitting. To override one, give right offset, height above road, **forward** distance from center (opposite OBJ Z), and pitch in degrees (-30 to +12, negative looks down). Check visibility in motion after editing.
 
@@ -288,7 +299,7 @@ finish.contact=0.01,0.03,0.02
 
 ## API 2 · Independent HUDs and driving panels
 
-Install the [Relay example](examples/relay.hud/mod.ini) through Manager. Enable it and launch a drive. **F10** opens and closes the panel. **Escape** closes it before pausing. Workshop's HUD and vehicle templates also demonstrate the new fields.
+Find the preinstalled [Relay example](examples/relay.hud/mod.ini) in Manager. Enable it and launch a drive. **F10** opens and closes the panel. **Escape** closes it before pausing. Workshop's HUD and vehicle templates also demonstrate the new fields.
 
 Use `capabilities=hud`. Choose `hud_mode=overlay` (default) or `hud_mode=replace` for an independent layout in Sport, Classic and split screen. Replacement requires a hud element. Menus, mandatory warnings and race start remain game-owned. Legacy widget entries still work on the original Sport layout.
 
