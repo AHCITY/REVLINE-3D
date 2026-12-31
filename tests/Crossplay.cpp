@@ -55,6 +55,12 @@ struct Fixture {
             while(auto message=ws->receive()){
                 auto msg=Json::parse(std::get<std::string>(*message));
                 if(!msg.contains("dst"))continue;
+                if(msg.at("type")=="ANSWER"){
+                    const auto& reply=msg.at("payload");
+                    if(reply.contains("label")||reply.contains("serialization")||reply.contains("reliable")||
+                       reply.at("sdp").at("type")!="answer"||reply.at("connectionId").empty())
+                        throw std::runtime_error("Invalid PeerJS answer payload");
+                }
                 auto target=clients.find(msg.at("dst").get<std::string>());
                 if(target==clients.end()||!target->second->isOpen()){
                     ws->send(Json{{"src",msg["dst"]},{"type","EXPIRE"}}.dump());

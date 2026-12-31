@@ -163,7 +163,7 @@ class Online final : public Link {
         auto id=data.at("src").get<std::string>();
         if(!registered)return;
         if(host){
-            if(id.size()!=42||id.compare(0,10,"rv-client-")||id.find_first_not_of("0123456789abcdef",10)!=id.npos)return;
+            if((id.size()!=42&&id.size()!=34)||id.compare(0,10,"rv-client-")||id.find_first_not_of("0123456789abcdef",10)!=id.npos)return;
         }else if(id!=room)return;
         auto it=peers.find(id);
         if(type=="EXPIRE"&&!host){
@@ -217,8 +217,15 @@ class Online final : public Link {
             socket->send(Json{{"dst",dst},{"type",type},{"payload",std::move(body)}}.dump());
         };
         if(!p.announced){
-            sendJson(host?"ANSWER":"OFFER",{{"sdp",{{"type",host?"answer":"offer"},{"sdp",fullSdp}}},
-                {"label",p.connection},{"serialization","raw"},{"reliable",false},{"browser","Revline"}});
+            // Only the initiator declares data-channel options. An ANSWER
+            // acknowledges the existing connection, without creating another.
+            Json body={{"sdp",{{"type",host?"answer":"offer"},{"sdp",fullSdp}}},{"browser","Revline"}};
+            if(!host){
+                body["label"]=p.connection;
+                body["serialization"]="raw";
+                body["reliable"]=false;
+            }
+            sendJson(host?"ANSWER":"OFFER",std::move(body));
             trace(candidates.empty()?"SDP sent, no candidates":"SDP sent with candidates");
             p.sent=candidates.size();
             p.announced=true;
@@ -274,6 +281,15 @@ class Online final : public Link {
             if((ch&&ch->isClosed())||phase==rtc::PeerConnection::State::Failed||
                phase==rtc::PeerConnection::State::Closed||now-p.seen>(open?6s:9s)){
                 trace(p.pc->remoteDescription()?"Peer expired after remote SDP":"Peer expired without remote SDP");
+                // A stale signaling route cannot be fixed by replacing ICE alone.
+                // Retry once with a fresh, compact guest endpoint. Keep the
+                // original first attempt for older hosts that require 42 bytes.
+                if(!host&&!p.opened&&!p.pc->remoteDescription()&&endpoint.size()==42){
+                    endpoint="rv-client-"+token().substr(0,24);
+                    session=token();
+                    socket.reset();registered=false;retry=now+500ms;offline=now;
+                    trace("Refreshing unanswered guest route");
+                }
                 iter=peers.erase(iter);
                 if(!host){state("Reconnecting to room");redial=now+500ms;}
                 continue;
