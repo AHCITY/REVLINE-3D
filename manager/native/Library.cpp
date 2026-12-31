@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "StaticMesh.h"
 #include "ModDiagnostic.h"
 #include "Profiles.h"
 #include "ContentSync.h"
@@ -213,7 +214,7 @@ void extract(const fs::path& archive,const fs::path& target) {
         if (stat.m_is_directory) { mkdirSafe(out); continue; }
         auto size=stat.m_uncomp_size;
         auto ext=lower(out.extension().u8string());
-        size_t limit=image(name)?12*MiB:ext==".obj"?8*MiB:2*MiB;
+        size_t limit=image(name)?12*MiB:(ext==".obj"||median::binaryModel(ext))?8*MiB:2*MiB;
         require(size<=budget&&size<=limit,"ZIP exceeds safe expansion limits.");
         budget-=size;
         mkdirSafe(out.parent_path());
@@ -237,6 +238,8 @@ void findPackages(const fs::path& dir,std::vector<fs::path>& files,int depth,int
 }
 fs::path wrapObject(const fs::path& file,const fs::path& dir) {
     auto data=read(file,8*MiB);
+    auto ext=lower(file.extension().u8string());
+    if(median::binaryModel(ext))data=median::staticObject(ext,data);
     std::istringstream rows(data);
     double half=0,front=0,rear=0,roof=0;
     for(std::string line;std::getline(rows,line);){
@@ -280,7 +283,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         extract(input,temp.dir/"extract");
         findPackages(temp.dir/"extract",manifests,0,count);
     } else if (ext==".ini") { manifests.push_back(input); single=true; }
-    else if (ext==".obj") manifests.push_back(wrapObject(input,temp.dir/"object"));
+    else if (ext==".obj"||median::binaryModel(ext)) manifests.push_back(wrapObject(input,temp.dir/"object"));
     else throw std::runtime_error("Choose a ZIP, package folder, INI or vehicle OBJ.");
     require(!manifests.empty()&&manifests.size()<=median::maxActivePackages,"No packages or too many packages in one import.");
     Names ids;
@@ -310,7 +313,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         if(!p.icon.empty()) expect(p.icon);
         for(auto& [key,value]:p.manifest.entries) {
             if(key.rfind("audio.",0)==0)expect(value);
-            if(key=="render.skybox")expect(value);
+            if(key=="render.skybox"||key=="render.garage")expect(value);
             if(key=="map.lamps"){auto parts=split(value,',');if(parts.size()==2)expect(parts.back());}
             if(key=="prop") expect(split(value,',').at(0));
             if(auto file=median::cockpitAsset(key,value);!file.empty())expect(file);
@@ -336,7 +339,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
             auto ref=needed.find(folded);
             if(ref!=needed.end()) require(ref->second==name,"Filename case mismatch: "+name);
             bool picture=ref!=needed.end()&&image(name);
-            bool model=suffix==".obj"&&(!single||ref!=needed.end());
+            bool model=(suffix==".obj"||median::binaryModel(suffix))&&(!single||ref!=needed.end());
             bool sound=suffix==".wav"&&ref!=needed.end();
             if(!picture&&!model&&!sound&&!(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
             require(seen.insert(folded).second,"Duplicate filename: "+name);

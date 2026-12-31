@@ -74,24 +74,44 @@ void appearance(float x,float w,float h){
     }
     label(x,87,"Appearance",28,white,true);
     if(action("preferences",x+174,84,148,34,"Preferences","settings",rail,accentInk))showPreferences=true;
-    if(action("wall",x+330,84,112,34,"Wallpaper","",rail,accentInk))ui::OpenPopup("Wallpaper");
+    if(action("wall",x+330,84,112,34,"Wallpaper","",surface,accentInk))ui::OpenPopup("Wallpaper");
     bool chooseWall=false,resetWall=false,saveOpacity=false;
+    ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(18,16));
+    ui::PushStyleVar(ImGuiStyleVar_ItemSpacing,pt(10,9));
     if(ui::BeginPopup("Wallpaper")){
-        ui::TextUnformatted("Background image");
-        ui::SetNextItemWidth(265*scale);
-        ui::SliderInt("##opacity",&opacity,0,100,"Opacity %d%%");
+        ui::TextUnformatted("Workspace wallpaper");
+        ui::Separator();
+        ui::TextDisabled("PNG / JPEG / WebP / GIF / BMP");
+        chooseWall=ui::Button(wallpaper.id?"Change image":"Choose image",pt(190,36));ui::SameLine();
+        ui::BeginDisabled(!wallpaper.id);
+        resetWall=ui::Button("Reset",pt(100,36));
+        ui::Separator();
+        ui::SetNextItemWidth(300*scale);
+        if(ui::SliderInt("##wallpaper",&opacity,0,100,"Image strength   %d%%"))styleDirty=true;
         saveOpacity=ui::IsItemDeactivatedAfterEdit();
-        chooseWall=ui::Button("Import image",pt(154,34));ui::SameLine();
-        resetWall=ui::Button("Reset",pt(111,34));
+        ui::SetNextItemWidth(300*scale);
+        ui::SliderInt("##panels",&panelOpacity,0,100,"Panel opacity   %d%%");
+        bool saveStyle=ui::IsItemDeactivatedAfterEdit();
+        if(ui::Checkbox("Custom text color",&useWallText))saveStyle=styleDirty=true;
+        if(useWallText){
+            ui::SetNextItemWidth(300*scale);
+            if(ui::ColorEdit3("##wallInk",wallText,ImGuiColorEditFlags_DisplayHex))styleDirty=true;
+            saveStyle|=ui::IsItemDeactivatedAfterEdit();
+            ui::TextDisabled("Color adapts for contrast.");
+        }
+        ui::EndDisabled();
+        if(saveStyle)localAsset("wall-style",std::to_string(panelOpacity)+" "+std::to_string(useWallText)+" "+
+            std::to_string(wallText[0])+" "+std::to_string(wallText[1])+" "+std::to_string(wallText[2]));
         if(chooseWall||resetWall)ui::CloseCurrentPopup();
         ui::EndPopup();
     }
+    ui::PopStyleVar(2);
     if(saveOpacity)localAsset("opacity",std::to_string(opacity));
     if(chooseWall)pick(false,"@wall");
     if(resetWall){
         fs::remove(lib.home/"wallpaper.img");fs::remove(lib.home/"opacity");opacity=35;
         if(wallpaper.id)glDeleteTextures(1,&wallpaper.id);
-        wallpaper.id=0;
+        wallpaper.id=0;panelOpacity=78;useWallText=false;styleDirty=true;fs::remove(lib.home/"wall-style");
     }
     if(action("reset",x+w-332,84,98,34,"Reset","refresh",bg,muted))setTheme(Theme{});
     if(action("import",x+w-226,84,108,34,"Import","download"))pick(false,"@theme");

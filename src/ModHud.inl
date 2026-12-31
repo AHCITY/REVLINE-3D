@@ -31,6 +31,10 @@ void Interface::modHud(const RunView& r) const {
             double n=e.conditionSlot>=0?popupState.items[e.conditionSlot].local:numeric(e.condition);
             if(n<e.low||n>e.high)continue;
         }
+        if(!e.second.empty()){
+            double n=e.secondSlot>=0?popupState.items[e.secondSlot].local:numeric(e.second);
+            if(n<e.secondLow||n>e.secondHigh)continue;
+        }
         const auto box=e.bounds(width_,height_);
         const float x=box.x,y=box.y,w=box.w,h=box.h;
         auto c=e.rgba;const auto& f=e.field;
@@ -108,6 +112,6 @@ void Interface::modHud(const RunView& r) const {
         else s=fixed(v,f=="distance"||f=="load"||f=="long_g"||f=="steer"||f=="impact"||f=="slip"||f=="lane_offset"||f=="combo"?2:0);
         int face=h>32*scale?2:1;
         float size=h*std::min(1.f,w/std::max(1.f,measure(s,h,face)));
-        text(x,y+(h-size)*.5f,s,size,c,face);
+        text(e.centered?x+.5f*(w-measure(s,size,face)):x,y+(h-size)*.5f,s,size,c,face);
     }
 }

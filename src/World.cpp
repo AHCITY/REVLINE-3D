@@ -662,13 +662,18 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         heading+=neckLook_*.025f;
         tilt+=.010f*neckLong_+neckShock_*.012f*std::cos(time_*25);
     }
+    if(view.garage&&content.studioMesh){
+        side=content.studioSide;ahead=content.studioAhead;height=content.studioHeight;
+        tilt=std::atan2(content.studioTarget-height,std::hypot(side,ahead));
+    }
     cameraOrigin_=view.s;
     cameraOriginX_=roadCenter(view.s);
     eyeX_=cameraOriginX_+view.lateral+ahead*std::sin(heading)+side*std::cos(heading);
     eyeS_=view.s+ahead*std::cos(heading)-side*std::sin(heading);
     eyeY_=height+shake*.15f;
     yaw_=view.showroom?heading+.59f:view.garage?heading+.32f:view.menu?heading-.095f:heading;
-    if(chase) yaw_+=std::atan2(-side,-ahead);
+    if(view.garage&&content.studioMesh)yaw_=heading+std::atan2(-side,-ahead)+(content.studioRight?.19f:-.19f);
+    else if(chase) yaw_+=std::atan2(-side,-ahead);
     const float roll=index==1?-.006f*neckSide_:(index==0||view.menu)?0:-.008f*view.steer*pace;
     pitch_=(cut||step==0) ? tilt : blend(pitch_,tilt,tracking);
     roll_=cut ? roll : blend(roll_,roll,tracking);
@@ -1374,7 +1379,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     updateCamera(view);
     const int quality=std::clamp(view.quality,0,3);
     loadTextures(quality);loadSky();
-    night_=nightAt(view.s);
+    night_=view.garage&&content.studioMesh?content.studioNight:nightAt(view.s);
     rain_=view.weather&&content.precipitation==0 ? rainAt(view.s) : 0.0f;
     if(view.weather&&content.storm>0)night_=std::min(1.f,night_+content.storm*.45f);
     // Integrate travel per viewport. Multiplying elapsed time by current speed
@@ -1429,7 +1434,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     glRotatef(-roll_*180/pi,0,0,1);
     glRotatef(-pitch_*180/pi,1,0,0);
     glRotatef(yaw_*180/pi,0,1,0);
-    drawSky(view);
+    if(!(view.garage&&content.studioMesh))drawSky(view);
     glTranslatef(-static_cast<float>(eyeX_-cameraOriginX_),-eyeY_,-trackZ(eyeS_,view.s));
 
     glEnable(GL_FOG);
@@ -1443,6 +1448,18 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     instances.beginFrame(quality>=2&&view.instancing);
     graphics.begin(view,width,height);
     if(ultra.enable(quality==3))ultra.frame(night_,rain_,districtWeight(view.s,isHarbor));
+    if(view.garage&&content.studioMesh){
+        glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT);
+        glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glDisable(GL_FOG);
+        glPushMatrix();glTranslatef(view.lateral,0,0);
+        glRotatef(-float(roadHeading(view.s)*180/pi),0,1,0);
+        glBegin(GL_TRIANGLES);
+        for(auto& t:*content.studioMesh){
+            color(shade(hexRgb(t.rgb==0x1000000?0x85888b:t.rgb&0xffffff),(t.rgb&0x2000000)?1.f:t.shade*(1-.65f*night_)));
+            for(auto p:t.v)point(p.x,p.y,p.z);
+        }
+        glEnd();glPopMatrix();glPopAttrib();return;
+    }
     drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
 }

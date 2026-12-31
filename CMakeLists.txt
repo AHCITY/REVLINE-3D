@@ -48,6 +48,16 @@ install(FILES "${sdlsdk_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME SDL
 add_library(rev_core STATIC src/Simulation.cpp src/Team.cpp src/Snapshot.cpp
   src/Route.cpp src/Content.cpp src/ContentSync.cpp src/Manifest.cpp src/Profile.cpp src/Paths.cpp)
 target_include_directories(rev_core PUBLIC src)
+FetchContent_Declare(rv_fbx GIT_REPOSITORY https://github.com/ufbx/ufbx.git
+  GIT_TAG 29903ab594e6c569e41ec1bf683aff23a5356116 SOURCE_SUBDIR unused)
+FetchContent_Declare(rv_gltf GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+  GIT_TAG 85cd62382dfea638278962690cf515023f33ed00 SOURCE_SUBDIR unused)
+FetchContent_MakeAvailable(rv_fbx rv_gltf)
+add_library(rev_mesh STATIC src/StaticMesh.cpp "${rv_fbx_SOURCE_DIR}/ufbx.c")
+target_include_directories(rev_mesh PRIVATE "${rv_fbx_SOURCE_DIR}" "${rv_gltf_SOURCE_DIR}")
+target_link_libraries(rev_core PUBLIC rev_mesh)
+install(FILES "${rv_fbx_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME ufbx.txt COMPONENT Player)
+install(FILES "${rv_gltf_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME cgltf.txt COMPONENT Player)
 if(WIN32)
   target_link_libraries(rev_core PRIVATE SDL3::SDL3)
 endif()

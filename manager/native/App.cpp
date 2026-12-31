@@ -103,16 +103,18 @@ struct Texture {
 struct App {
     LiveryView wrapView;
     Texture wallpaper;
-    int opacity=35;
+    int opacity=35,panelOpacity=78;
+    float wallText[3]{.88f,.95f,1.f};
+    bool useWallText=false;
     void localAsset(const char* name,const std::string& bytes){
         Temporary temp(lib.home);
         write(temp.dir/name,bytes);
         require(median::replaceFile(temp.dir/name,lib.home/name),"Unable to save personal media.");
     }
     void background(const std::string& data,bool save){
-        auto img=decode((const unsigned char*)data.data(),data.size(),2560);
+        auto img=decode((const unsigned char*)data.data(),data.size(),4096);
         if(save)localAsset("wallpaper.img",data);
-        wallpaper.set(img);
+        wallpaper.set(img);styleDirty=true;
     }
     bool editingWrap=false;
     Library& lib;
@@ -141,6 +143,14 @@ struct App {
         auto& io=ui::GetIO();
         try{
             if(plain(lib.home/"wallpaper.img"))background(read(lib.home/"wallpaper.img",32<<20),false);
+            if(plain(lib.home/"wall-style")){
+                std::istringstream prefs(read(lib.home/"wall-style",128));
+                int panel=78;bool custom=false;float r=0,g=0,b=0;
+                if(prefs>>panel>>custom>>r>>g>>b&&r>=0&&r<=1&&g>=0&&g<=1&&b>=0&&b<=1){
+                    panelOpacity=std::clamp(panel,0,100);useWallText=custom;
+                    wallText[0]=r;wallText[1]=g;wallText[2]=b;
+                }
+            }
             if(plain(lib.home/"opacity"))opacity=std::clamp(std::stoi(read(lib.home/"opacity",8)),0,100);
         }catch(const std::exception& e){SDL_Log("Personal background skipped: %s",e.what());}
         io.IniFilename=nullptr;
@@ -181,12 +191,12 @@ struct App {
         dialog=std::make_shared<Dialog>();
         dialog->update=expected;
         auto ctx=new std::shared_ptr<Dialog>(dialog);
-        static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj"}};
+        static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj;glb;fbx"}};
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
         static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch;patch"}};
         static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery or ZIP","rvlivery;zip"}};
-        static const SDL_DialogFileFilter music[]={{"Background music","mp3;wav;ogg;flac"}},wall[]={{"Background","png;jpg;jpeg;bmp"}};
+        static const SDL_DialogFileFilter music[]={{"Background music","mp3;wav;ogg;flac"}},wall[]={{"Background","png;jpg;jpeg;bmp;webp;gif"}};
         if(expected=="@music"||expected=="@wall")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@music"?music:wall,1,nullptr,false);
         else if(expected.rfind("@side",0)==0||expected=="@png"||expected=="@wrap"||expected=="@template")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@wrap"?design:artwork,1,nullptr,false);
         else if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
@@ -354,7 +364,7 @@ struct App {
     }
     void rect(float x,float y,float w,float h,ImU32 color,float r=0) {
         if(wallpaper.id&&opacity&&w>=24&&h>=20&&(color==rail||color==bg||color==surface||color==highlight||color==hoverTint))
-            color=(color&0x00ffffffu)|((theme.light?205u:192u)<<24);
+            color=(color&0x00ffffffu)|(unsigned(panelOpacity*255/100)<<24);
         ui::GetWindowDrawList()->AddRectFilled(pt(x,y),pt(x+w,y+h),color,r*scale);
     }
     void image(Texture& tex,float x,float y,float w,float h,ImU32 tint=IM_COL32_WHITE) {

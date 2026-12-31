@@ -954,11 +954,13 @@ void Game::frame(const RoadView& view,bool benchmark) {
         }
     }
     if(!view.menu&&view.camera==1)vehicles_.wings(visibleTraffic_,view.s,view.lateral,view.yaw,0,0);
+    const bool studio=view.garage&&content.studioMesh;
+    if(studio)visibleTraffic_.clear();
     world_.draw(view,desktop_.width,desktop_.height);
     const float night=world_.night();
     const bool lights=view.menu?night>.32f:beams(night);
     vehicles_.setMotion(view.menu?BodyMotion{}:motion_,lights,!view.menu&&flashTime_>0);
-    world_.reflect(view,visibleTraffic_,vehicles_);
+    if(!studio)world_.reflect(view,visibleTraffic_,vehicles_);
     if(lights) vehicles_.headlights(view.s,view.lateral,view.yaw,night,&visibleTraffic_);
     vehicles_.beginCars(night);
     for(const auto& car:visibleTraffic_) {
@@ -978,7 +980,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         vehicles_.draw(own,view.s,night,view.quality,true,view.steer,false,!view.menu&&camera==2);
     }
     glDisable(GL_TEXTURE_2D);
-    world_.atmosphere(view);
+    if(!studio)world_.atmosphere(view);
     if(camera==0)visibleTraffic_.push_back(own);
     world_.precipitation(view,visibleTraffic_);
     if(camera==0)visibleTraffic_.pop_back();
@@ -1025,6 +1027,7 @@ void Game::render(float dt) {
     if(!haveRun_) {
         view.menu=true; view.garage=screen_==Screen::Garage||screen_==Screen::Seat; view.s=view.garage?410.:demoS_; view.lateral=laneX(2); view.speed=42;
         view.camera=0;view.showroom=showroom_;
+        if(view.garage&&content.studioMesh)view.weather=false;
     } else {
         const auto& p=sim_.player;
         const double t=screen_==Screen::Driving ? std::clamp(accumulator_/kStep,0.0,1.0) : 1.0;
@@ -1064,7 +1067,7 @@ void Game::audio() {
     a.offRoad=sim_.player.offRoad;
     a.horn=screen_==Screen::Driving&&hornTime_>0;
     a.classic=profile_.settings.classicAudio;
-    a.voice=engineVoice(content.player);
+    a.voice=engineVoice(content.player);a.engineClip=content.player.engineClip;
     a.localHorn=a.horn;
     a.lateral=sim_.player.lateralG;
     if(soloIndicator_.side)a.indicator=soloIndicator_.age;
@@ -1099,7 +1102,7 @@ void Game::audio() {
             const auto& p=racer.player;
             auto& seat=scene.seats[i];
             seat=a;
-            seat.voice=engineVoice(models_[i]);
+            seat.voice=engineVoice(models_[i]);seat.engineClip=models_[i].engineClip;
             seat.camera=static_cast<Camera>(state_[i].camera);
             seat.driving=screen_==Screen::Driving&&!racer.finished&&!racer.crashed;
             seat.rpm=p.rpm;seat.speed=p.speed;seat.load=p.load;seat.gear=p.gear;
@@ -1144,7 +1147,7 @@ void Game::audio() {
         a.peerRpm[lead]=0;
         a.localHorn=state_[lead].horn>0;
         a.indicator=state_[lead].indicator.side?state_[lead].indicator.age:-1.f;
-        a.voice=engineVoice(models_[lead]);
+        a.voice=engineVoice(models_[lead]);a.engineClip=models_[lead].engineClip;
         a.lateral=r.player.lateralG;
         a.rain=(networkDrive_?net_.weather:profile_.settings.weather)?content.condition(r.player.s,true):0.f;
         if(!a.classic)for(int i=0;i<team_.count;++i) {

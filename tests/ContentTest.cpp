@@ -1,4 +1,5 @@
 #include "ContentSync.h"
+#include "StaticMesh.h"
 #include "Simulation.h"
 #include <chrono>
 #include <stdexcept>
@@ -14,6 +15,37 @@ int main() {
     auto root=fs::temp_directory_path()/("revline-content-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if(!fs::create_directory(root)) return 1;
     try {
+        // Minimal, self-contained static triangles with no external files.
+        std::string json=R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0,"translation":[1,2,3]}]})";
+        while(json.size()%4)json+=' ';
+        auto word=[](uint32_t n){return std::string(reinterpret_cast<char*>(&n),4);};
+        float triangle[]={0,0,0,1,0,0,0,1,0};
+        auto glb="glTF"+word(2)+word(64+json.size())+word(json.size())+"JSON"+json+word(36)+word(0x004e4942)+std::string(reinterpret_cast<char*>(triangle),36);
+        CHECK(staticObject("test.glb",glb).find("v 1 2 3")!=std::string::npos);
+        std::string fbx=R"(; FBX 7.4.0 project file
+FBXHeaderExtension: {
+ FBXVersion: 7400
+}
+Objects: {
+ Geometry: 1, "Geometry::Test", "Mesh" {
+  Vertices: *9 { a: 0,0,0,1,0,0,0,1,0 }
+  PolygonVertexIndex: *3 { a: 0,1,-3 }
+ }
+ Model: 2, "Model::Test", "Mesh" {
+  Version: 232
+ }
+}
+Connections: {
+ C: "OO",1,2
+ C: "OO",2,0
+}
+)";
+        CHECK(staticObject("test.fbx",fbx).find("f -3 -2 -1")!=std::string::npos);
+        for(auto name:{"x.fbx","x.glb"}){
+            bool rejected=false;
+            try{staticObject(name,"broken");}catch(const std::exception&){rejected=true;}
+            CHECK(rejected);
+        }
         const auto make=[&](std::string id,std::string config) {
             fs::create_directories(root/id);
             std::ofstream(root/id/"mod.ini")<<"api=2\nid="<<id<<"\nversion=1.2.0\ngame=>=2.0.0 <3.0.0\n"<<config<<"\n";
@@ -44,8 +76,8 @@ int main() {
             road("capabilities=map\nmap.lamps=invalid",false);
             road("capabilities=graphics\nrender.skybox=../missing.png",false);
             std::ofstream(root/"third"/"sky.obj")<<"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
-            road("capabilities=graphics,map\nrender.skybox=sky.obj\nmap.lamps=auto,sky.obj");
-            CHECK(content.skyMesh&&content.lampMesh);
+            road("capabilities=graphics,map\nrender.garage=sky.obj\nrender.studio=-3,-5,2,1,.4,right\nrender.skybox=sky.obj\nmap.lamps=auto,sky.obj");
+            CHECK(content.skyMesh&&content.lampMesh&&content.studioMesh&&content.studioRight);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);
@@ -170,7 +202,7 @@ int main() {
             make(id,model+(id==std::string("quick")?
                 "vehicle.power=1.35\nfinish.steering=classic\nfinish.cluster=digital\nfinish.accessory=gauge\n"
                 "finish.wheel=000000\nfinish.ambient=623AF6\nfinish.rim_color=ECECEC\nfinish.underglow=13579A\n"
-                "finish.stance=-0.045\nfinish.lamp_width=1.15\nfinish.tire_width=0.85\nfinish.lamp_shape=round":
+                "finish.stance=-0.045\nfinish.camber=-4\nfinish.rear_lamp_z=-0.12\nfinish.lamp_width=1.15\nfinish.tire_width=0.85\nfinish.lamp_shape=round":
                 "vehicle.power=0.75"));
             fs::copy_file(fs::path("mods")/"sprint.gt"/"sprint.obj",root/id/"sprint.obj");
         }
@@ -187,17 +219,25 @@ int main() {
         std::ofstream(root/"panel"/"click.wav",std::ios::binary)<<wav;
         CHECK(mount("panel\n")==Digest{}&&content.fullHud&&content.elements.size()==2);
         for(auto& clip:content.samples)CHECK(clip.size()==2400&&clip[480]==.25f);
-        make("hudcontrols","capabilities=hud\n"
+        make("enginecar","capabilities=vehicle,audio\naudio.engine=motor.wav\n"+model.substr(model.find("car=")));
+        fs::copy_file(root/"quick"/"sprint.obj",root/"enginecar"/"sprint.obj");
+        std::ofstream(root/"enginecar"/"motor.wav",std::ios::binary)<<wav;
+        mount("enginecar\ntour\n");
+        CHECK(content.engines.size()==1&&content.samples[0].empty()&&content.player.engineClip==-1);
+        CHECK(content.garage.at(1).car.engineClip==0&&content.garage.at(2).car.engineClip==-1);
+        fs::create_directories(root/"hudcontrols");
+        std::ofstream(root/"hudcontrols"/"mod.ini")<<"api=3\nid=hudcontrols\nversion=1.2.0\ncapabilities=hud\n"
             "element=popup@tr,glass,-,20,30,240,198,102137,230,1\n"
-            "element=hud,text,mph,64,120,100,36,ffaa55,255,1,local.imperial,1,1\n"
+            "element=hud,text_center,mph,64,120,100,36,ffaa55,255,1,local.imperial,1,1,speed,50,200\n"
             "element=popup@tr,toggle,local.imperial,30,50,200,36,ffffff,255,1\n"
             "element=popup@tr,slider,master,30,100,200,40,ffffff,255,1\n"
-            "element=popup@tr,button,close,30,150,200,36,ffffff,255,1");
+            "element=popup@tr,button,close,30,150,200,36,ffffff,255,1";
         make("second","capabilities=hud\n"
             "element=popup@bl,slider,local.imperial,12,30,200,56,ffffff,255,1\n"
             "element=hud,bar,local.imperial,60,80,150,15,ffaa55,255,100");
         CHECK(mount("hudcontrols\nsecond\n")==Digest{}&&content.elements.size()==7);
         const auto& controls=content.elements;
+        CHECK(controls[1].centered&&controls[1].second=="speed");
         CHECK(controls[1].conditionSlot==2&&controls[2].fieldSlot==2&&controls[6].fieldSlot==5);
         auto corner=controls[0].bounds(1920,720);
         CHECK(corner.x==1660&&corner.y==30&&corner.w==240&&corner.h==198);
@@ -217,6 +257,7 @@ int main() {
         CHECK(quick.cluster==CarModel::Cluster::Digital&&quick.steering==CarModel::Steering::Classic);
         CHECK(quick.accessory==CarModel::Accessory::Gauge&&quick.wheel==0&&quick.ambient==0x623AF6);
         CHECK(quick.rimColor==0xECECEC&&quick.underglow==0x13579A&&quick.roundLamps);
+        CHECK(quick.camber==-4&&quick.rearLampZ==-.12f);
         CHECK(quick.stance==-.045f&&quick.tireWidth==.85f&&quick.lampWidth==1.15f);
         CHECK(slow.cluster==CarModel::Cluster::Default&&slow.ambient>0xffffff&&!slow.roundLamps);
         CHECK(quick.tuning.resolve(content.tune).brake==.9f);

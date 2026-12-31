@@ -141,7 +141,7 @@ private:
     float click_{}, clickPhase_{};
     double cursor_[4]{0,0,0,1e9};
     float sample(int i,float rate=1){
-        const auto& clip=content.samples[i];
+        const auto& clip=i==0&&size_t(targets_.engineClip)<content.engines.size()?content.engines[targets_.engineClip]:content.samples[i];
         auto& pos=cursor_[i];
         if(clip.empty()||pos>=clip.size())return 0;
         size_t j=size_t(pos);
@@ -157,6 +157,7 @@ private:
 };
 
 void Mixer::controls(const SoundState& state) {
+    if(targets_.engineClip!=state.engineClip)cursor_[0]=0;
     targets_ = state;
     targets_.rpm = range(state.rpm, 700, 9400);
     targets_.load = unit(state.load);
@@ -441,7 +442,7 @@ void Mixer::render(Block& block,MixBuffer* sum,float gain,float pan) {
         if (menu_ > .001f) music(mix, menu_);
         // Additive, predecoded sample layers in both mixer presets.
         if(amount_>.0001f){
-            if(!content.samples[0].empty())mix.centre(sample(0,range(rpm_/3600.f,.35f,2.6f))*amount_*engine_*(.13f+.14f*load_));
+            if(targets_.engineClip>=0||!content.samples[0].empty())mix.centre(sample(0,range(rpm_/3600.f,.35f,2.6f))*amount_*engine_*(.13f+.14f*load_));
             if(!content.samples[1].empty())mix.pan(sample(1,range(1+targets_.trafficClosing*.008f,.55f,1.5f))*targets_.trafficVolume*trafficGain_*amount_*.35f,trafficPan_);
             if(!content.samples[2].empty())mix.centre(sample(2)*targets_.effects*amount_*.13f*(1-.55f*cabin_));
         }

@@ -16,6 +16,7 @@ struct RoadSource {
 };
 struct SoundState {
     Voice voice{},peerVoice[4]{};
+    int engineClip=-1;
     float peerPan[4]{},peerGain[4]{},peerPitch[4]{};
     bool peerHorn[4]{},localHorn{},classic{};
     float shelter{},rain{},indicator{-1},lateral{};

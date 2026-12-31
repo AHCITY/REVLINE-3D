@@ -94,6 +94,11 @@ float menuWidth(Screen s) {
     if(s==Screen::Home) return 421;
     return s==Screen::Settings||s==Screen::Display||s==Screen::ConfirmDisplay ? 535 : 435;
 }
+float menuLeft(float width,Screen screen){
+    const float margin=std::max(45.f,width*.058f);
+    return screen==Screen::Garage&&content.studioMesh&&content.studioRight?
+        std::max(margin,width-margin-menuWidth(screen)):margin;
+}
 int settingsGroup(const MenuView& m,int i) {
     if(m.screen==Screen::Settings)return i<3?0:i<6?1:i<8?2:3;
     if(m.screen==Screen::Vehicle&&m.rows.size()>=13)return i<3?0:i<7?1:i<11?2:3;
@@ -246,19 +251,19 @@ static float garageSpan(const Row& row){return row.title=="Car"?300.f:180.f;}
 int Interface::clickDirection(const MenuView& m,int px) const {
     const auto& row=m.rows[m.focus];
     if(!row.adjustable) return 1;
-    const float rightEdge=std::max(45.f,width_*.058f)+menuWidth(m.screen)-14;
+    const float rightEdge=menuLeft(width_,m.screen)+menuWidth(m.screen)-14;
     const float left=rightEdge-(m.screen==Screen::Garage?garageSpan(row):measure("<  "+row.value+"  >",19,1));
     const float x=px/scale_;
     return x>left-10&&x<(left+rightEdge)*.5f ? -1:1;
 }
 
 int Interface::volumeAt(const MenuView& m,int px) const {
-    float t=(px/scale_-std::max(45.f,width_*.058f)-menuWidth(m.screen)+263)/140.f;
+    float t=(px/scale_-menuLeft(width_,m.screen)-menuWidth(m.screen)+263)/140.f;
     return t<0||t>1?-1:int(std::round(t*100));
 }
 int Interface::hit(const MenuView& m,int px,int py) const {
     const float x=px/scale_, y=py/scale_-(height_-720)*.5f;
-    const float left=std::max(45.f,width_*.058f);
+    const float left=menuLeft(width_,m.screen);
     if(x<left||x>left+menuWidth(m.screen)) return -1;
     for(int i=0;i<static_cast<int>(m.rows.size());++i) {
         const float dy=y-rowOffset(m,i);
@@ -655,7 +660,7 @@ void Interface::hud(const RunView& r) const {
 
 void Interface::menu(const MenuView& m) const {
     begin();
-    const float x=std::max(45.f,width_*.058f), y=(height_-720)*.5f, rightEdge=width_-x;
+    const float x=menuLeft(width_,m.screen), y=(height_-720)*.5f, rightEdge=width_-std::max(45.f,width_*.058f);
     const float w=menuWidth(m.screen);
     rect(0,0,width_,height_,m.screen==Screen::Home||m.screen==Screen::Garage||m.screen==Screen::Seat ? 0x060e1818 : 0x060e1887);
     gradient(0,0,std::min(width_,x+w+425),height_,0x07131dfd,0x07131d00);

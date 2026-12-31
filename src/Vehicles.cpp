@@ -616,7 +616,7 @@ TailLights rearLights(const Shape& sh,bool truck,bool brake,const CarModel* mode
     Color c=model&&model->taillamp?rgbColor(model->taillamp):
         brake?Color{1,.13f,.11f}:Color{.82f,.13f,.12f};
     const float gain=model?(brake?1.25f:.8f):1.f;
-    return {truck?.465f:sh.rear-.24f,model?model->rearZ:2.194f,brake?.069f:.053f,
+    return {(truck?.465f:sh.rear-.24f)+(model?model->rearLampY:0),model?model->rearZ+model->rearLampZ:2.194f,(brake?.069f:.053f)*(model?model->lampHeight:1.f),
             {std::min(1.f,c.r*gain),std::min(1.f,c.g*gain),std::min(1.f,c.b*gain)}};
 }
 constexpr float lampCenter=.6075f;
@@ -627,21 +627,21 @@ void lamps(const Shape& sh, bool brake, bool front, float night, int signal, flo
     const Color red=rear.color;
     const Color white=model&&model->headlamp?rgbColor(model->headlamp):Color{.33f+night*.66f,.38f+night*.62f,.42f+night*.58f};
     for (float side : {-1.f,1.f}) {
-        const float mid=side*(lampCenter+(front&&model?model->lampOffset:0.f));
-        const float span=.1975f*(front&&model?model->lampWidth:1.f);
+        const float mid=side*(lampCenter+(model?model->lampOffset:0.f));
+        const float span=.1975f*(model?model->lampWidth:1.f);
         const float lo=mid-span,hi=mid+span;
         glBegin(GL_QUADS);
-        const float z=front?(model?-model->frontZ:-2.229f):rear.z;
-        const float y=front ? sh.hood-.192f : back;
+        const float z=front?(model?-model->frontZ+model->frontLampZ:-2.229f):rear.z;
+        const float y=front ? sh.hood-.192f+(model?model->frontLampY:0) : back;
         color(aero);
         quad({lo-.037f,y-.023f,z},{hi+.027f,y-.023f,z},{hi+.027f,y+.096f,z},{lo-.037f,y+.096f,z});
-        const float top=y+rear.height*(front&&model?model->lampHeight:1.f);
+        const float top=y+(front?(brake?.069f:.053f)*(model?model->lampHeight:1.f):rear.height);
         color(front ? white : red,model&&front?.4f+.6f*night:1.f);
-        if(front&&model&&model->roundLamps){
+        if(model&&model->roundLamps){
             for(float j:{-.47f,.47f})for(int n=0;n<16;++n){
                 auto point=[&](int i,float r){
                     float a=i*float(kPi/8);
-                    return V{mid+span*j+std::cos(a)*r,(top+y)*.5f+std::sin(a)*r,z-.005f};
+                    return V{mid+span*j+std::cos(a)*r,(top+y)*.5f+std::sin(a)*r,z+(front?-.005f:.005f)};
                 };
                 float radius=.044f*model->lampHeight;
                 quad(point(n,radius),point(n+1,radius),point(n+1,radius*.59f),point(n,radius*.59f));
@@ -1291,7 +1291,8 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
                     .41f+(player?motion_.lift:0)+x*std::sin(r)+h*std::cos(r),
                     y*std::sin(a)+z*std::cos(a),0);
             };
-            bulb(u.params,-lampCenter);bulb(u.light,lampCenter);
+            float center=lampCenter+(custom?model.lampOffset:0.f);
+            bulb(u.params,-center);bulb(u.light,center);
             Ultra::set(u.trim,sa*widthScale,ca*lengthScale,0,0);
             Ultra::set(u.tint,rear.color.r,rear.color.g,rear.color.b,
                 ultra.wet*open*(.75f+1.46f*night)*(car.braking?1.85f:1.f)*fade(82,24));
@@ -1470,6 +1471,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             glTranslatef(side*track,shape.tire,axle(ax)+(i==2?model.tandem/lengthScale:0));
             if(custom) glScalef(1/widthScale,1,1/lengthScale);
             if (ax<0 && player) glRotatef(-steer*(15.f-9.f*std::clamp(car.speed/42.f,0.f,1.f)),0,1,0);
+            if(custom)glRotatef(-side*model.camber,0,0,1);
             glRotatef(turn,1,0,0);
             glScalef(side*(custom?model.tireWidth:1.f),shape.tire,shape.tire);
             if(custom&&fine&&model.wheelMesh){

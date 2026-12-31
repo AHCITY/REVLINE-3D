@@ -56,6 +56,13 @@ void style(){
     primaryHover=tint(accentInk,white,.145f);
     selectedText=tint(accentInk,white,light?.19f:.15f);
     amber=color(light?"9A3819":"FFD375");
+    if(wallpaper.id&&opacity&&useWallText){
+        auto chosen=ui::ColorConvertFloat4ToU32({wallText[0],wallText[1],wallText[2],1});
+        float brightness=.2126f*wallText[0]+.7152f*wallText[1]+.0722f*wallText[2];
+        float blend=light?std::min(1.f,.24f/std::max(.01f,brightness)):std::min(1.f,.17f/std::max(.01f,1-brightness));
+        white=tint(white,chosen,blend);
+        muted=tint(surface,white,contrast?.96f:.88f);
+    }
     auto& s=ui::GetStyle();
     s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=9;s.ScrollbarRounding=5;
     s.FrameRounding=5;s.PopupRounding=7;s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;

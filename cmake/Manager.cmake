@@ -39,7 +39,18 @@ add_executable(RevlineManager WIN32 manager/native/App.cpp manager/native/Music.
   tests/ProfileChecks.cpp tests/WorkshopChecks.cpp tests/ManagerChecks.cpp)
 target_include_directories(RevlineManager PRIVATE manager/native ${CMAKE_CURRENT_BINARY_DIR} ${stb_SOURCE_DIR})
 target_compile_features(RevlineManager PRIVATE cxx_std_17)
-target_link_libraries(RevlineManager PRIVATE rev_render manager_gui manager_zip)
+# Link only the decoder. Keep upstream tools out of the default build.
+FetchContent_Declare(wallwebp
+  GIT_REPOSITORY https://github.com/webmproject/libwebp.git
+  GIT_TAG 4fa21912338357f89e4fd51cf2368325b59e9bd9
+  SOURCE_SUBDIR unused)
+FetchContent_MakeAvailable(wallwebp)
+foreach(tool ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO LIBWEBPMUX WEBPMUX EXTRAS)
+  set(WEBP_BUILD_${tool} OFF CACHE BOOL "" FORCE)
+endforeach()
+add_subdirectory("${wallwebp_SOURCE_DIR}" "${wallwebp_BINARY_DIR}" EXCLUDE_FROM_ALL)
+target_link_libraries(RevlineManager PRIVATE rev_render manager_gui manager_zip webpdecoder)
+install(FILES "${wallwebp_SOURCE_DIR}/COPYING" DESTINATION licenses RENAME WebP.txt COMPONENT Player)
 if(WIN32)
   target_link_options(RevlineManager PRIVATE -municode)
   target_sources(RevlineManager PRIVATE manager/native/Manager.rc)

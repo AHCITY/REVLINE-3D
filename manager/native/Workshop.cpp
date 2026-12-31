@@ -1,4 +1,5 @@
 #include "Workshop.h"
+#include "StaticMesh.h"
 #include "Content.h"
 #include "Paths.h"
 #include <miniz.h>
@@ -68,13 +69,13 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
     std::set<std::string> files;
     for(auto& [key,value]:m.entries) {
         if(auto file=median::cockpitAsset(key,value);!file.empty())files.insert(file);
-        if(key=="render.skybox"||key=="map.lamps"){
+        if(key=="render.skybox"||key=="render.garage"||key=="map.lamps"){
             auto comma=value.find(',');
             if(key=="map.lamps"&&comma==value.npos)continue;
             auto file=key=="map.lamps"?value.substr(comma+1):value;
             file.erase(0,file.find_first_not_of(" \t"));
             require(!file.empty()&&file[0]!='.'&&file.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==file.npos&&
-                (fs::path(file).extension()==".obj"||(key=="render.skybox"&&fs::path(file).extension()==".png")),"Expected a local sky or lamp asset");
+                (median::binaryModel(file)||fs::path(file).extension()==".obj"||(key=="render.skybox"&&fs::path(file).extension()==".png")),"Expected a local sky or lamp asset");
             files.insert(file);continue;
         }
         bool car=key=="car"||key=="player"||key.rfind("traffic.",0)==0;
@@ -91,7 +92,7 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
             require(name.size()<=64&&name.find_first_of(".-_")!=0&&
                     name.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")==name.npos,
                     "Invalid asset filename.");
-            if(!gallery) require(fs::path(name).extension()==(audio?".wav":".obj"),"Unexpected media extension.");
+            if(!gallery) require((!audio&&median::binaryModel(name))||fs::path(name).extension()==(audio?".wav":".obj"),"Unexpected media extension.");
             files.insert(name);
             if(!gallery) break;
         }

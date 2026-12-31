@@ -1,5 +1,6 @@
 #include "Paths.h"
 #include "ContentSync.h"
+#include "StaticMesh.h"
 #include <charconv>
 #include <algorithm>
 #include <cmath>
@@ -112,6 +113,11 @@ void setFinish(CarModel& model,const std::string& key,const std::string& v) {
     };
     if(field=="tandem"){model.tandem=bounded(2*model.tire+.04f,model.halfLength-model.tire-model.rear);return;}
     if(field=="stance") {model.stance=bounded(-.045,.045);return;}
+    if(field=="camber"){model.camber=bounded(-12,6);return;}
+    if(field=="front_lamp_y"){model.frontLampY=bounded(-.5,.5);return;}
+    if(field=="front_lamp_z"){model.frontLampZ=bounded(-.75,.75);return;}
+    if(field=="rear_lamp_y"){model.rearLampY=bounded(-.5,.5);return;}
+    if(field=="rear_lamp_z"){model.rearLampZ=bounded(-.75,.75);return;}
     if(field=="tire_width") {model.tireWidth=bounded(.85,1.18);return;}
     if(field=="lamp_offset") {model.lampOffset=bounded(-.05,.05);return;}
     if(field=="lamp_width") {model.lampWidth=bounded(.65,1.15);return;}
@@ -191,12 +197,13 @@ struct Loader {
 
     Mesh mesh(const std::string& name) {
         if(meshes.count(name)) return meshes.at(name);
-        require(name.size()>4&&name.substr(name.size()-4)==".obj","expected .obj");
+        const bool binary=binaryModel(name);
+        require(binary||(name.size()>4&&name.substr(name.size()-4)==".obj"),"Expected OBJ, GLB or FBX");
         const auto remaining=std::min(byteLimit-bytes,Usage::maxBytes-usage.bytes);
-        const auto raw=readFile(folder,name,std::min<size_t>(modern?8u<<20:2u<<20,remaining));
+        const auto raw=readFile(folder,name,std::min<size_t>(modern?8u<<20:2u<<20,remaining),binary);
         bytes+=raw.size(); usage.bytes+=raw.size();
         hashes.emplace(name,meshDigest(raw));
-        std::istringstream in(raw);
+        std::istringstream in(binary?staticObject(name,raw):raw);
         const int pointLimit=modern?120000:40000;
         std::vector<Vertex> points;
         auto data=std::make_shared<std::vector<Triangle>>();
@@ -311,10 +318,11 @@ struct Loader {
                 require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
         }
         const auto firstElement=next.elements.size();
-        bool resetStages=false,addedCar=false;
+        bool resetStages=false,addedCar=false,ownsPlayer=false;
+        std::vector<float> engineClip;
         for(const auto& [k,v]:m.entries) {
             if(k=="name"||k=="author"||k=="license") label(v,100);
-            else if(k=="player") {next.player=model(v);next.player.liveryKey=m.id+"-"+next.player.liveryKey;next.player.tuning=local;}
+            else if(k=="player") {ownsPlayer=true;next.player=model(v);next.player.liveryKey=m.id+"-"+next.player.liveryKey;next.player.tuning=local;}
             else if(k=="car") {
                 auto car=model(v);car.liveryKey=m.id+"-"+car.liveryKey;
                 car.tuning=local;
@@ -326,8 +334,20 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="render.garage"){
+                next.studioMesh=mesh(v);
+                require(next.studioMesh->size()<=32000,"Garage exceeds 32000 triangles");
+            }
+            else if(k=="render.studio"){
+                auto a=split(v,',');
+                require(a.size()==6&&(a[5]=="left"||a[5]=="right"),"Expected side,ahead,height,target,night,left/right");
+                next.studioSide=value(a[0],-20,20);next.studioAhead=value(a[1],-20,20);
+                require(std::hypot(next.studioSide,next.studioAhead)>=3,"Garage camera too close");
+                next.studioHeight=value(a[2],.2,12);next.studioTarget=value(a[3],0,4);
+                next.studioNight=value(a[4],0,1);next.studioRight=a[5]=="right";
+            }
             else if(k=="render.skybox"){
-                if(v.size()>4&&v.substr(v.size()-4)==".obj"){
+                if(binaryModel(v)||(v.size()>4&&v.substr(v.size()-4)==".obj")){
                     next.skyMesh=mesh(v);
                     require(next.skyMesh->size()<=16000,"Sky mesh exceeds 16000 triangles");
                     next.skyImage.clear();
@@ -505,7 +525,8 @@ struct Loader {
                 require(v.size()>4&&v.substr(v.size()-4)==".wav","use a local .wav file");
                 auto raw=readFile(folder,v,std::min<size_t>(2u<<20,Usage::maxBytes-usage.bytes),true);
                 usage.bytes+=raw.size();
-                next.samples[i]=pcm(raw,v);
+                if(i==0)engineClip=pcm(raw,v);
+                else next.samples[i]=pcm(raw,v);
             }
             else if(k=="widget") {
                 auto a=split(v,',');
@@ -514,6 +535,13 @@ struct Loader {
                 next.widgets.push_back({a[0],value(a[1],0,1260),value(a[2],0,700),value(a[3],12,90),(color(a[4])<<8)|255});
             }
             // Other keys have already been checked by the shared schema.
+        }
+        if(!engineClip.empty()){
+            if(addedCar||ownsPlayer){
+                auto& owner=addedCar?next.garage.back().car:next.player;
+                owner.engineClip=int(next.engines.size());
+                next.engines.push_back(std::move(engineClip));
+            }else next.samples[0]=std::move(engineClip);
         }
         bindLocalFields(next,firstElement);
         // Manifest validation binds each finish to one model in this package.

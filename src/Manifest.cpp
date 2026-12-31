@@ -1,4 +1,5 @@
 #include "Manifest.h"
+#include "StaticMesh.h"
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -126,7 +127,7 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"map.lamps","map"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
@@ -151,7 +152,7 @@ std::string domain(const std::string& key) {
         if(name=="contact") return "physics";
         if(name=="trim"||name=="rims"||name=="headlamp"||name=="taillamp"||
            name=="underglow"||name=="rim_color"||name=="stance"||name=="tire_width"||
-           name=="lamp_offset"||name=="lamp_width"||name=="lamp_height"||name=="lamp_shape")
+           name=="camber"||name=="front_lamp_y"||name=="front_lamp_z"||name=="rear_lamp_y"||name=="rear_lamp_z"||name=="lamp_offset"||name=="lamp_width"||name=="lamp_height"||name=="lamp_shape")
             return "vehicle";
         if(!fleet&&(name=="cabin"||name=="steering"||name=="cluster"||name=="accessory"||
            name=="dash"||name=="upholstery"||name=="wheel"||name=="stitch"||
@@ -331,7 +332,7 @@ Manifest parseManifest(const std::string& text) {
                 }
                 if(!begins(key,"finish.socket.")){
                     auto file=cockpitAsset(key,value);
-                    check(token(file)&&file.size()>4&&file.substr(file.size()-4)==".obj","Expected local OBJ part.");
+                    check(token(file)&&file.size()>4&&(binaryModel(file)||file.substr(file.size()-4)==".obj"),"Expected local OBJ, GLB or FBX part.");
                 }
             }
             if(cockpit.count(key)){
@@ -342,8 +343,8 @@ Manifest parseManifest(const std::string& text) {
                           "Use finish.dash_item or finish.accessory, not both.");
                 }
                 auto file=cockpitAsset(key,value);
-                if(!file.empty())check(token(file)&&file.size()>4&&file.substr(file.size()-4)==".obj",
-                                       key+" requires a local .obj filename.");
+                if(!file.empty())check(token(file)&&file.size()>4&&(binaryModel(file)||file.substr(file.size()-4)==".obj"),
+                                       key+" requires a local OBJ, GLB or FBX filename.");
             }
             continue;
         }
@@ -359,6 +360,7 @@ Manifest parseManifest(const std::string& text) {
             // its settings through its single player claim.
             continue;
         }
+        if(key=="audio.engine"&&(car||player))continue;
         if(key!="car"&&key!="prop"&&key!="widget"&&key!="element") m.claims.insert(key);
     }
     if(m.api>=2) {

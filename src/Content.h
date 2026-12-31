@@ -62,6 +62,8 @@ struct CarModel {
     unsigned trim=0x1000000, headlamp=0, taillamp=0;
     float sideInset=0, frontInset=0, rearInset=0;
     unsigned underglow=0, rimColor=0;
+    int engineClip=-1;
+    float camber=0,frontLampY=0,frontLampZ=0,rearLampY=0,rearLampZ=0;
     float stance=0, tireWidth=1, lampOffset=0, lampWidth=1, lampHeight=1;
     bool roundLamps=false;
     enum class Steering { Default, Sport, Touring, Rally, Classic };
@@ -121,7 +123,7 @@ struct ModIdentity {
     Digest digest{};
 };
 struct HudElement {
-    static constexpr size_t maxItems=96;
+    static constexpr size_t maxItems=256;
     bool popup{};
     std::string kind,field;
     float x,y,w,h,limit;
@@ -130,7 +132,10 @@ struct HudElement {
     float low=0,high=0;
     // -1 is the near edge, 0 the original centered canvas, +1 the far edge.
     int anchorX{},anchorY{};
-    int fieldSlot=-1,conditionSlot=-1;
+    int fieldSlot=-1,conditionSlot=-1,secondSlot=-1;
+    std::string second;
+    float secondLow=0,secondHigh=0;
+    bool centered=false;
     bool interactive()const{return kind=="action"||kind=="toggle"||kind=="slider"||kind=="button";}
     struct Box {float x,y,w,h;};
     Box bounds(float width,float height)const{
@@ -165,6 +170,7 @@ struct Content {
     bool fullHud=false;
     // PCM is decoded and bounded before the audio device opens.
     std::array<std::vector<float>,4> samples;
+    std::vector<std::vector<float>> engines;
     Digest fingerprint{};
     std::vector<ModIdentity> sharedMods;
     std::map<std::string,std::string> sharedOwners;
@@ -187,7 +193,9 @@ struct Content {
         bool trees=true,city=true,relief=true,terrain=true,structures=true,lights=true;
     } scenery;
     std::string skyImage;
-    Mesh skyMesh,lampMesh;
+    Mesh skyMesh,lampMesh,studioMesh;
+    float studioSide=-3.58f,studioAhead=-5.35f,studioHeight=2.03f,studioTarget=.75f,studioNight=.1f;
+    bool studioRight=false;
     int streetLights=0;
     float roadGrip=1;
     int surfaceType=0;

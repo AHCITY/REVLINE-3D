@@ -33,6 +33,8 @@ void* allocatePixels(void* data,size_t bytes) {
 #define STBI_MALLOC(n) allocatePixels(nullptr,n)
 #define STBI_FREE(p) releasePixels(p)
 #define STBI_REALLOC(p,n) allocatePixels(p,n)
+#include <src/webp/decode.h>
+#define STBI_ONLY_GIF
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_BMP
@@ -187,6 +189,14 @@ static Image resizeRGBA(const unsigned char* pixels,int w,int h,int maxEdge,int 
 Image decode(const unsigned char* bytes,size_t count,int maxEdge) {
     int w,h,n;
     require(bytes&&count&&count<=32*1024*1024&&maxEdge>0&&maxEdge<=8192,"Invalid image size.");
+    if(count>=12&&!std::memcmp(bytes,"RIFF",4)&&!std::memcmp(bytes+8,"WEBP",4)){
+        require(WebPGetInfo(bytes,count,&w,&h)&&w>0&&h>0&&size_t(w)*h<=33554432,
+                "WebP is unreadable or exceeds 32 megapixels.");
+        std::vector<unsigned char> data(size_t(w)*h*4);
+        require(WebPDecodeRGBAInto(bytes,count,data.data(),data.size(),w*4)!=nullptr,
+                "Cannot decode WebP. Export a still image.");
+        return resizeRGBA(data.data(),w,h,maxEdge,1);
+    }
     require(stbi_info_from_memory(bytes,int(count),&w,&h,&n)&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16777216,
             "Image too large or unreadable.");
     auto pixels=std::unique_ptr<unsigned char,decltype(&stbi_image_free)>(

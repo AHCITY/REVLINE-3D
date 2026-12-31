@@ -15,11 +15,12 @@ void bindLocalFields(Content& next,size_t first){
     for(size_t i=first;i<v.size();++i){
         if(v[i].kind!="label")v[i].fieldSlot=slot(v[i].field);
         v[i].conditionSlot=slot(v[i].condition);
+        v[i].secondSlot=slot(v[i].second);
     }
 }
 void addElement(Content& next,const std::string& line,size_t first,int api){
     auto a=split(line,',');
-    require((a.size()==10||a.size()==13)&&next.elements.size()<HudElement::maxItems,"element expects layer,type,field,x,y,width,height,RGB,alpha,maximum[,field,low,high] (96 total)");
+    require((a.size()==10||a.size()==13||(api>=3&&a.size()==16))&&next.elements.size()<HudElement::maxItems,"element expects layer,type,field,x,y,width,height,RGB,alpha,maximum[,field,low,high] (256 total, API 3 allows two conditions)");
     const auto& layer=a[0];
     bool popup=layer=="popup"||layer.rfind("popup@",0)==0;
     const bool anchoredHud=api>=3&&layer.rfind("hud@",0)==0;
@@ -32,6 +33,8 @@ void addElement(Content& next,const std::string& line,size_t first,int api){
         ay=layer[start]=='t'?-1:layer[start]=='b'?1:0;
         ax=layer[start+1]=='l'?-1:layer[start+1]=='r'?1:0;
     }
+    bool centered=api>=3&&(a[1]=="text_center"||a[1]=="label_center");
+    if(centered)a[1].resize(a[1].size()-7);
     const auto& k=a[1];const auto& field=a[2];
     static const std::set<std::string> fields={"speed","mph","gear","rpm","score","distance","time","load","combo","integrity","district","best","chain","fps"};
     const auto known=[&](const std::string& name){
@@ -68,7 +71,12 @@ void addElement(Content& next,const std::string& line,size_t first,int api){
         (color(a[7])<<8)|unsigned(integer(a[8],1,255))});
     auto& item=next.elements.back();
     item.anchorX=ax;item.anchorY=ay;
-    if(a.size()==13){
+    item.centered=centered;
+    if(a.size()==16){
+        require((known(a[13])||localField(a[13]))&&a[13]!="district","Second condition needs a numeric field");
+        item.second=a[13];item.secondLow=value(a[14],-1e9,1e9);item.secondHigh=value(a[15],item.secondLow,1e9);
+    }
+    if(a.size()>=13){
         require((known(a[10])||localField(a[10]))&&a[10]!="district","conditions need a numeric field on a visual element");
         item.condition=a[10];item.low=value(a[11],-1e9,1e9);item.high=value(a[12],item.low,1e9);
     }
