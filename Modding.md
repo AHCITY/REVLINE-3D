@@ -479,3 +479,18 @@ Leave at least 0.066 m times the sum of two scales between mount centers in XZ. 
 | `finish.glass_tint` | RGB hex and opacity 0 to 0.22 |
 
 Try a wide cockpit FOV to see lower controls. Some parts will fall outside the screen at narrower angles. Run the package validator and preview from the driver's seat before distributing your mod.
+
+## API 3 cabin and world additions
+
+Use these entries with the corresponding interior, graphics or map capabilities.
+
+```ini
+finish.clutch=stock,0,0,0,1.1
+finish.brake=brake.obj
+finish.accelerator=off
+finish.passenger=guest.obj
+render.skybox=coast.png
+map.lamps=auto,lamp.obj
+```
+
+Each pedal accepts off, stock or an OBJ with optional x,y,z offsets in metres and scale (0.6 to 1.35). Limit each to 1024 triangles. Passenger OBJ replaces an enabled passenger, up to 8192 triangles. Use a 2:1 PNG panorama, a 6:1 PNG strip (front, right, back, left, top, bottom) or a sky OBJ up to 16384 triangles. Lamps accept auto, on or off and an optional OBJ up to 1024 triangles. Use map.scenery for groups and roadside props for replacements. Road geometry stays fixed.

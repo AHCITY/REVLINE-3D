@@ -518,6 +518,7 @@ MenuView Game::menu() const {
         break;
     case Screen::Vehicle:
         if(settingsPage_==-2){
+            view.heading="Transmission";
             view.rows={choice("Transmission",s.manual?"Manual":"Automatic")};
             const char* keys[]={"Gear up","Gear down","Clutch"};
             for(int i=0;i<3;++i)view.rows.push_back(choice(keys[i],gearBind_==i?"Press a key":bindingName(0,s.gears[i])));
@@ -535,7 +536,7 @@ MenuView Game::menu() const {
                 view.rows.push_back(choice(name.c_str(),e.kind=="toggle"?std::string(yesNo(local)):std::to_string(local)+"%"));
             }
             if(slots.size()>10)view.rows.push_back(row("Next page"));
-            view.rows.push_back(row("Back"));view.tip="Mod settings   /   This session only";
+            view.rows.push_back(row("Back"));view.heading="Mod settings";view.tip="Mod settings   /   This session only";
             break;
         }
         view.rows={choice("Automatic Blinkers",yesNo(s.autoBlinkers)),choice("First-Person Camera FX",yesNo(s.cameraFx)),
@@ -547,6 +548,7 @@ MenuView Game::menu() const {
             choice("Weather volume",std::to_string(s.weatherVolume)+"%"),choice("Effects volume",std::to_string(s.effects)+"%"),row("Back")};
         view.rows.insert(view.rows.end()-1,row("Transmission and passenger"));
         if(!modSettings().empty())view.rows.insert(view.rows.end()-1,row("Mod settings"));
+        if(focus_>=11){view.tip="Select a category or go back.";break;}
         if(focus_>=7){view.tip="Adjust the mix with left / right or click a volume bar.";break;}
         if(focus_>=3){view.tip="Left / right   Adjust in 5 cm steps";break;}
         view.tip="Z   Left      X   Right      C   Hazards";

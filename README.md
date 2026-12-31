@@ -8,7 +8,7 @@ In Content Manager, open **Health → Check library**. Check the current enabled
 
 Choose **Settings → Default camera → Free Mouse Orbit** or cycle the camera while driving. Move the mouse to orbit the primary car. The view returns after five idle seconds. In **Settings → Vehicle**, adjust chase and orbit offsets in 5 cm steps, reset the framing, or disable auto-centering.
 
-Master and Engine are in Settings. Music, Traffic, Weather and Effects are in Vehicle. Click a bar or use left and right. In **Content Manager → Settings → Preferences**, choose a local background, adjust opacity or reset it. Menu music accepts MP3, WAV, OGG Vorbis and FLAC (mono or stereo, 8–96 kHz, up to six minutes and 80 MiB). Restart the game to hear the change. Default restores the built-in soundtrack. Personal media stays in the Manager data folder.
+Master and Engine are in Settings. Music, Traffic, Weather and Effects are in Vehicle. Click a bar or use left and right. In **Content Manager / Settings / Appearance**, choose a local background, adjust opacity or reset it. Workshop / Music (close any open project) replaces music across modes and accepts MP3, WAV, OGG Vorbis and FLAC (mono or stereo, 8–96 kHz, up to six minutes and 80 MiB). Restart the game to hear the change. Reset restores the built-in soundtrack. Personal media stays in the Manager data folder.
 
 Kaido Raijin RS is installed disabled on first import. Existing copies and activation choices are preserved.
 
@@ -64,3 +64,5 @@ Windows saves scores, controls, settings and installed mods in `Documents\Revlin
 [Controls](Multiplayer.md) · [Modding guide](Modding.md) · [Build guide](docs/Build.md) · [Credits](Credits.md)
 
 © 2026 AHCITY. [All rights reserved.](LICENSE.txt)
+
+See [update notes and handover](docs/Release-Part2.md).

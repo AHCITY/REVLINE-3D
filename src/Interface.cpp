@@ -82,7 +82,7 @@ float spacing(Screen s) {
     if(s==Screen::Seat) return 53;
     if(s==Screen::Controls) return 37;
     if(s==Screen::Display) return 40;
-    if(s==Screen::Settings||s==Screen::Vehicle) return 38;
+    if(s==Screen::Settings||s==Screen::Vehicle) return 30;
     if(s==Screen::Records) return 43;
     return 49;
 }
@@ -94,7 +94,15 @@ float menuWidth(Screen s) {
     if(s==Screen::Home) return 421;
     return s==Screen::Settings||s==Screen::Display||s==Screen::ConfirmDisplay ? 535 : 435;
 }
-float rowOffset(Screen screen,int i) {
+int settingsGroup(const MenuView& m,int i) {
+    if(m.screen==Screen::Settings)return i<3?0:i<6?1:i<8?2:3;
+    if(m.screen==Screen::Vehicle&&m.rows.size()>=13)return i<3?0:i<7?1:i<11?2:3;
+    return -1;
+}
+float rowOffset(const MenuView& m,int i) {
+    auto screen=m.screen;
+    const int group=settingsGroup(m,i);
+    if(group>=0)return 149.f+spacing(screen)*i+19*(group+1);
     return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=5?18:screen==Screen::Lobby&&i>=6?12:0);
 }
 } // namespace
@@ -253,7 +261,7 @@ int Interface::hit(const MenuView& m,int px,int py) const {
     const float left=std::max(45.f,width_*.058f);
     if(x<left||x>left+menuWidth(m.screen)) return -1;
     for(int i=0;i<static_cast<int>(m.rows.size());++i) {
-        const float dy=y-rowOffset(m.screen,i);
+        const float dy=y-rowOffset(m,i);
         if(dy>=0&&dy<spacing(m.screen)) return i;
     }
     return -1;
@@ -673,7 +681,7 @@ void Interface::menu(const MenuView& m) const {
         if(m.screen==Screen::Garage) label="Garage";
         if(m.screen==Screen::Network) label=m.heading.c_str();
         if(m.screen==Screen::DriverControls) label="Controls";
-        if(m.screen==Screen::Vehicle) label="Vehicle";
+        if(m.screen==Screen::Vehicle) label=m.heading.empty()?"Vehicle":m.heading.c_str();
         text(x,y+68,label,m.screen==Screen::ConfirmDisplay?47.f:59.f,kWhite,2);
     }
     if(m.screen==Screen::Home&&!content.packages.empty()&&m.notice.empty()) {
@@ -787,7 +795,12 @@ void Interface::menu(const MenuView& m) const {
     for(std::size_t i=0;i<m.rows.size();++i) {
         const Row& row=m.rows[i];
         const bool focus=static_cast<int>(i)==m.focus;
-        const float rowY=y+rowOffset(m.screen,static_cast<int>(i));
+        const float rowY=y+rowOffset(m,static_cast<int>(i));
+        const int group=settingsGroup(m,int(i));
+        if(group>=0&&(!i||group!=settingsGroup(m,int(i)-1))){
+            static const char* headings[][4]={{"DISPLAY & WEATHER","CAMERA","AUDIO","DRIVING & HUD"},{"VEHICLE","CHASE & ORBIT","AUDIO MIX","DRIVER & MODS"}};
+            text(x+5,rowY-18,headings[m.screen==Screen::Vehicle][group],13,kMint,1);
+        }
         const bool utility=m.screen==Screen::Home&&i>=5;
         const float label=utility?17.f:19.f;
         const float ty=rowY+(step-4-label*1.24f)*.5f;
