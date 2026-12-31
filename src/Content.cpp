@@ -447,6 +447,12 @@ struct Loader {
                 next.speedSpread=value(a[1],0,1.25f);
                 next.laneActivity=value(a[2],0,1.5f);
             }
+            else if(k=="map.hide"){
+                auto a=split(v,',');
+                static const std::set<std::string> kinds={"tree","hill","rock","boat","city","crane","freight","sign","bridge","tunnel","lamp","terrain","all"};
+                require(a.size()==4&&kinds.count(a[0])&&next.exclusions.size()<128,"map.hide expects kind,metre,lateral,radius (128 maximum)");
+                next.exclusions.push_back({a[0],value(a[1],0,320000),value(a[2],-400,400),value(a[3],.05,400)});
+            }
             else if(k=="map.scenery"){
                 auto& scene=next.scenery;
                 scene={false,false,false,false,false,false};
@@ -575,6 +581,8 @@ void validateWorld(const Content& next) {
             "route has an excessive slope or curvature, increase spacing");
     }
     size_t budget=0;
+    for(auto& e:next.exclusions)
+        require(e.at<(next.stages.empty()?9240.:next.stages.size()*next.stageLength),"map.hide anchor outside route");
     for(auto& prop:next.props) {
         require(prop.at<(next.stages.empty()?9240.:next.stages.size()*next.stageLength),"prop outside map");
         budget+=prop.mesh->size();

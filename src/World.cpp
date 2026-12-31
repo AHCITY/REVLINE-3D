@@ -165,7 +165,26 @@ void lettering(const char* label,float x,float y,float z,float size) {
     }
 }
 
+// Static scenery is compiled on the render thread in sector-local coordinates.
+double sceneryOrigin=0;
+bool excludedAt(const char* kind,double at,float lateral){
+    if(content.exclusions.empty())return false;
+    const double period=content.stages.empty()?9240.:content.stageLength*content.stages.size();
+    for(const auto& e:content.exclusions){
+        float dx=e.lateral-lateral;
+        if(std::abs(dx)>e.radius||(e.kind!=kind&&e.kind!="all"))continue;
+        double dz=std::remainder(at-e.at,period);
+        if(dx*dx+dz*dz<=e.radius*e.radius)return true;
+    }
+    return false;
+}
+bool excluded(const char* kind,float x,float z){
+    if(content.exclusions.empty())return false;
+    double at=sceneryOrigin-z;
+    return excludedAt(kind,at,x-trackX(at,0,sceneryOrigin));
+}
 void sign(float x,float z,int districtIndex,double s) {
+    if(excludedAt("sign",s,0))return;
     constexpr std::array<const char*, districtCount> names = {"COASTAL", "SERRIN PORT", "CROWN RIDGE",
                                                               "WEST CHANNEL", "INNER HARBOR", "STILLWATER"};
     const auto steel = rgb(99,112,118);
@@ -185,6 +204,7 @@ void sign(float x,float z,int districtIndex,double s) {
 float treeHeight(std::uint32_t seed) { return content.treeScale*(4.2f+random(seed)*8.5f); }
 
 void conifer(float x,float y,float z,float height,std::uint32_t seed) {
+    if(excluded("tree",x,z))return;
     if(!content.scenery.trees)return;
     const float w = height * (.19f + random(seed+8)*.1f);
     box(x,y,z,.22f,height*.47f,.22f,rgb(72,65,64));
@@ -212,6 +232,7 @@ void conifer(float x,float y,float z,float height,std::uint32_t seed) {
 }
 
 void hillside(float x,float z,float radius,float height,std::uint32_t seed) {
+    if(excluded("hill",x,z))return;
     if(!content.scenery.relief)return;
     const float xTop=x+radius*(random(seed+13)-.5f)*.6f;
     const float zTop=z+radius*(random(seed+19)-.5f)*.5f;
@@ -274,6 +295,7 @@ void lighthouse(float x,float z) {
 }
 
 void dockCrane(float x,float z,float scale) {
+    if(excluded("crane",x,z))return;
     const auto steel=rgb(117,103,93);
     box(x,-.72f,z,11*scale,1.28f,5.6f*scale,rgb(70,83,89));
     box(x,0,z,3.3f*scale,28*scale,3.3f*scale,steel);
@@ -291,6 +313,7 @@ void dockCrane(float x,float z,float scale) {
 // Stock scenery is baked into the same 80 m sectors as the existing landmarks.
 // Keep the larger silhouettes identical when distant sectors switch to low detail.
 void outcrop(float x,float y,float z,float radius,float height,Rgb stone,std::uint32_t seed) {
+    if(excluded("rock",x,z))return;
     constexpr int count=7;
     float px=0,pz=0,tx=0,tz=0,ty=0;
     for(int j=0;j<=count;++j) {
@@ -311,6 +334,7 @@ void outcrop(float x,float y,float z,float radius,float height,Rgb stone,std::ui
 }
 
 void sailboat(float x,float z,float size,float night) {
+    if(excluded("boat",x,z))return;
     const float water=-2.82f,deck=water+.91f*size;
     const auto canvas=blend(rgb(238,214,181),rgb(106,129,150),night);
     const auto wood=blend(rgb(92,73,65),rgb(35,47,61),night);
@@ -365,6 +389,7 @@ void warehouse(float x,float z,int side,float night,int quality) {
 }
 
 void freight(float x,float z,int side,float y,std::uint32_t seed,int quality) {
+    if(excluded("freight",x,z))return;
     static const Rgb colors[]={rgb(151,86,69),rgb(63,104,114),rgb(177,133,82),rgb(116,131,134)};
     auto c=colors[hash(seed)%4];
     box(x,y,z,3.15f,2.84f,9.4f,c);
@@ -377,6 +402,7 @@ void freight(float x,float z,int side,float y,std::uint32_t seed,int quality) {
 
 void tower(float x,float y,float z,float width,float height,float depth,std::uint32_t seed,int quality,
            int side,float night) {
+    if(excluded("city",x,z))return;
     const auto base=shade(rgb(65,81,91),.63f+random(seed+9)*.78f);
     const bool glass=hash(seed)%3!=0;
     const auto rim=blend(shade(base,1.29f),rgb(113,133,149),.28f);
@@ -409,6 +435,7 @@ void tower(float x,float y,float z,float width,float height,float depth,std::uin
 }
 
 void arcade(float x,float z,int side,std::uint32_t seed,int quality) {
+    if(excluded("city",x,z))return;
     const bool warm=hash(seed)%2==0;
     const auto light=warm?rgb(240,176,105):rgb(122,191,202);
     const auto wall=warm?rgb(81,76,77):rgb(62,80,93);
@@ -471,6 +498,7 @@ void lamp(float x,float z,int side,bool warm,float power) {
 }
 
 void bridge(float x,float z,bool port) {
+    if(excluded("bridge",x,z))return;
     const auto concrete=port ? rgb(104,116,113) : rgb(122,118,112);
     box(x-12.3f,-.7f,z,1.32f,8.0f,2.45f,concrete);
     box(x+12.3f,-.7f,z,1.32f,8.0f,2.45f,concrete);
@@ -482,7 +510,7 @@ void bridge(float x,float z,bool port) {
 
 bool galleryRoof(double center) {
     const double local=std::fmod(std::max(0.,center),districtLength);
-    return local>340&&local<536&&district(center)==2;
+    return local>340&&local<536&&district(center)==2&&!excludedAt("tunnel",center,0);
 }
 // Use the same 10 m grid, spans and biome tests as the sector compiler.
 float exposureAt(double s) {
@@ -490,6 +518,7 @@ float exposureAt(double s) {
     const double center=10.*std::round(s*.1);
     if(galleryRoof(center))return 0;
     float exposure=smooth(3.125f,5.5f,float(std::abs(std::remainder(s-300.,530.))));
+    if(exposure<1&&excludedAt("bridge",center,0))exposure=1;
     const double next=center+(s<center?-10:10);
     if(galleryRoof(next))exposure*=smooth(5,9,float(std::abs(s-next)));
     return exposure;
@@ -910,12 +939,13 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     tagProps=quality==3&&!sector.instanced;
     if(sector.instanced)instances.capture(slot,quality==0);
     const double start=index*sectorLength, end=start+sectorLength;
+    sceneryOrigin=start;
     const float dark=nightAt(start+sectorLength*.5);
     const int region=district(start+sectorLength*.5);
     const bool coast=region==0 || region==5;
     const bool harbor=region==1 || region==4;
     const bool ridge=region==2 || region==3;
-    const bool stock=content.stages.empty()&&content.knots.empty()&&content.props.empty();
+    const bool stock=content.stages.empty()&&content.knots.empty()&&(content.props.empty()||!content.exclusions.empty());
     const auto rock=blend(rgb(93,103,104),rgb(42,57,69),dark);
     const auto rail=blend(rgb(167,168,164),rgb(94,113,125),dark*.82f);
     const int step=quality>0 ? 8 : 10;
@@ -969,7 +999,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         const float x0=static_cast<float>(roadCenter(s)-roadX),x1=static_cast<float>(roadCenter(next)-roadX);
         const float z0=trackZ(s,start),z1=trackZ(next,start);
         for(int side : {-1,1}) {
-            if(!content.scenery.terrain)continue;
+            if(!content.scenery.terrain||excludedAt("terrain",s,side*12.f))continue;
             struct Bank { float y; Rgb stone,terrain; float coastal; };
             const auto at=[side](double p) {
                 const float light=nightAt(p),water=side>0 ? districtWeight(p,isCoast) : 0;
@@ -1055,7 +1085,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
     for(double s=start;s<end;s+=10.0) {
         const auto tick=static_cast<std::int64_t>(s/10.0);
         const float x=trackX(s,0,start), z=trackZ(s,start);
-        if(content.scenery.lights&&hasLamp(tick)) {
+        if(content.scenery.lights&&hasLamp(tick)&&!excludedAt("lamp",s,tick%8==0?9.62f:-9.62f)) {
             const int side=tick%8==0 ? 1 : -1;
             lamp(x+side*9.62f,z,side,region!=4,lampPower(nightAt(s)));
         }
@@ -1302,6 +1332,7 @@ WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) co
     while(!hasLamp(b))++b;
     auto i=s-a*10.<b*10.-s?a:b;
     const double here=i*10.;
+    if(excludedAt("lamp",here,i%8==0?9.62f:-9.62f))return {};
     float weight=1-smooth(.12f,.5f,float(std::abs(here-s)/((b-a)*10.)));
     return {trackX(here,i%8==0?7.82f:-7.82f,origin),trackZ(here,origin),
             weight*exposureAt(here)*lampPower(nightAt(here)),district(here)==4};
@@ -1313,7 +1344,7 @@ std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) cons
     int count=0;
     const auto start=static_cast<std::int64_t>(std::floor((s-18)/10.));
     for(auto tick=start;tick<start+21&&count<6;++tick){
-        if(!hasLamp(tick))continue;
+        if(!hasLamp(tick)||excludedAt("lamp",tick*10.,tick%8==0?9.62f:-9.62f))continue;
         const double at=tick*10.;
         float strength=lampPower(nightAt(at))*exposureAt(at)*(1-smooth(75,100,float(at-s)));
         if(strength<=0)continue;
@@ -1335,7 +1366,7 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
     glBindTexture(GL_TEXTURE_2D,glow_);
     glBegin(GL_QUADS);
     for(auto i=firstLamp;i<=lastLamp;++i) {
-        if(!hasLamp(i)) continue;
+        if(!hasLamp(i)||excludedAt("lamp",i*10.,i%8==0?9.62f:-9.62f)) continue;
         const double here=i*10.0;
         const int side=i%8==0 ? 1 : -1;
         const auto light=district(here)==4 ? rgb(137,206,228) : rgb(243,184,115);

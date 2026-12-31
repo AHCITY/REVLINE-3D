@@ -157,7 +157,7 @@ foreach(file IN LISTS example_files)
 endforeach()
 install(DIRECTORY examples/ DESTINATION examples COMPONENT Player
         FILES_MATCHING PATTERN "mod.ini" PATTERN "*.obj" PATTERN "*.rvpatch")
-install(FILES LICENSE.txt Credits.md README.md Modding.md Multiplayer.md DESTINATION . COMPONENT Player)
+install(FILES SmartPanel.mjs LICENSE.txt Credits.md README.md Modding.md Multiplayer.md DESTINATION . COMPONENT Player)
 
 if(REV_MANAGER AND REV_GAME)
   add_custom_target(portable

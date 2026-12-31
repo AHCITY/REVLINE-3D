@@ -92,7 +92,7 @@ bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
     if(k=="finish.panel"){
         auto a=split(v,',');
         require(a.size()==7&&car.panels.size()<4,"Use up to four panels with source,x,y,z,scale,yaw,RRGGBB");
-        require(!a[0].empty()&&a[0].size()<=16&&a[0].find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")==std::string::npos,
+        require(a[0]=="@SERVICE"||(!a[0].empty()&&a[0].size()<=16&&a[0].find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")==std::string::npos),
             "Panel requires SPEED, RPM, GEAR, LOAD or uppercase text");
         car.panels.push_back({a[0],value(a[1],-1.5,1.5),value(a[2],0,2),value(a[3],-2,-.2),
             value(a[4],.25,2),value(a[5],-75,75),color(a[6])});

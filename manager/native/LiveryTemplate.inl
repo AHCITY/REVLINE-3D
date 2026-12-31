@@ -39,23 +39,34 @@ void caption(Pixels& image,int x,int y,const std::string& text){
     }
 }
 void guide(const LiveryView& car,const Panel& p,Pixels& image){
-    // Rasterize the union before finding seams, so triangle edges never show as seams.
+    // Only the nearest surface can take paint from this direction.
     std::vector<int> dist(tile*tile);
-    for(auto& t:*car.mesh)if(t.rgb==0x1000000&&wrap::panel(t)==p.layer.side){
-        float u[3],v[3];
+    std::vector<float> depth(tile*tile,-1e9f);
+    for(auto& t:*car.mesh){
+        bool paint=t.rgb==0x1000000&&wrap::panel(t)==p.layer.side;
+        float u[3],v[3],z[3];
         for(int j=0;j<3;++j){
-            auto q=wrap::project(t.v[j],p.layer.side);u[j]=p.u(q.x)-p.x;v[j]=p.v(q.y)-p.y;
+            auto q=wrap::project(t.v[j],p.layer.side);u[j]=p.u(q.x)-p.x;v[j]=p.v(q.y)-p.y;z[j]=q.z;
         }
         auto edge=[&](int j,float x,float y){
             int k=(j+1)%3;
             return (x-u[j])*(v[k]-v[j])-(y-v[j])*(u[k]-u[j]);
         };
         float sign=edge(0,u[2],v[2]);
-        if(!sign)continue;
-        for(int y=int(std::min({v[0],v[1],v[2]}));y<=std::max({v[0],v[1],v[2]});++y)
-            for(int x=int(std::min({u[0],u[1],u[2]}));x<=std::max({u[0],u[1],u[2]});++x)
-                if(edge(0,x+.5f,y+.5f)*sign>=0&&edge(1,x+.5f,y+.5f)*sign>=0&&edge(2,x+.5f,y+.5f)*sign>=0)
-                    dist[y*tile+x]=tile;
+        if(std::abs(sign)<1e-6f)continue;
+        int bottom=std::min(tile-1,int(std::max({v[0],v[1],v[2]})));
+        int right=std::min(tile-1,int(std::max({u[0],u[1],u[2]})));
+        for(int y=std::max(0,int(std::min({v[0],v[1],v[2]})));y<=bottom;++y)
+            for(int x=std::max(0,int(std::min({u[0],u[1],u[2]})));x<=right;++x){
+                float a=edge(1,x+.5f,y+.5f)/sign,b=edge(2,x+.5f,y+.5f)/sign,c=edge(0,x+.5f,y+.5f)/sign;
+                if(a<0||b<0||c<0)continue;
+                int index=y*tile+x;
+                float d=a*z[0]+b*z[1]+c*z[2];
+                if(d>=depth[index]){
+                    depth[index]=d;
+                    dist[index]=paint?tile:0;
+                }
+            }
     }
     for(int k=tile;k<tile*tile;++k)dist[k]=std::min(dist[k],1+std::min(dist[k-1],dist[k-tile]));
     for(int k=tile*tile-tile-1;k>=0;--k)if(dist[k]){

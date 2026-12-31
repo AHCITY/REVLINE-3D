@@ -1,6 +1,8 @@
 #include "Vehicles.h"
 #include "World.h"
 #include "Livery.h"
+#include <chrono>
+#include <map>
 
 #include <SDL3/SDL_opengl.h>
 #include <algorithm>
@@ -57,10 +59,7 @@ constexpr Color aero{.047f,.061f,.072f};
 constexpr Color glass{.15f,.26f,.32f,2};
 constexpr Color trim{.61f,.68f,.73f,3};
 
-struct Shape {
-    float hood, rear, roof, windshieldBase, windshieldTop, backTop, backBase;
-    float cabinWidth, tire, axle;
-};
+using shells::Shape;
 // These are visual variants of the six network body classes. No variant
 // changes the footprint, traffic AI or the order of random simulation draws.
 enum TrafficShell { Cab=8, Metro, Pickup, Courier, Expedition, Saloon, Flatbed };
@@ -88,23 +87,7 @@ Color shellPaint(int body,int paint) {
                               {.64f,.53f,.36f},{.29f,.12f,.18f},{.79f,.81f,.77f},{.16f,.32f,.51f}};
     return enamel[paint];
 }
-constexpr Shape shapes[] {
-    {.72f,.80f,1.32f,-.92f,-.41f,.40f,1.20f,.71f,.335f,1.31f},
-    {.79f,.83f,1.43f,-.93f,-.56f,.55f,1.26f,.73f,.335f,1.26f},
-    {.74f,.93f,1.43f,-.92f,-.54f,.98f,1.87f,.76f,.322f,1.22f},
-    {.99f,1.00f,1.72f,-.95f,-.60f,1.31f,1.92f,.80f,.383f,1.30f},
-    {1.06f,1.13f,1.99f,-1.46f,-1.11f,1.74f,2.03f,.84f,.365f,1.26f},
-    {1.05f,1.06f,1.89f,-1.69f,-1.46f,-.86f,-.71f,.85f,.39f,1.30f},
-    {.67f,.85f,1.21f,-1.14f,-.39f,.30f,1.16f,.735f,.34f,1.29f},
-    {.82f,.93f,1.49f,-1.06f,-.53f,1.43f,1.98f,.779f,.335f,1.305f},
-    {.80f,.885f,1.52f,-1.08f,-.62f,.69f,1.42f,.75f,.338f,1.31f},  // cab
-    {.735f,.915f,1.49f,-1.24f,-.50f,1.34f,1.98f,.776f,.316f,1.33f},
-    {1.04f,1.01f,1.744f,-1.22f,-.68f,.41f,.53f,.827f,.388f,1.35f},
-    {1.06f,1.07f,2.21f,-1.53f,-1.17f,1.97f,2.063f,.875f,.366f,1.31f},
-    {1.086f,1.056f,1.795f,-1.05f,-.72f,1.66f,2.035f,.815f,.389f,1.355f},
-    {.821f,.863f,1.375f,-1.145f,-.523f,.612f,1.638f,.775f,.34f,1.37f},
-    {1.05f,1.06f,1.955f,-1.69f,-1.46f,-.86f,-.71f,.85f,.39f,1.30f}
-};
+using shells::shapes;
 constexpr int shellCount=sizeof(shapes)/sizeof(*shapes);
 int nativeShell(const CarModel& m,int original) {
     switch(m.style){
@@ -1512,6 +1495,33 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
 }
 
 namespace {
+std::string servicePanel(const std::string& key){
+    const auto split=key.rfind('-');
+    if(split==std::string::npos||split==0||split>64)return "OFFLINE";
+    auto id=key.substr(0,split);
+    if(id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")!=id.npos)return "OFFLINE";
+    using Clock=std::chrono::steady_clock;
+    struct Cached {Clock::time_point next;std::string text;};
+    static std::map<std::string,Cached> cache;
+    auto& item=cache[id];
+    if(Clock::now()<item.next)return item.text;
+    item.next=Clock::now()+std::chrono::seconds(2);
+    item.text="OFFLINE";
+    try{
+        namespace fs=std::filesystem;
+        static const auto folder=dataRoot()/"Panels";
+        auto file=folder/(id+".txt");
+        if(isLink(folder)||isLink(file)||!fs::is_regular_file(file)||fs::file_size(file)>16)return item.text;
+        auto age=fs::file_time_type::clock::now()-fs::last_write_time(file);
+        if(age<std::chrono::seconds(-2)||age>std::chrono::seconds(40))return item.text;
+        char buf[17]{};
+        std::ifstream in(file,std::ios::binary);in.read(buf,17);
+        std::string message(buf,size_t(in.gcount()));
+        if(!message.empty()&&message.size()<=16&&message.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")==message.npos)
+            item.text=message;
+    }catch(const std::exception&){}
+    return item.text;
+}
 // The outer corner tapers toward the door. Texture coordinates follow
 // the same contour so the reflection is masked rather than stretched.
 void mirror(float side,unsigned texture,float night,bool extended) {
@@ -1877,7 +1887,8 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         box(-.116f,-.043f,-.01f,.116f,.043f,0,rubber);
         box(-.11f,-.037f,0,.11f,.037f,.002f,shadow);
         auto text=panel.source;
-        if(text=="SPEED")text=std::to_string(int(std::abs(player.speed)*3.6f+.5f))+" KMH";
+        if(text=="@SERVICE")text=servicePanel(model.liveryKey);
+        else if(text=="SPEED")text=std::to_string(int(std::abs(player.speed)*3.6f+.5f))+" KMH";
         else if(text=="RPM")text=std::to_string(int(player.rpm))+" RPM";
         else if(text=="GEAR")text=player.gear<0?"R":player.gear?std::to_string(player.gear):"N";
         else if(text=="LOAD")text="LOAD "+std::to_string(int(player.load*100));

@@ -11,6 +11,8 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <cstdio>
+#include <cstdlib>
 #ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
@@ -99,6 +101,9 @@ class Online final : public Link {
     Clock::time_point opening{},redial{},heartbeat{},retry{},offline=Clock::now();
     bool registered=false,fatal=false;
 
+    void trace(const char* event) const {
+        if(std::getenv("REVLINE_TRACE_RTC"))std::fprintf(stderr,"%s %s\n",host?"host":"guest",event);
+    }
     void state(std::string s){
         std::lock_guard<std::mutex> lock(mutex);
         if(!fatal)progress=std::move(s);
@@ -110,6 +115,9 @@ class Online final : public Link {
         cfg.connectionTimeout=6s;
         if(!fixture)cfg.caCertificatePemFile=trustRoots();
         socket=std::make_shared<rtc::WebSocket>(cfg);
+        if(std::getenv("REVLINE_TRACE_RTC"))socket->onError([](std::string reason){
+            std::fprintf(stderr,"Signaling WebSocket error: %.120s\n",reason.c_str());
+        });
         const auto server=fixture?"ws://127.0.0.1:"+std::to_string(fixture):"wss://0.peerjs.com";
         opening=Clock::now();
         socket->open(server+"/peerjs?key=peerjs&id="+endpoint+"&token="+session+"&version=1.5.5");
@@ -143,6 +151,7 @@ class Online final : public Link {
     }
     void handle(const Json& data){
         auto type=data.at("type").get<std::string>();
+        if(type=="OPEN"||type=="OFFER"||type=="ANSWER"||type=="CANDIDATE"||type=="EXPIRE"||type=="LEAVE")trace(type.c_str());
         if(type=="OPEN"){
             registered=true;
             if(host)state("");
@@ -210,6 +219,7 @@ class Online final : public Link {
         if(!p.announced){
             sendJson(host?"ANSWER":"OFFER",{{"sdp",{{"type",host?"answer":"offer"},{"sdp",fullSdp}}},
                 {"label",p.connection},{"serialization","raw"},{"reliable",false},{"browser","Revline"}});
+            trace(candidates.empty()?"SDP sent, no candidates":"SDP sent with candidates");
             p.sent=candidates.size();
             p.announced=true;
         }
@@ -225,6 +235,7 @@ class Online final : public Link {
             connect();
         }
         if(socket->isClosed()||(!registered&&now-opening>8s)){
+            trace(socket->isClosed()?"WebSocket closed":"Registration timeout");
             if(registered)offline=now;
             registered=false;
             socket.reset();
@@ -239,7 +250,7 @@ class Online final : public Link {
             if(auto text=std::get_if<std::string>(&*msg)){
                 // Bound depth before allocating nested signaling structures.
                 if(text->size()>32768||std::count(text->begin(),text->end(),'{')+std::count(text->begin(),text->end(),'[')>64)continue;
-                try{handle(Json::parse(*text));}catch(const std::exception&){}
+                try{handle(Json::parse(*text));}catch(const std::exception&){trace("Invalid signaling message");}
             }
         }
         if(!registered)return;
@@ -262,6 +273,7 @@ class Online final : public Link {
             const auto phase=p.pc->state();
             if((ch&&ch->isClosed())||phase==rtc::PeerConnection::State::Failed||
                phase==rtc::PeerConnection::State::Closed||now-p.seen>(open?6s:9s)){
+                trace(p.pc->remoteDescription()?"Peer expired after remote SDP":"Peer expired without remote SDP");
                 iter=peers.erase(iter);
                 if(!host){state("Reconnecting to room");redial=now+500ms;}
                 continue;
@@ -293,6 +305,7 @@ class Online final : public Link {
             session=token();
             for(;;){
                 try{signaling();}catch(const std::exception&){
+                    trace("Signaling error before or during WebSocket exchange");
                     socket.reset();registered=false;retry=Clock::now()+2s;
                     if(peers.empty()&&Clock::now()-offline>18s)state("!Cannot reach online service");
                 }

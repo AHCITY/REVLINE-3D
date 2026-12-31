@@ -65,4 +65,4 @@ Windows saves scores, controls, settings and installed mods in `Documents\Revlin
 
 © 2026 AHCITY. [All rights reserved.](LICENSE.txt)
 
-See [update notes and handover](docs/Release-Part2.md).
+See [current test notes](docs/Polish.md) and the [previous handover](docs/Release-Part2.md).

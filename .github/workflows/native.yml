@@ -167,6 +167,7 @@ jobs:
         shell: python
         env:
           START: ${{ needs.rendezvous.outputs.start }}
+          REVLINE_TRACE_RTC: '1'
         run: |
           import os, random, subprocess, time, string
           windows = os.name == 'nt'

@@ -127,7 +127,7 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.hide","map"},{"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
@@ -244,7 +244,7 @@ Manifest parseManifest(const std::string& text) {
         check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
         auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
         check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
-        if(key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="finish.dash_item"&&key!="finish.object"&&key!="finish.panel")
+        if(key!="map.hide"&&key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="finish.dash_item"&&key!="finish.object"&&key!="finish.panel")
             check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
         m.entries.emplace_back(std::move(key),std::move(value));
     }
@@ -303,7 +303,7 @@ Manifest parseManifest(const std::string& text) {
         if(begins(key,"render."))check(m.api==3,"Graphics hooks require API 3.");
         if(key=="mode.timed")check(m.api==3,"mode.timed requires API 3.");
         if(key=="challenge")check(m.api==3,"challenge requires API 3.");
-        if(key=="map.lamps"||key=="map.scenery"||key=="road.surface"||key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
+        if(key=="map.hide"||key=="map.lamps"||key=="map.scenery"||key=="road.surface"||key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
         if(key=="manager.decal_size")
             check(m.api==3&&(value=="small"||value=="normal"||value=="wide"),
                   "Use API 3 decal size small, normal or wide.");
@@ -361,7 +361,7 @@ Manifest parseManifest(const std::string& text) {
             continue;
         }
         if(key=="audio.engine"&&(car||player))continue;
-        if(key!="car"&&key!="prop"&&key!="widget"&&key!="element") m.claims.insert(key);
+        if(key!="map.hide"&&key!="car"&&key!="prop"&&key!="widget"&&key!="element") m.claims.insert(key);
     }
     if(m.api>=2) {
         for(auto& name:m.capabilities)

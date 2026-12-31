@@ -1,5 +1,6 @@
 #pragma once
 #include "Content.h"
+#include "VehicleShapes.h"
 #include "Paths.h"
 #include <SDL3/SDL_opengl.h>
 #include <stb_image.h>

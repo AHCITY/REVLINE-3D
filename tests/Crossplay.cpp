@@ -1,5 +1,6 @@
 #include "Room.h"
 #include <fstream>
+#include <cstdlib>
 #include <rtc/rtc.hpp>
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -67,7 +68,7 @@ struct Fixture {
 };
 
 int run(std::string role,const std::string& code,const std::string& ip){
-    const bool modded=role=="loop-mods",loop=role=="loop"||modded,host=loop||role=="host"||role=="host-lan";
+    const bool modded=role=="loop-mods",loop=role=="loop"||modded||role=="public-loop",host=loop||role=="host"||role=="host-lan";
     const bool guest=loop||role=="guest"||role=="guest-lan",lan=role.find("-lan")!=role.npos;
     if(!host&&!guest)return 2;
     Content guestProfile;
@@ -90,7 +91,7 @@ int run(std::string role,const std::string& code,const std::string& ip){
         if(!guestOK||!hostOK) return 1;
     }
     std::unique_ptr<Fixture> signal;
-    if(loop)signal=std::make_unique<Fixture>();
+    if(loop&&role!="public-loop")signal=std::make_unique<Fixture>();
     const uint16_t port=signal?signal->server.port():0;
     Room h,g;
     Team world,view;
@@ -193,6 +194,7 @@ int run(std::string role,const std::string& code,const std::string& ip){
 int main(int argc,char** argv){
     if(argc<2)return 2;
     try{
+        if(std::getenv("REVLINE_TRACE_RTC"))rtc::InitLogger(rtc::LogLevel::Warning);
         int result=run(argv[1],argc>2?argv[2]:"TESTROOM",argc>3?argv[3]:"127.0.0.1");
         median::shutdownInternet();
         if(!result)std::cout<<"PASS "<<argv[1]<<" including online shutdown"<<std::endl;

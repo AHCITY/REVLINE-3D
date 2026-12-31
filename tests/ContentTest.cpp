@@ -74,6 +74,9 @@ Connections: {
             };
             CHECK(road("capabilities=map\nmap.lamps=on")!=Digest{}&&content.streetLights==1);
             road("capabilities=map\nmap.lamps=invalid",false);
+            road("capabilities=map\nmap.hide=tree,300,-20,4\nmap.hide=lamp,80,9.62,1");
+            CHECK(content.exclusions.size()==2);
+            road("capabilities=map\nmap.hide=road,20,0,100",false);
             road("capabilities=graphics\nrender.skybox=../missing.png",false);
             std::ofstream(root/"third"/"sky.obj")<<"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
             road("capabilities=graphics,map\nrender.garage=sky.obj\nrender.studio=-3,-5,2,1,.4,right\nrender.skybox=sky.obj\nmap.lamps=auto,sky.obj");

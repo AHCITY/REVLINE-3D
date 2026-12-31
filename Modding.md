@@ -18,7 +18,7 @@ road.surface=snow,0.65
 prop=marker.obj,115,28,0,0,1
 ```
 
-For an empty backdrop use `map.scenery=none`. Available groups are trees, city, mountains, terrain, structures and lights. Omitting the setting keeps all groups. Some landmarks combine groups and need both enabled. Barriers and the drivable highway remain. Add art with repeated prop entries. Use plain Wavefront OBJ mesh data. Convert FBX, GLB or glTF to OBJ before packaging. For example, save this triangle as marker.obj beside mod.ini.
+For an empty backdrop use `map.scenery=none`. Available groups are trees, city, mountains, terrain, structures and lights. Omitting the setting keeps all groups. Some landmarks combine groups and need both enabled. Barriers and the drivable highway remain. Add art with repeated prop entries. Use OBJ, static FBX or self-contained GLB. Convert external-file glTF scenes to GLB first. For example, save this triangle as marker.obj beside mod.ini.
 
 ```obj
 v -2 0 0
@@ -155,7 +155,7 @@ The host picks handling in the lobby. Use matching game builds. Lobby revision 4
 
 ## Patch Update
 
-Ctrl+1 through Ctrl+6 switch sections in the displayed navigation order. Choose **Workshop → Patch Update** or drop one .rvpatch file into Manager. Try [Speed Watch](examples/patches/speed-watch.rvpatch) or copy the [template](examples/patches/template.rvpatch). Review the commands and version before applying. The example shows a Manager count and an extra speed readout above 160 km/h. Restart the game to load changed packages. Toggle a patch like a regular library entry. To undo an update, right-click its card and select **Roll back patch**. The previous source is stored for one step. Without a previous version, rollback removes the patch. Older transactions remain in Archive. Launch Stock to bypass the selection.
+Ctrl+1 through Ctrl+6 switch sections in the displayed navigation order. Choose **Workshop → Patch Update** or drop one .rvpatch or .patch file into Manager. Try [Speed Watch](examples/patches/speed-watch.rvpatch) or copy the [template](examples/patches/template.rvpatch). Review the commands and version before applying. The example shows a Manager count and an extra speed readout above 160 km/h. Restart the game to load changed packages. Toggle a patch like a regular library entry. To undo an update, right-click its card and select **Roll back patch**. The previous source is stored for one step. Without a previous version, rollback removes the patch. Older transactions remain in Archive. Launch Stock to bypass the selection.
 
 Start with REVLINE-PATCH 1 on its own line. Supply id (lowercase package token, up to 36 characters), version (semantic version) and game (supported engine range). The ID becomes patch.<id>. For updates keep the same ID and use a different version. Add up to 24 instructions, one per line, up to 240 bytes per line and 8 KiB total. Lines starting with # are comments.
 
@@ -390,7 +390,7 @@ element=popup,panel,-,440,280,400,120,101820,240,1
 element=popup,action,weather,470,320,340,28,FFBB77,255,1
 ```
 
-Each element takes `layer,type,field,x,y,width,height,RRGGBB,opacity,maximum`. Coordinates start at the top left of a centered 1280×720 canvas scaled uniformly per viewport. Layers are hud and popup. Later lines draw above earlier ones in each layer. Allow up to 96 total. Opacity ranges from 1 to 255. Use a positive maximum for gauges and 1 for labels. Append `,field,low,high` for inclusive visibility conditions on visual elements.
+Each element takes `layer,type,field,x,y,width,height,RRGGBB,opacity,maximum`. Coordinates start at the top left of a centered 1280×720 canvas scaled uniformly per viewport. Layers are hud and popup. Later lines draw above earlier ones in each layer. Allow up to 256 total. Opacity ranges from 1 to 255. Use a positive maximum for gauges and 1 for labels. Append `,field,low,high` for inclusive visibility conditions on visual elements.
 
 - Use panel with a dash as the field, label with printable ASCII up to 64 characters without commas, or text with telemetry. Text height is 10–128.
 - Use bar, lights or dial for numeric telemetry. Dials are square, at least 48 units wide. Telemetry includes speed (km/h), mph, rpm, gear, distance (km), time (seconds), integrity (percent), score, best, chain, combo, load (lateral g), fps and district (text only).
@@ -494,3 +494,79 @@ map.lamps=auto,lamp.obj
 ```
 
 Each pedal accepts off, stock or an OBJ with optional x,y,z offsets in metres and scale (0.6 to 1.35). Limit each to 1024 triangles. Passenger OBJ replaces an enabled passenger, up to 8192 triangles. Use a 2:1 PNG panorama, a 6:1 PNG strip (front, right, back, left, top, bottom) or a sky OBJ up to 16384 triangles. Lamps accept auto, on or off and an optional OBJ up to 1024 triangles. Use map.scenery for groups and roadside props for replacements. Road geometry stays fixed.
+
+## API 3 additions in the polish branch
+
+### Car-specific sound, wheels and lamps
+
+An audio.engine WAV in a car or player package follows that model. Include audio in capabilities. An audio-only pack still supplies the default layer. Camber is in degrees (-12 to 6). Negative values tilt the tops inward. Lamp Y and Z offsets use local metres, positive toward the roof and rear respectively. The Y limit is ±0.5 and Z is ±0.75. Lamp width, shape, height and horizontal offset affect both ends.
+
+```ini
+audio.engine=v12.wav
+finish.camber=-3
+finish.front_lamp_y=0.04
+finish.front_lamp_z=0.10
+finish.rear_lamp_y=-0.03
+finish.rear_lamp_z=-0.08
+finish.lamp_shape=round
+finish.lamp_width=1.05
+finish.lamp_height=0.95
+```
+
+### HUD
+
+For API 3 use text_center or label_center to center within the element rectangle. Append one or two numeric triples. Both ranges must match, inclusive. A local toggle belongs to the same package. Controls themselves remain unconditional.
+
+```ini
+element=popup,toggle,local.speed,30,50,200,36,ffffff,255,1
+element=hud,text_center,speed,540,590,200,64,ffffff,255,1,local.speed,1,1,speed,1,500
+```
+
+### Interior
+
+Use off or the same nine fields as finish.object (file, x, y, z, scale, pitch, yaw, roll, RGB). Lever and handbrake motion pivots around the mesh origin. Console replacement hides the stock console group including vents. Use frame, beam or a mesh for wipers. Model one blade along local X from 0 to 0.60 m, within ±0.04 m on Y and Z, up to 512 triangles.
+
+```ini
+finish.console=off
+finish.lever=knob.glb,0.015,0.45,-0.30,1,0,0,0,444444
+finish.handbrake=lever.obj,0.08,0.42,-0.1,1,0,0,0,222222
+finish.wipers=beam
+```
+
+### Static assets, garage and map
+
+Select a centered car in Manager using Install files, or reference .obj, .glb or .fbx in a package. Use metres, Y up and nose along negative Z. Binary scene imports flatten static triangle geometry with node transforms. No external resources, animation or embedded textures. Use material names paint, trim, RRGGBB or glow_RRGGBB. Unknown names fall back to paint. Use uncompressed GLB with embedded buffers and float positions. Maximum 8 MiB input and 40,000 converted triangles, with lower limits for specific mounts.
+
+With the graphics capability, build around the car at the origin. Supply a floor and walls. Studio fields are camera side, forward distance, height, target height, darkness from 0 to 1 and menu edge. Keep the camera at least three metres from center horizontally. Maximum 32,000 garage triangles.
+
+```ini
+render.garage=studio.glb
+render.studio=-3.5,-5.4,2,0.8,0.2,right
+```
+
+With the map capability, repeat map.hide up to 128 times to omit generated objects by anchor. Fields are kind, route metre, signed lateral offset and search radius in metres. Positive lateral means right. Kinds are tree, hill, rock, boat, city, crane, freight, sign, bridge, tunnel, lamp, terrain and all. Terrain operates on strips anchored 12 m from center. Use prop with the environment capability for replacements. A radius can match several anchors. Decorative subparts and background skyline layers do not each have IDs. Roads remain intact.
+
+```ini
+map.hide=lamp,80,9.62,1
+map.hide=tree,300,-20,4
+```
+
+### Optional service panel
+
+```ini
+finish.panel=@SERVICE,0,0.91,-0.78,1,-15,99FFEE
+```
+
+The game reads up to 16 uppercase letters, digits and spaces from Panels/MOD_ID.txt under the local Revline data folder. Data older than 40 seconds displays OFFLINE. No network or code runs from the mod.
+
+To authorize a service for one package, run the included SmartPanel.mjs with Node 20+ yourself. Replace the example origin with your trusted HTTPS JSON service. The last argument selects a dot-separated JSON field. An optional fourth argument overrides the Revline data directory. Stop with Ctrl+C.
+
+```sh
+node SmartPanel.mjs my.car https://example.org/status item.name
+```
+
+The bridge polls every 15 seconds without redirects. For private services set REVLINE_PANEL_TOKEN and REVLINE_PANEL_ORIGIN in the bridge process environment. The origin must exactly match the service, including https:// and any nonstandard port, without a trailing slash. Never put tokens in URLs, packages or project files. Token acquisition and refresh are external.
+
+### Patch formats
+
+Workshop accepts REVLINE-PATCH 1 text up to 8 KiB in .patch and .rvpatch files, including a UTF-8 BOM. A Git source diff such as Part2.patch requires the matching compiled game update. It cannot run as a Manager patch.

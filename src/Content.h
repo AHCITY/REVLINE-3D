@@ -192,6 +192,8 @@ struct Content {
     struct Scenery {
         bool trees=true,city=true,relief=true,terrain=true,structures=true,lights=true;
     } scenery;
+    struct Exclusion {std::string kind;float at,lateral,radius;};
+    std::vector<Exclusion> exclusions;
     std::string skyImage;
     Mesh skyMesh,lampMesh,studioMesh;
     float studioSide=-3.58f,studioAhead=-5.35f,studioHeight=2.03f,studioTarget=.75f,studioNight=.1f;

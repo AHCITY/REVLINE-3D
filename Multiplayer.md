@@ -31,8 +31,14 @@ In **Co-op**, add your scores in Endless or 90-Second Rush, or drive together in
 
 ## Internet connections
 
-Online rooms use [PeerJS Cloud](https://peerjs.com/server/cloud) for signaling and Google STUN for address discovery. Native WebRTC data channels carry the game traffic. There is no bundled TURN relay. Direct connections can fail on restrictive networks, especially with carrier NAT or blocked UDP. LAN discovery works without either service.
+Online rooms use [PeerJS Cloud](https://peerjs.com/server/cloud) for signaling and Google and Cloudflare STUN for address discovery. Native WebRTC data channels carry the game traffic. There is no bundled TURN relay. Direct connections can fail on restrictive networks, especially with carrier NAT or blocked UDP. LAN discovery works without either service.
 
 Use the same 2.1 build on every PC. Private room codes are invitations. Only share them with people you trust. The signaling provider sees connection metadata and peers may learn one another’s network addresses. LAN traffic is unencrypted. The host controls simulation and results.
 
 There is no host migration or mid-drive join. If signaling is unavailable, retry later or use Local network when nearby.
+
+## Manual gears
+
+Vehicle settings apply to your own online driver. Hold the clutch and press one shift key. The host validates gear changes and sends authoritative gear snapshots. Automatic is still the default. Legacy hosts ignore the optional gear messages, so use matching builds for manual driving.
+
+For diagnosis set REVLINE_TRACE_RTC=1 on the test process only. The test binary accepts public-loop followed by a unique eight-letter room code. This reaches PeerJS and tests two local peers. It does not replace a Windows/Linux run on separate networks.
