@@ -12,8 +12,9 @@ This is a test build. Keep the previous public release installed until the live 
 
 ## Limits and verification
 
-- Live public crossplay requires independent Windows and Linux verification. Both host directions must pass before release.
+- Public crossplay remains a release blocker. During run 52913086564 both native builds passed, but the host reconnected to signaling while the guest timed out in both directions. The cause is still under investigation. Run 52914072067 adds negotiation diagnostics.
 - The garage retains stock navigation with selectable menu side. Scenery uses anchor ranges, not persistent IDs for every decorative component.
 - Imported meshes are static. Use named material colors. GIF uses a still frame. Image decoding remains memory bounded.
 - External panels require a player-run Node bridge. No bundled OAuth login or token refresh.
 - Check visual fit, rain, dashboard motion and audio switching on target hardware. Automated checks cannot verify these by ear or eye.
+
