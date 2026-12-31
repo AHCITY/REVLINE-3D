@@ -14,7 +14,7 @@ Kaido Raijin RS is installed disabled on first import. Existing copies and activ
 
 Race through six coastal districts from sunset into rain. Chain close overtakes for a higher score, drive solo, or share the highway with up to three friends in local split-screen.
 
-**[Download Revline 2.3.1](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
+**[Download Revline 2.4.0](https://github.com/AHCITY/REVLINE-3D/releases/latest)** · Windows x64 and native Linux x86-64 · [Multiplayer guide](Multiplayer.md)
 
 [![Kestrel R in the rain at Inner Harbor](docs/screenshots/harbor.webp)](docs/screenshots/harbor.png)
 

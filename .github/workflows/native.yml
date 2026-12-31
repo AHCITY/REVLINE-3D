@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      NETWORK_EXCLUDE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1' && '^(Rooms|LanTest|WebRTC|WebRTCMods)$' || '^$' }}
+      NETWORK_EXCLUDE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.4.0' && '^(Rooms|LanTest|WebRTC|WebRTCMods)$' || '^$' }}
     strategy:
       fail-fast: false
       matrix:
@@ -144,7 +144,7 @@ jobs:
           retention-days: 1
   rendezvous:
     needs: native
-    if: github.event_name == 'push' && !(github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1')
+    if: github.event_name == 'push' && !(github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.4.0')
     runs-on: ubuntu-latest
     outputs:
       start: ${{ steps.time.outputs.start }}
@@ -191,7 +191,7 @@ jobs:
           raise SystemExit(0 if passed else 1)
   release:
     needs: native
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.3.1'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Revline 2.4.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -205,27 +205,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          win=Revline-2.3.1-Windows-x64.zip
-          linux=Revline-2.3.1-Linux-x86_64.tar.gz
+          win=Revline-2.4.0-Windows-x64.zip
+          linux=Revline-2.4.0-Linux-x86_64.tar.gz
           sha256sum -c "$win.sha256" "$linux.sha256"
           cat > notes.md <<'NOTES'
-          ## Livery Editor
-          - Preview the actual game vehicle, including wheels, trim and fitted body parts. Orbit, zoom to the pointer, pan or choose a panel for direct editing.
-          - Drag, resize, rotate and snap decals, or enter exact values. Open Controls for shortcuts.
-          - Reorder, duplicate, hide, mirror and lock layers. Adjust opacity, copy to the opposite side and undo or redo changes.
-          - Existing RVL3 designs still load. Designs using opacity, mirroring or hidden layers need the updated game and Manager.
+          ## Driving and multiplayer
+          - Manual shifting with rebindable clutch and gear keys, animated pedals and optional passengers. Automatic remains the default.
+          - Fixed the crossplay signaling reply. [Both Windows and Linux hosted and joined successfully](https://github.com/AHCITY/REVLINE-3D/actions/runs/52941373857).
+          - Vehicle engine samples now follow the selected car. Added individual audio levels, camera offsets and mouse orbit with idle return.
 
-          ![Livery Editor](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.3.1/docs/screenshots/livery-editor.png)
+          ## Content Manager
+          - Paint over individual vehicle guides, hide the guide layer and import your transparent PNG. Share editable designs as a single ZIP.
+          - Customize your wallpaper, panel opacity and text. Import music in Workshop for menus and driving.
+          - Patch Update recognizes Revline-format .patch and .rvpatch files. Git source diffs require a compiled update.
 
-          ## Trucks and bundled mods
-          - Fixed the missing dashboard and steering wheel in trucks. Automatic and custom API 3 mounts now move the cockpit with the driver.
-          - Ten example mods appear in Content Manager on first launch or upgrade. Existing packages and enabled selections stay intact.
-          - [Read the updated modding guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.3.1/Modding.md)
+          ![Livery Editor](https://raw.githubusercontent.com/AHCITY/REVLINE-3D/v2.4.0/docs/screenshots/livery-editor.png)
+
+          ## Modding API 3
+          - Static GLB and FBX meshes, garage environments, scenery exclusions, skyboxes, camber, lamp offsets, cockpit mounts and wipers.
+          - Centered HUD text, two visibility conditions and 256 elements.
+          - [Modding guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/Modding.md) · [Known limitations](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/docs/Polish.md)
 
           ## Installation
           Extract into a fresh folder. Use the game and Content Manager from the same archive. Back up your designs before upgrading.
           NOTES
-          gh release create v2.3.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Revline 2.3.1" \
+          gh release create v2.4.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Revline 2.4.0" \
             --notes-file notes.md \
             "$win" "$win.sha256" "$linux" "$linux.sha256"
