@@ -1,6 +1,6 @@
 # REVLINE 3D polish branch
 
-This is a test build. Keep the previous public release installed until the live crossplay gate passes.
+The source update passed the Windows and Linux builds and live crossplay checks.
 
 ## Added and fixed
 
@@ -12,7 +12,7 @@ This is a test build. Keep the previous public release installed until the live 
 
 ## Limits and verification
 
-- Public crossplay remains a release blocker. During run 52913086564 both native builds passed, but the host reconnected to signaling while the guest timed out in both directions. The cause is still under investigation. Run 52914072067 adds negotiation diagnostics.
+- [CI run 52941373857](https://github.com/AHCITY/REVLINE-3D/actions/runs/52941373857) passed both native builds and both live host directions at 30 Hz. PeerJS answers now omit offer-only channel fields. An unanswered guest can retry with a fresh endpoint.
 - The garage retains stock navigation with selectable menu side. Scenery uses anchor ranges, not persistent IDs for every decorative component.
 - Imported meshes are static. Use named material colors. GIF uses a still frame. Image decoding remains memory bounded.
 - External panels require a player-run Node bridge. No bundled OAuth login or token refresh.
