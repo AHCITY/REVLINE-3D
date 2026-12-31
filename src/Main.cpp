@@ -498,6 +498,7 @@ MenuView Game::menu() const {
     case Screen::Settings: {
         const char* quality[]={"Low","Standard","High","Ultra"};
         if(s.quality==3&&!desktop_.msaa)view.tip="Ultra is active. Restart for 4x anti-aliasing on supported displays.";
+        if(focus_==11)view.tip="Dense traffic adds CPU and GPU load and may lower FPS.";
         if(focus_==6)view.tip="All game audio, including music and engines.";
         if(focus_==7)view.tip="Player engines only. Music, horns and road sounds stay at their current level.";
         view.rows={choice("Graphics",quality[s.quality]),row("Display"),

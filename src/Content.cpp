@@ -326,6 +326,34 @@ struct Loader {
                 require(m.body->size()<=2500,"traffic mesh exceeds 2500 triangles");
                 next.traffic[integer(k.substr(8),0,5)]=m;
             }
+            else if(k=="render.skybox"){
+                if(v.size()>4&&v.substr(v.size()-4)==".obj"){
+                    next.skyMesh=mesh(v);
+                    require(next.skyMesh->size()<=16000,"Sky mesh exceeds 16000 triangles");
+                    next.skyImage.clear();
+                }else{
+                    require(v.size()>4&&v.substr(v.size()-4)==".png","Use a PNG panorama, horizontal cube strip or OBJ sky");
+                    auto data=readFile(folder,v,12u<<20,true);
+                    require(data.size()>=33&&data.compare(0,8,"\x89PNG\r\n\x1a\n")==0&&data.compare(12,4,"IHDR")==0,"Invalid sky PNG");
+                    auto dimension=[&](int p){
+                        unsigned d=0;for(int j=0;j<4;++j)d=d*256+static_cast<unsigned char>(data[p+j]);return d;
+                    };
+                    unsigned w=dimension(16),h=dimension(20);
+                    require(h>=2&&h<=4096&&w<=8192&&w*h<=16777216&&(w==2*h||w==6*h),"Sky requires 2:1 panorama or 6:1 cube strip, up to 16 megapixels");
+                    next.skyImage=std::move(data);next.skyMesh={};
+                }
+            }
+            else if(k=="map.lamps"){
+                auto a=split(v,',');
+                require((a.size()==1||a.size()==2)&&(a[0]=="auto"||a[0]=="on"||a[0]=="off"),"map.lamps expects auto, on or off and an optional OBJ");
+                next.streetLights=a[0]=="on"?1:a[0]=="off"?2:0;
+                next.lampMesh={};
+                if(a.size()==2){
+                    next.lampMesh=mesh(a[1]);require(next.lampMesh->size()<=1024,"Lamp exceeds 1024 triangles");
+                    for(auto& t:*next.lampMesh)for(auto p:t.v)
+                        require(std::abs(p.x)<3&&std::abs(p.z)<2&&p.y>=-.5f&&p.y<=12&&(p.x>=-.8f||p.y>5),"Lamp must leave the road clear");
+                }
+            }
             else if(k=="render.sky"){
                 auto a=split(v,',');require(a.size()==2,"render.sky expects clouds,mountains");
                 next.cloudScale=value(a[0],0,2);next.mountainScale=value(a[1],0,2);

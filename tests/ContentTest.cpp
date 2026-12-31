@@ -40,6 +40,12 @@ int main() {
                 std::ofstream(root/"third"/"mod.ini")<<"api=3\nid=third\nversion=1.0.0\n"<<options<<"\n";
                 return mount("third\n",ok);
             };
+            CHECK(road("capabilities=map\nmap.lamps=on")!=Digest{}&&content.streetLights==1);
+            road("capabilities=map\nmap.lamps=invalid",false);
+            road("capabilities=graphics\nrender.skybox=../missing.png",false);
+            std::ofstream(root/"third"/"sky.obj")<<"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+            road("capabilities=graphics,map\nrender.skybox=sky.obj\nmap.lamps=auto,sky.obj");
+            CHECK(content.skyMesh&&content.lampMesh);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

@@ -185,6 +185,9 @@ struct Content {
     struct Scenery {
         bool trees=true,city=true,relief=true,terrain=true,structures=true,lights=true;
     } scenery;
+    std::string skyImage;
+    Mesh skyMesh,lampMesh;
+    int streetLights=0;
     float roadGrip=1;
     int surfaceType=0;
     float cloudScale=1,mountainScale=1,wind=1,storm=0,mirrorScale=1,mirrorRange=69;

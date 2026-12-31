@@ -138,6 +138,11 @@ private:
     void compileSector(Sector& sector, std::int64_t index, int quality);
 
     std::array<Sector, 64> sectors_{};
+    unsigned skyTexture_=0;
+    bool skyChecked_=false;
+    int skyFace_=0;
+    void loadSky();
+    void customSky()const;
     unsigned asphalt_ = 0;
     unsigned glow_ = 0;
     unsigned clouds_ = 0;

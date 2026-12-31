@@ -9,6 +9,7 @@
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL.h>
 #include "Mipmaps.h"
+#include <stb_image.h>
 #include "PBRShaders.h"
 #include <cstdio>
 #include <cstdlib>
@@ -448,14 +449,25 @@ void arcade(float x,float z,int side,std::uint32_t seed,int quality) {
 }
 bool hasLamp(std::int64_t index) { return index % 4 == 0 || (district(index*10.0)==4 && index%4==2); }
 
-void lamp(float x,float z,int side,bool warm) {
+float lampPower(float night){
+    return content.streetLights==2?0.f:content.streetLights==1?1.f:smooth(.22f,.56f,night);
+}
+void lamp(float x,float z,int side,bool warm,float power) {
+    if(content.lampMesh){
+        for(const auto& t:*content.lampMesh){
+            color(shade(hexRgb(t.rgb&0xffffff),(t.rgb&0x2000000)?.15f+.85f*power:t.shade));
+            for(auto p:t.v)point(x+side*p.x,p.y,z+p.z);
+            auto p=t.v[2];point(x+side*p.x,p.y,z+p.z);
+        }
+        return;
+    }
     const float head=x-side*1.8f;
     const auto steel=rgb(99,116,120);
     box(x,0,z,.17f,7.4f,.17f,steel);
     box(x,0,z,.31f,.88f,.31f,shade(steel,.92f));
     box(x-side*.95f,7.28f,z,2.12f,.12f,.12f,steel);
     box(head,7.18f,z,.54f,.24f,.31f,shade(steel,.78f));
-    box(head,7.15f,z,.44f,.061f,.24f,warm ? rgb(255,207,144) : rgb(205,248,253));
+    box(head,7.15f,z,.44f,.061f,.24f,blend(steel,warm ? rgb(255,207,144) : rgb(205,248,253),power));
 }
 
 void bridge(float x,float z,bool port) {
@@ -751,6 +763,7 @@ void WorldRenderer::loadTextures(int quality) {
     }
 }
 
+#include "Sky.inl"
 void WorldRenderer::drawSky(const RoadView& view) const {
     constexpr float distance=1200;
     constexpr std::array<float,8> elev={-2200,-725,-130,0,100,260,1050,2200};
@@ -765,6 +778,9 @@ void WorldRenderer::drawSky(const RoadView& view) const {
     glDisable(GL_FOG);
     glDisable(GL_BLEND);
     glDepthMask(GL_FALSE);
+    if(skyTexture_||content.skyMesh){
+        customSky();glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);return;
+    }
     static const auto ring=[] {
         std::array<std::array<float,2>,28> vertices{};
         for(int i=0;i<28;++i) {
@@ -1036,7 +1052,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         const float x=trackX(s,0,start), z=trackZ(s,start);
         if(content.scenery.lights&&hasLamp(tick)) {
             const int side=tick%8==0 ? 1 : -1;
-            lamp(x+side*9.62f,z,side,region!=4);
+            lamp(x+side*9.62f,z,side,region!=4,lampPower(nightAt(s)));
         }
         if(!content.scenery.structures)continue;
         if(tick%27==14) sign(x,z,region,s);
@@ -1059,7 +1075,7 @@ void WorldRenderer::compileSector(Sector& sector,std::int64_t index,int quality)
         const auto seed=hash(static_cast<std::uint32_t>(index)+3482u);
         const double at=start+18+42*random(seed);
         const float z=trackZ(at,start),x=trackX(at,0,start);
-        if(coast&&districtWeight(at,isCoast)>.99f) {
+        if(content.scenery.terrain&&coast&&districtWeight(at,isCoast)>.99f) {
             if(seed%3==0) {
                 sailboat(x+76+random(seed+6)*32,z,.95f+random(seed+5)*.58f,dark);
                 if(seed%2)sailboat(x+126,z-19,.88f,dark);
@@ -1283,18 +1299,18 @@ WorldRenderer::StreetLight WorldRenderer::streetLight(double s,double origin) co
     const double here=i*10.;
     float weight=1-smooth(.12f,.5f,float(std::abs(here-s)/((b-a)*10.)));
     return {trackX(here,i%8==0?7.82f:-7.82f,origin),trackZ(here,origin),
-            weight*exposureAt(here),district(here)==4};
+            weight*exposureAt(here)*lampPower(nightAt(here)),district(here)==4};
 }
 
 std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) const {
     std::array<std::array<float,4>,6> lights{};
-    if(!content.scenery.lights||night_<.04f)return lights;
+    if(!content.scenery.lights||lampPower(night_)<=0)return lights;
     int count=0;
     const auto start=static_cast<std::int64_t>(std::floor((s-18)/10.));
     for(auto tick=start;tick<start+21&&count<6;++tick){
         if(!hasLamp(tick))continue;
         const double at=tick*10.;
-        float strength=night_*exposureAt(at)*(1-smooth(75,100,float(at-s)));
+        float strength=lampPower(nightAt(at))*exposureAt(at)*(1-smooth(75,100,float(at-s)));
         if(strength<=0)continue;
         lights[count++]={trackX(at,tick%8==0?7.82f:-7.82f,s),5.75f,trackZ(at,s),
                          district(at)==4?-strength:strength};
@@ -1303,7 +1319,7 @@ std::array<std::array<float,4>,6> WorldRenderer::atmosphereLights(double s) cons
 }
 
 void WorldRenderer::drawLightPools(double s,double originS,float distance,int quality) const {
-    if(!content.scenery.lights||(night_<.08f && quality==0)) return;
+    if(!content.scenery.lights)return;
     const auto firstLamp=static_cast<std::int64_t>(std::floor((s-26)/10));
     constexpr std::array<float,4> glowRadius{105.0f,224.0f,310.0f,435.f};
     const auto lastLamp=static_cast<std::int64_t>(std::ceil((s+std::min(distance,glowRadius[quality]))/10));
@@ -1319,7 +1335,9 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
         const int side=i%8==0 ? 1 : -1;
         const auto light=district(here)==4 ? rgb(137,206,228) : rgb(243,184,115);
         const float x=trackX(here,side*7.82f,originS), z=trackZ(here,originS);
-        const float intensity=.07f + night_*.18f + rain_*.1f;
+        float power=lampPower(nightAt(here));
+        if(power<=0)continue;
+        const float intensity=power*(.07f + night_*.18f + rain_*.1f);
         color(light,intensity);
         const float left=side==1 ? x-10.0f : x-2.7f;
         const float right=side==1 ? x+2.7f : x+10.0f;
@@ -1330,17 +1348,17 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
             for(int j=0;j<3;++j){
                 const float radius=.35f+.46f*j, len=5.7f+4.7f*j;
                 const float dz=z+j*1.7f;
-                color(light,rain_*night_*(.29f-.065f*j));
+                color(light,power*rain_*night_*(.29f-.065f*j));
                 texPoint(mid-radius,.011f,dz+len,0,0);texPoint(mid+radius,.011f,dz+len,1,0);
                 texPoint(mid+radius,.011f,dz-len,1,1);texPoint(mid-radius,.011f,dz-len,0,1);
             }
         }
-        color(light,.25f+night_*.29f);
+        color(light,power*(.25f+night_*.29f));
         softQuad(x,7.21f,z+.17f,1.25f,1.13f);
-        if(quality==3&&night_>.28f){
-            color(light,.052f+rain_*.084f);
+        if(quality==3&&power>.1f){
+            color(light,power*(.052f+rain_*.084f));
             softQuad(x,6.9f,z+.14f,3.6f,3.22f);
-            color(light,.026f+rain_*.058f);
+            color(light,power*(.026f+rain_*.058f));
             softQuad(x-side*1.2f,3.48f,z,3.55f,4.26f);
         }
     }
@@ -1355,7 +1373,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     if(std::abs(cameraOrigin_-view.s)>75){glassWet_=0;wiperPhase_=0;}
     updateCamera(view);
     const int quality=std::clamp(view.quality,0,3);
-    loadTextures(quality);
+    loadTextures(quality);loadSky();
     night_=nightAt(view.s);
     rain_=view.weather&&content.precipitation==0 ? rainAt(view.s) : 0.0f;
     if(view.weather&&content.storm>0)night_=std::min(1.f,night_+content.storm*.45f);
@@ -1374,7 +1392,8 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     // Fade to the horizon before the last visible sector, then skip fully
     // obscured sectors. Keep the sky and the nearby traffic range independent.
     const float distance=draws[quality]*.925f*content.drawScale-rain_*109;
-    const float fogDistance=(distance-34)*(1-.25f*rain_*rain_);
+    const float rear=smooth(.15f,.95f,1.f-std::cos(yaw_-roadHeading(view.s)));
+    const float fogDistance=blend((distance-34)*(1-.25f*rain_*rain_),58.f,rear);
     const auto sky=horizon(night_,rain_);
     glViewport(view.viewportX,view.viewportY,width,height);
     glClearColor(sky.r,sky.g,sky.b,1);
@@ -1415,7 +1434,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
 
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE,GL_LINEAR);
-    glFogf(GL_FOG_START,blend(79.0f,40.0f,rain_));
+    glFogf(GL_FOG_START,blend(blend(79.0f,40.0f,rain_),12.f,rear));
     glFogf(GL_FOG_END,fogDistance);
     const GLfloat fog[]={sky.r,sky.g,sky.b,1};
     glFogfv(GL_FOG_COLOR,fog);
@@ -1483,8 +1502,8 @@ void WorldRenderer::release() {
         if(sector.list) glDeleteLists(sector.list,1);
         sector={};
     }
-    const GLuint textures[]={asphalt_,glow_,clouds_};
-    glDeleteTextures(3,textures);
+    const GLuint textures[]={asphalt_,glow_,clouds_,skyTexture_};
+    glDeleteTextures(4,textures);skyTexture_=0;skyChecked_=false;
     asphalt_=glow_=clouds_=0;
     textureQuality_=-1;
     anisotropy_=1;

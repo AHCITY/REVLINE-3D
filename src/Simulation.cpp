@@ -762,6 +762,9 @@ bool Sim::verify(std::ostream& report) {
         sim.start(Mode::Flow,42);
         initial[preset]=sim.cars.size();
         bool safe=true;
+        for(size_t i=0;i<sim.cars.size();++i)for(size_t j=0;j<i;++j)
+            safe&=std::abs(sim.cars[i].x-sim.cars[j].x)>2.8f||std::abs(sim.cars[i].s-sim.cars[j].s)>=33;
+        check(safe,"Spawn grid keeps cars separated");
         for(int frame=0;frame<2400;++frame){
             sim.step({});
             safe&=sim.cars.size()<=trafficPerSeat;

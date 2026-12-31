@@ -1257,7 +1257,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         const float offsetX=trackX(car.s,car.x,origin)-pole.x,offsetZ=-distance-pole.z;
         const float twilight=std::clamp((night-.36f)/.44f,0.f,1.f);
         const float sun=open*(1-twilight*twilight*(3-2*twilight))*(1-ultra.wet);
-        const float lamp=night*pole.strength*open;
+        const float lamp=(content.streetLights==1?1.f:night)*pole.strength*open;
         const float dx=sun*.69f+lamp*.12f*offsetX,dz=sun*2.88f+lamp*.12f*offsetZ;
         const float sx=(cs*dx-sn*dz)/widthScale,sz=(sn*dx+cs*dz)/lengthScale;
         const auto fade=[range](float end,float span){return std::clamp((end-range)/span,0.f,1.f);};
@@ -1580,6 +1580,9 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     glScissor(left,base,mw,mh);glViewport(left,base,mw,mh);glDepthMask(GL_TRUE);
     glClearColor(.53f-.44f*night,.53f-.4f*night,.62f-.41f*night,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+    const GLfloat haze[]={.53f-.44f*night,.53f-.4f*night,.62f-.41f*night,1};
+    glEnable(GL_FOG);glFogi(GL_FOG_MODE,GL_LINEAR);glFogfv(GL_FOG_COLOR,haze);
+    glFogf(GL_FOG_START,14);glFogf(GL_FOG_END,64);
     const double half=wing?.063:.084,vertical=half*mh/mw;
     glFrustum(-half,half,-vertical*1.32,vertical*.68,.1,120);
     glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();

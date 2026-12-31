@@ -68,6 +68,15 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
     std::set<std::string> files;
     for(auto& [key,value]:m.entries) {
         if(auto file=median::cockpitAsset(key,value);!file.empty())files.insert(file);
+        if(key=="render.skybox"||key=="map.lamps"){
+            auto comma=value.find(',');
+            if(key=="map.lamps"&&comma==value.npos)continue;
+            auto file=key=="map.lamps"?value.substr(comma+1):value;
+            file.erase(0,file.find_first_not_of(" \t"));
+            require(!file.empty()&&file[0]!='.'&&file.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==file.npos&&
+                (fs::path(file).extension()==".obj"||(key=="render.skybox"&&fs::path(file).extension()==".png")),"Expected a local sky or lamp asset");
+            files.insert(file);continue;
+        }
         bool car=key=="car"||key=="player"||key.rfind("traffic.",0)==0;
         bool gallery=key=="x.previews"||key=="x.cover"||key=="x.icon";
         bool audio=key.rfind("audio.",0)==0;

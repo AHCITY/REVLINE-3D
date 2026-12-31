@@ -126,7 +126,7 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.lamps","map"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
@@ -300,7 +300,7 @@ Manifest parseManifest(const std::string& text) {
         if(begins(key,"render."))check(m.api==3,"Graphics hooks require API 3.");
         if(key=="mode.timed")check(m.api==3,"mode.timed requires API 3.");
         if(key=="challenge")check(m.api==3,"challenge requires API 3.");
-        if(key=="map.scenery"||key=="road.surface"||key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
+        if(key=="map.lamps"||key=="map.scenery"||key=="road.surface"||key=="traffic_flow"||key=="road.markings")check(m.api==3,key+" requires API 3.");
         if(key=="manager.decal_size")
             check(m.api==3&&(value=="small"||value=="normal"||value=="wide"),
                   "Use API 3 decal size small, normal or wide.");
