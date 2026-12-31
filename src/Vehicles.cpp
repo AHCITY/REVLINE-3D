@@ -1633,7 +1633,7 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     glPopAttrib();useCar(oldSeat);setMotion(motion,lamps,bright);
 }
 
-void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&) const {
+void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&,int passenger) const {
     const float yaw=-static_cast<float>((roadHeading(player.s)+player.yaw)*180/kPi);
     const float shade=1-.38f*night;
     glPushMatrix();
@@ -1839,7 +1839,13 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     box(-.391f,.626f,-.79f,-.289f,.805f,-.415f,leather);
     }
     if(model.shifter)cockpitMod::gearLever(model,player,leather,satin,thread);
-    if(model.pedals)cockpitMod::pedals(model,player,satin);
+    cockpitMod::pedals(model,player,satin,[&](const Mesh& part){cabinPart(part,0xaaaaaa,partTrim,shade);});
+    if(passenger){
+        glPushMatrix();glTranslatef(.37f,.37f,-.19f);
+        if(model.passengerMesh)cabinPart(model.passengerMesh,0x678fa1,partTrim,shade);
+        else cockpitMod::passenger(passenger==2,leather);
+        glPopMatrix();
+    }
     if(model.wheelVisible&&model.steeringMesh){
         glPushMatrix();
         steeringAxis(player.steer);

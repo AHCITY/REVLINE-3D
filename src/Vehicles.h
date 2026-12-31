@@ -39,7 +39,7 @@ public:
     void headlights(double s, float lateral, float yaw, float night, const std::vector<Car>* traffic);
     void wings(const std::vector<Car>& cars,double s,float x,float yaw,int vx,int vy);
     void rearView(const std::vector<Car>& cars,double s,float x,float night,int vx,int vy,int w,int h,bool split,float yaw,bool cabin,float side=0);
-    void cockpit(const Player& player, float night,const std::vector<Car>& cars) const;
+    void cockpit(const Player& player, float night,const std::vector<Car>& cars,int passenger=0) const;
 
 private:
     WorldRenderer* world_{};

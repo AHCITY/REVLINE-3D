@@ -221,7 +221,16 @@ private:
     bool personalBest_{}, saveError_{}, haveRun_{}, committed_{}, controller_{}, braking_{};
     bool crashTransition_{};
     unsigned lastEvent_{}, uiEvent_{}, audioEvent_{};
-    int settingsPage_=-1;
+    int settingsPage_=-1,gearBind_=-1,pendingShift_=0;
+    void gearbox(DriveInput& input,const Buttons& b){
+        auto& s=profile_.settings;
+        if(!s.manual||networkDrive_){pendingShift_=0;return;}
+        input.manual=true;input.clutch=b.down(s.gears[2]);
+        if(!input.clutch)pendingShift_=0;
+        else if(b.hit(s.gears[0])||b.hit(s.gears[1]))
+            pendingShift_=int(b.hit(s.gears[0]))-int(b.hit(s.gears[1]));
+        input.shift=pendingShift_;
+    }
     std::vector<int> modSettings()const{
         std::vector<int> slots;
         for(int i=0;i<int(content.elements.size());++i){
@@ -507,6 +516,15 @@ MenuView Game::menu() const {
         view.rows.push_back(row("Back"));
         break;
     case Screen::Vehicle:
+        if(settingsPage_==-2){
+            view.rows={choice("Transmission",s.manual?"Manual":"Automatic")};
+            const char* keys[]={"Gear up","Gear down","Clutch"};
+            for(int i=0;i<3;++i)view.rows.push_back(choice(keys[i],gearBind_==i?"Press a key":bindingName(0,s.gears[i])));
+            view.rows.push_back(choice("Passenger",s.passenger==1?"Person":s.passenger==2?"Pet":"Off"));
+            view.rows.push_back(row("Back"));
+            view.tip=gearBind_>=0?"Press a free key. Esc cancels.":"Hold clutch to shift. Local driver 1 only. Online uses automatic.";
+            break;
+        }
         if(settingsPage_>=0){
             auto slots=modSettings();
             for(int i=settingsPage_;i<std::min(int(slots.size()),settingsPage_+10);++i){
@@ -526,6 +544,7 @@ MenuView Game::menu() const {
             choice("Orbit auto-center (5s)",yesNo(s.orbitCenter)),row("Reset camera offsets"),
             choice("Music volume",std::to_string(s.music)+"%"),choice("Traffic volume",std::to_string(s.trafficVolume)+"%"),
             choice("Weather volume",std::to_string(s.weatherVolume)+"%"),choice("Effects volume",std::to_string(s.effects)+"%"),row("Back")};
+        view.rows.insert(view.rows.end()-1,row("Transmission and passenger"));
         if(!modSettings().empty())view.rows.insert(view.rows.end()-1,row("Mod settings"));
         if(focus_>=7){view.tip="Adjust the mix with left / right or click a volume bar.";break;}
         if(focus_>=3){view.tip="Left / right   Adjust in 5 cm steps";break;}
@@ -611,7 +630,7 @@ void Game::settings(int row,int change) {
 }
 void Game::back() {
     if(screen_==Screen::Network){networkBack();return;}
-    if(screen_==Screen::Vehicle&&settingsPage_>=0){settingsPage_=-1;focus_=11;return;}
+    if(screen_==Screen::Vehicle&&settingsPage_!=-1){focus_=settingsPage_==-2?11:12;settingsPage_=-1;gearBind_=-1;return;}
     if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=12;return;}
     if(screen_==Screen::DriverControls){go(Screen::Pause);focus_=4;seat_=-1;return;}
     if(screen_==Screen::Controls&&haveRun_){
@@ -661,6 +680,13 @@ void Game::activate(int direction) {
     if(screen_==Screen::Network){networkAction(direction);return;}
     if(screen_==Screen::Vehicle){
         auto& s=profile_.settings;
+        if(settingsPage_==-2){
+            if(focus_==0){s.manual=!s.manual;persist();}
+            else if(focus_<=3)gearBind_=focus_-1;
+            else if(focus_==4){s.passenger=cycle(s.passenger,direction<0?-1:1,3);persist();}
+            else back();
+            return;
+        }
         auto slots=modSettings();
         if(settingsPage_>=0){
             int n=std::min(10,int(slots.size())-settingsPage_);
@@ -672,7 +698,8 @@ void Game::activate(int direction) {
             }else back();
             return;
         }
-        if(focus_==11&&!slots.empty()){settingsPage_=focus_=0;return;}
+        if(focus_==11){settingsPage_=-2;focus_=0;return;}
+        if(focus_==12&&!slots.empty()){settingsPage_=focus_=0;return;}
         if(focus_>=11)back();
         else if(focus_>=7){
             int* values[]={&s.music,&s.trafficVolume,&s.weatherVolume,&s.effects};
@@ -776,6 +803,20 @@ void Game::activate(int direction) {
 }
 void Game::update(const Buttons& b,double dt) {
     controller_=b.controller;
+    if(screen_==Screen::Vehicle&&gearBind_>=0){
+        if(b.hit(VK_ESCAPE)){gearBind_=-1;return;}
+        int key=captureBinding(0,b);
+        if(key){
+            auto& keys=profile_.settings.gears;
+            auto& active=coop_?crew_.seats[0].input:crew_.solo;
+            if((active.device<2&&std::find(active.binds.begin(),active.binds.end(),key)!=active.binds.end())||
+                (keys[gearBind_]!=key&&std::find(keys.begin(),keys.end(),key)!=keys.end())){
+                warning_="Key already assigned. Choose another.";return;
+            }
+            keys[gearBind_]=key;gearBind_=-1;warning_.clear();persist();
+        }
+        return;
+    }
     if(net_.stage!=Room::Idle){
         auto prev=screen_;auto stage=net_.stage;
         networkTick(b,dt);
@@ -820,13 +861,13 @@ void Game::update(const Buttons& b,double dt) {
             cameraAge_=0;
             persist();
         }
-        auto input=command.drive;
+        auto input=command.drive;gearbox(input,b);
         tune(input);
         braking_=input.brake>.1f||input.handbrake;
         accumulator_+=std::min(dt,.075);
         while(accumulator_>=kStep) {
             previous_=sim_.player;
-            sim_.step(input);
+            sim_.step(input);input.shift=pendingShift_=0;
             const unsigned unlocked=earnedAwards(sim_)&~profile_.achievements;
             if(unlocked){
                 profile_.achievements|=unlocked;
@@ -856,7 +897,7 @@ void Game::update(const Buttons& b,double dt) {
             current.focus=focus_=index;
             if(b.click){
                 int channel=screen_==Screen::Settings&&index>=6&&index<=7?index-6:
-                    screen_==Screen::Vehicle&&settingsPage_<0&&index>=7&&index<=10?index-5:-1;
+                    screen_==Screen::Vehicle&&settingsPage_==-1&&index>=7&&index<=10?index-5:-1;
                 int value=ui_.volumeAt(current,b.clickX);
                 if(channel>=0&&value>=0){
                     auto& s=profile_.settings;
@@ -942,7 +983,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
         Player cabin=sim_.player;
         cabin.s=view.s; cabin.x=view.lateral; cabin.yaw=view.yaw;
         if(!view.cameraFx)vehicles_.setMotion({},lights,flashTime_>0);
-        vehicles_.cockpit(cabin,night,visibleTraffic_);
+        vehicles_.cockpit(cabin,night,visibleTraffic_,profile_.settings.passenger);
     }
     world_.drawEffects(view,desktop_.width,desktop_.height);
     if(!benchmark&&!showroom_&&!profile_.settings.hideHud&&screen_==Screen::Driving)
@@ -995,7 +1036,7 @@ void Game::render(float dt) {
         view.menu=false;view.camera=focus_==4?1:focus_==5?0:s.camera;
         if(!haveRun_)view.speed=0;
     }
-    if(screen_==Screen::Vehicle&&settingsPage_<0&&focus_>=3&&focus_<=6){
+    if(screen_==Screen::Vehicle&&settingsPage_==-1&&focus_>=3&&focus_<=6){
         view.menu=false;view.camera=0;view.speed=0;
     }
     frame(view);

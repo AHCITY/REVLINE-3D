@@ -122,7 +122,7 @@ bool accepts(const Requirement& requirement,const Manifest& installed) {
 }
 const std::set<std::string> tuning={"power","brakes","grip","steering","drag","wet_loss"};
 const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","finish.shifter",
-    "finish.panel","finish.interior","finish.object","finish.pedals","finish.glass_tint","finish.mirrors"};
+    "finish.clutch","finish.brake","finish.accelerator","finish.passenger","finish.panel","finish.interior","finish.object","finish.pedals","finish.glass_tint","finish.mirrors"};
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
@@ -201,6 +201,12 @@ std::string cockpitAsset(const std::string& key,const std::string& value) {
         auto a=parts(value,',',true);
         check(a.size()==2,"Body parts need filename,scale.");
         return a[0];
+    }
+    if(key=="finish.passenger")return value;
+    if(key=="finish.clutch"||key=="finish.brake"||key=="finish.accelerator"){
+        auto a=parts(value,',',true);
+        check(a.size()==1||a.size()==5,"Expected pedal source[,dx,dy,dz,scale]");
+        return a[0]=="off"||a[0]=="stock"?"":a[0];
     }
     if(key=="finish.object"){
         auto a=parts(value,',',true);
@@ -290,7 +296,7 @@ Manifest parseManifest(const std::string& text) {
             }
             continue;
         }
-        if(key=="finish.panel"||key=="finish.interior"||key=="finish.object"||key=="hud.mirror")check(m.api==3,key+" requires API 3.");
+        if(key=="finish.clutch"||key=="finish.brake"||key=="finish.accelerator"||key=="finish.passenger"||key=="finish.panel"||key=="finish.interior"||key=="finish.object"||key=="hud.mirror")check(m.api==3,key+" requires API 3.");
         if(begins(key,"render."))check(m.api==3,"Graphics hooks require API 3.");
         if(key=="mode.timed")check(m.api==3,"mode.timed requires API 3.");
         if(key=="challenge")check(m.api==3,"challenge requires API 3.");

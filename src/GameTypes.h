@@ -67,6 +67,8 @@ struct DriveInput {
     bool handbrake{};
     float response{1};
     bool analog{};
+    bool manual{},clutch{};
+    int shift{};
 };
 
 struct Player {
@@ -76,6 +78,7 @@ struct Player {
     bool offRoad{};
     float lateralG{},longitudinalG{};
     bool dynamic{};
+    float clutchPedal{},brakePedal{},gasPedal{};
 };
 
 // One lamp phase per vehicle. Smooth warm-up and decay replace the binary flash.

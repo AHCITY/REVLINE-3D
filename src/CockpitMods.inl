@@ -121,26 +121,52 @@ void gearLever(const CarModel& m,const Player& p,Color leather,Color satin,Color
     glPopMatrix();
 }
 
-void pedals(const CarModel& m,const Player& p,Color satin){
+template<class Draw>
+void pedals(const CarModel& m,const Player& p,Color satin,Draw draw){
     glPushMatrix();
-    glTranslatef(-.40f+m.pedalX,.552f+m.pedalY,-.62f+m.pedalZ);
+    glTranslatef(-.397f+m.pedalX,.548f+m.pedalY,-.571f+m.pedalZ);
     glScalef(m.pedalScale,m.pedalScale,m.pedalScale);
-    for(int i=0;i<2;++i){
-        const float travel=std::clamp(i?p.load:-p.longitudinalG,0.f,1.f);
-        const float x=i?.078f:-.066f,w=i?.031f:.050f,h=i?.067f:.050f;
-        box(x-.018f,-.023f,-.19f,x+.018f,.014f,.01f,aero);
-        glPushMatrix();glTranslatef(x,0,0);
-        glRotatef(-17+15*travel,1,0,0);
-        box(-.011f,-.19f,-.012f,.011f,.008f,.012f,rubber);
-        glTranslatef(0,-.183f,0);
-        box(-w,-h,-.008f,w,h,.021f,satin);
-        for(int row=-2;row<=2;++row){
-            const float y=row*h*.35f;
-            box(-w*.84f,y-.004f,.021f,w*.84f,y+.004f,.025f,rubber);
+    float travel[]={p.clutchPedal,p.brakePedal,p.gasPedal};
+    for(int i=0;i<3;++i){
+        const auto& part=m.footwell[i];if(part.hidden)continue;
+        const float x=i==0?-.127f:i==1?-.006f:.111f;
+        const float w=i==0?.04f:i==1?.047f:.026f,h=i==2?.075f:.046f;
+        glPushMatrix();glTranslatef(x+part.x,part.y,part.z+(i==2?-.023f:0));
+        box(-.016f,-.013f,-.135f,.016f,.015f,.013f,aero);
+        glRotatef(-16+travel[i]*(i==0?25:18),1,0,0);
+        box(-.009f,-.204f,-.009f,.009f,0,.009f,rubber);
+        glTranslatef(0,i==2?-.223f:-.197f,.01f);
+        glScalef(part.scale,part.scale,part.scale);
+        if(part.mesh)draw(part.mesh);
+        else{
+            box(-w,-h,-.008f,w,h,.009f,satin);
+            for(int j=-2;j<=2;++j){
+                float y=j*h*.36f;
+                box(-w*.82f,y-.0035f,.009f,w*.82f,y+.0035f,.012f,rubber);
+            }
         }
         glPopMatrix();
     }
     glPopMatrix();
+}
+
+void passenger(bool pet,Color leather){
+    const Color coat=pet?Color{.66f,.38f,.18f}:Color{.12f,.23f,.37f};
+    Color face=pet?coat:Color{.72f,.50f,.36f};
+    box(-.18f,0,-.17f,.18f,.09f,.18f,leather);
+    box(-.18f,.07f,.17f,.18f,.70f,.23f,leather);
+    if(pet)glScalef(.72f,.72f,.72f);
+    box(-.143f,.09f,-.09f,.143f,.5f,.15f,coat);
+    box(-.103f,.49f,-.07f,.103f,.705f,.115f,face);
+    box(-.108f,.68f,-.075f,.108f,.732f,.12f,pet?coat:rubber);
+    for(float s:{-1.f,1.f}){
+        float x=s*.05f;
+        box(x-.01f,.61f,-.077f,x+.01f,.629f,-.07f,rubber);
+        if(pet)box(x*2-.03f,.565f,-.054f,x*2+.03f,.705f,.05f,leather);
+        box(x*3-.031f,.14f,-.12f,x*3+.031f,.46f,.02f,coat);
+        box(x*1.5f-.06f,.09f,-.32f,x*1.5f+.06f,.19f,-.04f,pet?coat:rubber);
+    }
+    if(pet)box(-.05f,.508f,-.14f,.05f,.57f,-.07f,leather);
 }
 
 void tint(const CarModel& model){

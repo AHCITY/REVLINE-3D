@@ -135,6 +135,16 @@ void Sim::handling(bool classic,bool weather,int difficulty) {
 
 void Sim::updatePlayer(const DriveInput& input) {
     player.dynamic=!classic_;
+    const bool clutch=input.manual&&input.clutch;
+    if(clutch&&input.shift&&shiftTime_<=dt){
+        int next=std::clamp(player.gear+input.shift,1,6);
+        if(next!=player.gear&&(next>player.gear||player.speed<=redlineSpeed[next-1])){
+            player.gear=next;shiftTime_=.12f;
+        }
+    }
+    player.clutchPedal+=(float(clutch)-player.clutchPedal)*dt*22;
+    player.brakePedal+=(unit(input.brake)-player.brakePedal)*dt*20;
+    player.gasPedal+=(unit(input.throttle)-player.gasPedal)*dt*18;
     if(classic_) classicPlayer(input);
     else sportPlayer(input);
 }
@@ -149,7 +159,7 @@ void Sim::classicPlayer(const DriveInput& input) {
     player.impact = std::max(0.0f, player.impact - dt * 2.4f);
     shiftTime_ = std::max(0.0f, shiftTime_ - dt);
 
-    if (shiftTime_ == 0) {
+    if (!input.manual&&shiftTime_ == 0) {
         const std::size_t gear = static_cast<std::size_t>(player.gear - 1);
         if (player.gear < 6 && speed > redlineSpeed[gear] * (0.87f + throttle * 0.07f)) {
             ++player.gear;
@@ -160,7 +170,7 @@ void Sim::classicPlayer(const DriveInput& input) {
         }
     }
     const std::size_t gear = static_cast<std::size_t>(player.gear - 1);
-    const float rpmTarget = std::clamp(1050.0f + speed * (6750.0f / redlineSpeed[gear]), 1050.0f, 7900.0f);
+    const float rpmTarget = input.manual&&input.clutch?1050.f+throttle*6500.f:std::clamp(1050.0f + speed * (6750.0f / redlineSpeed[gear]), 1050.0f, 7900.0f);
     player.rpm += (rpmTarget - player.rpm) * (12.5f * dt);
     player.load += (throttle - player.load) * (8.0f * dt);
     const float powerBand = (player.rpm - 5500.0f) / 3900.0f;
@@ -168,7 +178,7 @@ void Sim::classicPlayer(const DriveInput& input) {
     const float shiftTorque = 1.0f - 0.78f * unit(shiftTime_ / 0.18f);
     const float offRoadDrag = player.offRoad ? 3.7f + speed * 0.036f : 0.0f;
     const float braking = 13.4f * std::max(brake, input.handbrake ? 0.31f : 0.0f);
-    const float acceleration = throttle * torque * shiftTorque - braking - 0.31f
+    const float acceleration = (input.manual&&(input.clutch||speed>=redlineSpeed[gear])?0.f:throttle) * torque * shiftTorque - braking - 0.31f
                              - 0.00072f * speed * speed - offRoadDrag;
     player.speed = std::clamp(speed + acceleration * dt, 0.0f, 87.0f);
     player.s += 0.5 * (speed + player.speed) * kStep;
@@ -225,17 +235,17 @@ void Sim::sportPlayer(const DriveInput& input) {
     brakes_+=(unit(input.brake)-brakes_)*dt*(input.brake>brakes_?32.f:23.f);
     drive_+=(unit(input.throttle)*(1-.92f*brakes_)-drive_)*dt*(input.throttle>drive_?20.f:32.f);
     shiftTime_=std::max(0.f,shiftTime_-dt);
-    if(shiftTime_==0) {
+    if(!input.manual&&shiftTime_==0) {
         const int i=player.gear-1;
         if(i<5&&speed>redlineSpeed[i]*(.87f+.075f*drive_)) {++player.gear; shiftTime_=.155f;}
         else if(i>0&&speed<redlineSpeed[i-1]*.72f) {--player.gear; shiftTime_=.125f;}
     }
     const int gear=player.gear-1;
-    const float rpm=std::clamp(1050.f+speed*6750.f/redlineSpeed[gear],1050.f,7900.f);
+    const float rpm=input.manual&&input.clutch?1050.f+drive_*6500.f:std::clamp(1050.f+speed*6750.f/redlineSpeed[gear],1050.f,7900.f);
     player.rpm+=(rpm-player.rpm)*(14.f*dt);
     player.load+=(drive_-player.load)*10*dt;
     const float band=(player.rpm-5500)/3900;
-    const float thrust=driveForce[gear]*(1.05f-.31f*unit(band*band))*drive_*tune.drive*
+    const float thrust=input.manual&&(input.clutch||speed>=redlineSpeed[gear])?0.f:driveForce[gear]*(1.05f-.31f*unit(band*band))*drive_*tune.drive*
         (1-.72f*unit(shiftTime_/.155f));
     const float braking=13.4f*brakes_*tune.brake;
     const float hand=input.handbrake?unit(speed/6.f):0;
@@ -659,6 +669,15 @@ bool Sim::verify(std::ostream& report) {
     for (int step = 0; step < 8 * 120; ++step) sim.updatePlayer({0, 1, 0, false});
     check(sim.player.speed < 0.1f && sim.player.gear == 1, "Full brakes stop the car and the gearbox downshifts");
 
+    for(bool legacy:{false,true}){
+        Sim test;test.start(Mode::Practice,42);test.classic_=legacy;
+        DriveInput manual;manual.manual=true;manual.shift=1;
+        test.updatePlayer(manual);check(test.player.gear==3,"Manual shift needs clutch");
+        manual.clutch=true;test.updatePlayer(manual);manual.shift=0;
+        for(int n=0;n<40;++n)test.updatePlayer(manual);
+        check(test.player.gear==4&&test.player.clutchPedal>.9f,"Manual upshift and pedal travel");
+        manual.shift=-1;test.updatePlayer(manual);check(test.player.gear==3,"Manual downshift");
+    }
     const auto setPass = [&](float playerX, float trafficX) {
         sim.start(Mode::Flow, 29);
         sim.cars.clear();

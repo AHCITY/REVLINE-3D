@@ -82,6 +82,11 @@ bool Profile::load() {
         next.music=std::clamp(m,0,100);next.trafficVolume=std::clamp(t,0,100);
         next.weatherVolume=std::clamp(w,0,100);next.effects=std::clamp(e,0,100);
     }
+    int u,d,c,passenger;bool manual;
+    if(file>>marker&&marker=="DRIVING"&&file>>manual>>passenger>>u>>d>>c&&
+       u>0&&u<256&&d>0&&d<256&&c>0&&c<256&&u!=d&&u!=c&&d!=c){
+        next.gears={u,d,c};next.manual=manual;next.passenger=std::clamp(passenger,0,2);
+    }
     settings=next;
     records=rows;
     return true;
@@ -140,6 +145,7 @@ bool Profile::save() const {
         file<<"DIFFICULTY "<<s.difficulty<<'\n';
         file<<"CAMERA "<<s.cameraX<<' '<<s.cameraY<<' '<<s.orbitCenter<<'\n';
         file<<"MIX "<<s.music<<' '<<s.trafficVolume<<' '<<s.weatherVolume<<' '<<s.effects<<'\n';
+        file<<"DRIVING "<<s.manual<<' '<<s.passenger<<' '<<s.gears[0]<<' '<<s.gears[1]<<' '<<s.gears[2]<<'\n';
         file.close();
         if (!file) return false;
     }

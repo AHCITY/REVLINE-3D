@@ -90,6 +90,9 @@ struct CarModel {
     std::vector<Panel> panels;
     bool shell=true,clusterVisible=true,wheelVisible=true,wingVisible=true,consoleVisible=true;
     bool pillarsVisible=true,hoodVisible=true,physicalMirror=false;
+    struct Pedal { Mesh mesh;bool hidden=false;float x=0,y=0,z=0,scale=1; };
+    std::array<Pedal,3> footwell{};
+    Mesh passengerMesh;
     bool shifter{},pedals{},mirrors{};
     float shifterX{},shifterY{},shifterZ{};
     float pedalX{},pedalY{},pedalZ{},pedalScale=1;

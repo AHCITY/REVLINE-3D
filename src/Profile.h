@@ -7,6 +7,9 @@
 namespace median {
 
 struct Settings {
+    bool manual=false;
+    int passenger=0;
+    std::array<int,3> gears{{'K','J','Q'}};
     int cameraX=0,cameraY=0;
     bool orbitCenter=true;
     int traffic=1,difficulty=0;

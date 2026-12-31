@@ -211,7 +211,7 @@ void Game::updateTeam(const Buttons& b,double dt) {
         }
         if(i==0)signalInput(b,d.indicator);
         auto c=sample(map,b);
-        tune(c.drive);inputs[i]=c.drive;
+        tune(c.drive);inputs[i]=c.drive;if(i==0)gearbox(inputs[i],b);
         if(!c.horn||actionPressed(map,6,b)) d.armed=true;
         d.horn=c.horn&&d.armed?.095f:std::max(0.f,d.horn-delta);
         d.flash=c.flash?.185f:std::max(0.f,d.flash-delta);
@@ -230,7 +230,7 @@ void Game::updateTeam(const Buttons& b,double dt) {
             state_[i].previous=team_.racers[i].player;
             events[i]=team_.racers[i].event.id;
         }
-        team_.step(inputs);
+        team_.step(inputs);inputs[0].shift=pendingShift_=0;
         for(int i=0;i<team_.count;++i) {
             auto& d=state_[i];
             auto& r=team_.racers[i];
@@ -293,7 +293,7 @@ void Game::renderTeam(float dt) {
         v.camera=state_[i].camera;cameraSettings(v,i==0);v.quality=s.quality;v.setEffects(s.disabledEffects);v.weather=networkDrive_?net_.weather:s.weather;
         if(screen_==Screen::Settings&&focus_>=3&&focus_<=5)
             v.camera=focus_==4?1:focus_==5?0:s.camera;
-        if(screen_==Screen::Vehicle&&settingsPage_<0&&focus_>=3&&focus_<=6)v.camera=0;
+        if(screen_==Screen::Vehicle&&settingsPage_==-1&&focus_>=3&&focus_<=6)v.camera=0;
         v.firstPersonFov=static_cast<float>(s.firstPersonFov);v.chaseFov=static_cast<float>(s.chaseFov);
         v.viewportX=tile.x;v.viewportY=H-tile.y-tile.h;v.seats=networkDrive_?1:n;v.car=&models_[k];
         glScissor(v.viewportX,v.viewportY,tile.w,tile.h);
@@ -347,7 +347,7 @@ void Game::renderTeam(float dt) {
         if(camera==1) {
             auto cabin=p;cabin.s=v.s;cabin.x=v.lateral;cabin.yaw=v.yaw;
             if(!s.cameraFx)vehicles_.setMotion({},lights(k),car.bright);
-            vehicles_.cockpit(cabin,night,visibleTraffic_);
+            vehicles_.cockpit(cabin,night,visibleTraffic_,s.passenger);
         }
         world_.drawEffects(v,tile.w,tile.h);
         if(live) {

@@ -70,6 +70,25 @@ Mesh cockpitMesh(const std::string& file,bool steering) {
 }
 
 bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
+    if(k=="finish.passenger"){
+        car.passengerMesh=mesh(v);
+        require(car.passengerMesh->size()<=8192,"Passenger exceeds 8192 triangles");
+        return true;
+    }
+    if(k=="finish.clutch"||k=="finish.brake"||k=="finish.accelerator"){
+        auto& part=car.footwell[k=="finish.clutch"?0:k=="finish.brake"?1:2];
+        auto a=split(v,',');
+        require(a.size()==1||a.size()==5,"Expected pedal source[,dx,dy,dz,scale]");
+        part.hidden=a[0]=="off";
+        if(!part.hidden&&a[0]!="stock"){
+            part.mesh=mesh(a[0]);require(part.mesh->size()<=1024,"Pedal exceeds 1024 triangles");
+        }
+        if(a.size()==5){
+            part.x=value(a[1],-.04,.04);part.y=value(a[2],-.04,.04);
+            part.z=value(a[3],-.06,.06);part.scale=value(a[4],.6,1.35);
+        }
+        return true;
+    }
     if(k=="finish.panel"){
         auto a=split(v,',');
         require(a.size()==7&&car.panels.size()<4,"Use up to four panels with source,x,y,z,scale,yaw,RRGGBB");
