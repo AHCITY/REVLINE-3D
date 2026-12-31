@@ -169,7 +169,7 @@ void Mixer::controls(const SoundState& state) {
     if(!audio_.bank)targets_.classic=true;
     if(!targets_.classic)audio_.update(targets_,driving_,lastGear_);
     wantedRun_ = state.driving && !state.paused ? 1.0f : 0.0f;
-    wantedMusic_ = wantedRun_ > 0 ? 0.0f : (state.paused ? .64f : 1.0f);
+    wantedMusic_ = wantedRun_ > 0 ? (soundtrack.empty()?0.f:.72f) : (state.paused ? .64f : 1.0f);
     wantedMaster_ = state.mute ? 0.0f : unit(state.master);
     wantedCabin_ = state.camera == Camera::Cockpit ? 1.0f : 0.0f;
     if (state.camera == Camera::Hood) wantedCabin_ = .19f;
@@ -483,7 +483,7 @@ struct SceneMixer {
         }
         gain=1/std::sqrt(float(count));
         if(count>1){
-            const float music=scene.seats[0].paused?.64f:live?0.f:1.f;
+            const float music=scene.seats[0].paused?.64f:live?(soundtrack.empty()?0.f:.72f):1.f;
             listeners[0].musicTarget(music/gain);
             for(int i=1;i<count;++i)listeners[i].musicTarget(0);
         }

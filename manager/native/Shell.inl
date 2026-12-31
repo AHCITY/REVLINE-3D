@@ -28,7 +28,7 @@ void frame(){
             float ratio=std::max(width/wallpaper.w,h/wallpaper.h);
             float u=width/(2*ratio*wallpaper.w),v=h/(2*ratio*wallpaper.h);
             ui::GetWindowDrawList()->AddImage(ImTextureID(wallpaper.id),pt(0,0),size,
-                {.5f-u,.5f-v},{.5f+u,.5f+v},IM_COL32(255,255,255,opacity*255/100));
+                {.5f-u,.5f-v},{.5f+u,.5f+v},IM_COL32(255,255,255,opacity*(theme.light?114:132)/100));
         }
         rect(0,0,width,64,rail);rect(nav,0,70,h,rail);
         rect(nav+(theme.flip?0:69),0,1,h,edge);rect(x,63,w,1,edge);

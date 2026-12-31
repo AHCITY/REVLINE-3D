@@ -212,7 +212,7 @@ struct App {
         if(expected=="@wall"){background(read(path,32<<20),true);notify("Background updated");return;}
         if(expected=="@music"){
             localAsset("menu.pcm",decodeMusic(read(path,80<<20)));
-            notify("Menu music saved. Restart the game to hear it.");return;
+            notify("Music saved for all modes. Restart the game to hear it.");return;
         }
         if(expected.rfind("@side",0)==0||expected=="@png"||expected=="@wrap"||expected=="@template"){
             require(editingWrap&&section=="Workshop","Open the Livery Editor first.");
@@ -347,6 +347,8 @@ struct App {
         }
     }
     void rect(float x,float y,float w,float h,ImU32 color,float r=0) {
+        if(wallpaper.id&&opacity&&w>=24&&h>=20&&(color==rail||color==bg||color==surface||color==highlight||color==hoverTint))
+            color=(color&0x00ffffffu)|((theme.light?205u:192u)<<24);
         ui::GetWindowDrawList()->AddRectFilled(pt(x,y),pt(x+w,y+h),color,r*scale);
     }
     void image(Texture& tex,float x,float y,float w,float h,ImU32 tint=IM_COL32_WHITE) {

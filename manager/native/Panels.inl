@@ -69,24 +69,30 @@ void appearance(float x,float w,float h){
         toggle("motion","Reduce motion","Skip transitions and keep loading indicators still.",reducedMotion);
         toggle("saver","Lightweight previews","Use smaller thumbnails. Full-size gallery images stay available.",saver);
         toggle("double","Double-click to enable","Allow double-clicking a package to toggle it on or off.",doubleToggle);
-        if(action("wall",x,y,142,32,"Background",""))pick(false,"@wall");
-        ui::SetCursorScreenPos(pt(x+150,y+2));ui::SetNextItemWidth(155*scale);
-        ui::SliderInt("##opacity",&opacity,0,100,"Opacity %d%%");
-        if(ui::IsItemDeactivatedAfterEdit())localAsset("opacity",std::to_string(opacity));
-        if(action("no-wall",x+314,y,88,32,"Reset","")){
-            fs::remove(lib.home/"wallpaper.img");fs::remove(lib.home/"opacity");opacity=35;
-            if(wallpaper.id)glDeleteTextures(1,&wallpaper.id);
-            wallpaper.id=0;
-        }
-        if(action("music",x+419,y,151,32,"Menu music",""))pick(false,"@music");
-        tooltip("MP3, WAV, OGG Vorbis or FLAC up to six minutes. Restart the game after changing.");
-        if(action("no-music",x+578,y,102,32,"Default","")){
-            fs::remove(lib.home/"menu.pcm");notify("Default music restored. Restart the game.");
-        }
+        label(x,y+8,"Preferences stay on this computer when sharing a theme.",15,muted,false,w);
         return;
     }
     label(x,87,"Appearance",28,white,true);
     if(action("preferences",x+174,84,148,34,"Preferences","settings",rail,accentInk))showPreferences=true;
+    if(action("wall",x+330,84,112,34,"Wallpaper","",rail,accentInk))ui::OpenPopup("Wallpaper");
+    bool chooseWall=false,resetWall=false,saveOpacity=false;
+    if(ui::BeginPopup("Wallpaper")){
+        ui::TextUnformatted("Background image");
+        ui::SetNextItemWidth(265*scale);
+        ui::SliderInt("##opacity",&opacity,0,100,"Opacity %d%%");
+        saveOpacity=ui::IsItemDeactivatedAfterEdit();
+        chooseWall=ui::Button("Import image",pt(154,34));ui::SameLine();
+        resetWall=ui::Button("Reset",pt(111,34));
+        if(chooseWall||resetWall)ui::CloseCurrentPopup();
+        ui::EndPopup();
+    }
+    if(saveOpacity)localAsset("opacity",std::to_string(opacity));
+    if(chooseWall)pick(false,"@wall");
+    if(resetWall){
+        fs::remove(lib.home/"wallpaper.img");fs::remove(lib.home/"opacity");opacity=35;
+        if(wallpaper.id)glDeleteTextures(1,&wallpaper.id);
+        wallpaper.id=0;
+    }
     if(action("reset",x+w-332,84,98,34,"Reset","refresh",bg,muted))setTheme(Theme{});
     if(action("import",x+w-226,84,108,34,"Import","download"))pick(false,"@theme");
     if(action("export",x+w-109,84,109,34,"Export","external_link")){
@@ -269,6 +275,7 @@ void tools(float x,float w,float h){
     }
     const bool working=job.valid()||staging.valid();
     if(project.empty()){
+        if(kind!="music"){
         label(x,153,"New project",19,white,true);
         label(x+136,155,"Use a unique ID such as studio.coast",16,muted);
         field("##id","Project ID",projectId,sizeof projectId,x,187,w-195);
@@ -277,6 +284,7 @@ void tools(float x,float w,float h){
             setProject(createProject(lib,projectId,kind));projectId[0]=0;
             notify("Project created");return;
         }
+        }
         struct Template {const char *id,*name,*compact,*icon,*description;};
         static const Template templates[]={
             {"hud","Instruments","HUD","settings","Shift colors, a smaller dial and a district label."},
@@ -284,7 +292,8 @@ void tools(float x,float w,float h){
             {"physics","Handling","Handling","tool","Softer steering and firmer brakes for Sport handling."},
             {"route","Highway","Highway","road","A two-district highway with an evening shower."},
             {"environment","Environment","Scenery","photo","A blue-hour sky and cool asphalt."},
-            {"performance","Performance","FPS","settings","A 60 FPS cap and balanced view distance."}
+            {"performance","Performance","FPS","settings","A 60 FPS cap and balanced view distance."},
+            {"music","Music","Music","archive","MP3, WAV, OGG Vorbis or FLAC. Up to six minutes. Restart the game after changes."}
         };
         constexpr int count=IM_ARRAYSIZE(templates);
         auto span=(w-8*(count-1))/count;
@@ -294,6 +303,14 @@ void tools(float x,float w,float h){
                       on?highlight:surface,on?accentInk:white))kind=t.id;
         }
         for(auto& t:templates)if(kind==t.id)label(x,294,t.description,16,muted,false,w);
+        if(kind=="music"){
+            label(x,153,plain(lib.home/"menu.pcm")?"Custom music   /   All modes":"Music   /   Game default",19,white,true);
+            if(action("soundtrack",x,187,158,36,"Import","download",accentInk,bg))pick(false,"@music");
+            if(action("restore-track",x+168,187,130,36,"Reset","refresh")){
+                fs::remove(lib.home/"menu.pcm");notify("Default music restored. Restart the game.");
+            }
+            return;
+        }
         if(action("directory",x,336,163,36,"Open project","folder_plus"))pick(true,"@project");
         label(x+183,345,"Choose an existing folder containing mod.ini",16,muted,false,w-340);
         if(action("scan-projects",x+w-123,336,123,36,"Refresh","refresh"))listProjects();
