@@ -1,7 +1,7 @@
 name: Native
 on:
   push:
-    branches: [main, codex/native-2, codex/manager-v2, codex/ultra-rendering, upgrade/graphics-1]
+    branches: [main, fix/final-polish, codex/native-2, codex/manager-v2, codex/ultra-rendering, upgrade/graphics-1]
   pull_request:
   workflow_dispatch:
 permissions:

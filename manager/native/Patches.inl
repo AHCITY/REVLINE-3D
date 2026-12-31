@@ -1,6 +1,15 @@
 // A finite instruction language. Compile once into the existing checked
 // manifest rather than exposing callbacks, the filesystem or a native VM.
+void checkPatchType(const std::string& source){
+    require(source.rfind("diff --git",0)!=0&&source.rfind("--- ",0)!=0&&source.rfind("From ",0)!=0,
+            "This is a source code diff. Install the updated game build instead. Workshop accepts REVLINE-PATCH 1 files only.");
+}
 Patch compilePatch(const std::string& source){
+    checkPatchType(source);
+    if(source.rfind("\xef\xbb\xbf",0)==0){
+        require(source.size()<=8192,"Patch must fit in 8 KiB.");
+        return compilePatch(source.substr(3));
+    }
     require(!source.empty()&&source.size()<=8192,"Patch must fit in 8 KiB.");
     for(unsigned char c:source)require(c>=32||c=='\r'||c=='\n',"Invalid patch character.");
     std::istringstream input(source);

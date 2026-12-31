@@ -1841,7 +1841,7 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     }
     box(-.391f,.626f,-.79f,-.289f,.805f,-.415f,leather);
     }
-    if(model.shifter)cockpitMod::gearLever(model,player,leather,satin,thread);
+    if(model.shifter&&!model.hideLever)cockpitMod::gearLever(model,player,leather,satin,thread);
     cockpitMod::pedals(model,player,satin,[&](const Mesh& part){cabinPart(part,0xaaaaaa,partTrim,shade);});
     if(passenger){
         glPushMatrix();glTranslatef(.37f,.37f,-.19f);
@@ -1861,6 +1861,12 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
     for(const auto& o:model.cabinObjects){
         glPushMatrix();glTranslatef(o.x,o.y,o.z);
         glRotatef(o.yaw,0,1,0);glRotatef(o.pitch,1,0,0);glRotatef(o.roll,0,0,1);
+        if(o.motion==1)glRotatef(-32*player.handTravel,1,0,0);
+        if(o.motion==2){
+            int slot=std::clamp(player.gear,1,6)-1;
+            glRotatef(slot%2?6.f:-6.f,1,0,0);
+            glRotatef((1-slot/2)*5.f,0,0,1);
+        }
         glScalef(o.scale,o.scale,o.scale);cabinPart(o.mesh,o.tint,partTrim,shade);glPopMatrix();
     }
     for(const auto& panel:model.panels){

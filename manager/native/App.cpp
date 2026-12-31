@@ -184,7 +184,7 @@ struct App {
         static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj"}};
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
-        static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch"}};
+        static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch;patch"}};
         static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery or ZIP","rvlivery;zip"}};
         static const SDL_DialogFileFilter music[]={{"Background music","mp3;wav;ogg;flac"}},wall[]={{"Background","png;jpg;jpeg;bmp"}};
         if(expected=="@music"||expected=="@wall")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@music"?music:wall,1,nullptr,false);
@@ -229,8 +229,14 @@ struct App {
             auto next=theme;next.font="Custom";
             setTheme(next);saveState();go("Settings");return;
         }
-        if(expected=="@patch"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvpatch")){
+        if(expected=="@patch"||(files.size()==1&&expected.empty()&&(lower(path.extension().u8string())==".rvpatch"||lower(path.extension().u8string())==".patch"))){
             require(files.size()==1&&!job.valid()&&!staging.valid(),"Finish the previous operation first.");
+            require(plain(path),"Select a local patch file, not a shortcut.");
+            std::ifstream probe(path,std::ios::binary);
+            char prefix[16]{};
+            probe.read(prefix,sizeof prefix);
+            require(probe.gcount()>0,"Patch is empty or unreadable.");
+            checkPatchType(std::string(prefix,size_t(probe.gcount())));
             auto patch=compilePatch(read(path,8192));
             auto previous=lib.items.find(patch.id);
             auto heading=previous==lib.items.end()?"Install and enable patch?":"Update from v"+previous->second.version+"?";

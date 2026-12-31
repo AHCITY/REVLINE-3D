@@ -129,13 +129,13 @@ void pedals(const CarModel& m,const Player& p,Color satin,Draw draw){
     float travel[]={p.clutchPedal,p.brakePedal,p.gasPedal};
     for(int i=0;i<3;++i){
         const auto& part=m.footwell[i];if(part.hidden)continue;
-        const float x=i==0?-.127f:i==1?-.006f:.111f;
+        const float x=i==0?-.127f:i==1?-.006f:.088f;
         const float w=i==0?.04f:i==1?.047f:.026f,h=i==2?.075f:.046f;
-        glPushMatrix();glTranslatef(x+part.x,part.y,part.z+(i==2?-.023f:0));
+        glPushMatrix();glTranslatef(x+part.x,part.y,part.z);
         box(-.016f,-.013f,-.135f,.016f,.015f,.013f,aero);
         glRotatef(-16+travel[i]*(i==0?25:18),1,0,0);
         box(-.009f,-.204f,-.009f,.009f,0,.009f,rubber);
-        glTranslatef(0,i==2?-.223f:-.197f,.01f);
+        glTranslatef(0,i==2?-.199f:-.197f,.01f);
         glScalef(part.scale,part.scale,part.scale);
         if(part.mesh)draw(part.mesh);
         else{

@@ -78,7 +78,7 @@ struct Player {
     bool offRoad{};
     float lateralG{},longitudinalG{};
     bool dynamic{};
-    float clutchPedal{},brakePedal{},gasPedal{};
+    float handTravel{},clutchPedal{},brakePedal{},gasPedal{};
 };
 
 // One lamp phase per vehicle. Smooth warm-up and decay replace the binary flash.

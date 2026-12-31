@@ -224,7 +224,7 @@ private:
     int settingsPage_=-1,gearBind_=-1,pendingShift_=0;
     void gearbox(DriveInput& input,const Buttons& b){
         auto& s=profile_.settings;
-        if(!s.manual||networkDrive_){pendingShift_=0;return;}
+        if(!s.manual){pendingShift_=0;return;}
         input.manual=true;input.clutch=b.down(s.gears[2]);
         if(!input.clutch)pendingShift_=0;
         else if(b.hit(s.gears[0])||b.hit(s.gears[1]))
@@ -524,7 +524,7 @@ MenuView Game::menu() const {
             for(int i=0;i<3;++i)view.rows.push_back(choice(keys[i],gearBind_==i?"Press a key":bindingName(0,s.gears[i])));
             view.rows.push_back(choice("Passenger",s.passenger==1?"Person":s.passenger==2?"Pet":"Off"));
             view.rows.push_back(row("Back"));
-            view.tip=gearBind_>=0?"Press a free key. Esc cancels.":"Hold clutch to shift. Local driver 1 only. Online uses automatic.";
+            view.tip=gearBind_>=0?"Press a free key. Esc cancels.":"Hold clutch to shift. Local driver 1 or compatible online host.";
             break;
         }
         if(settingsPage_>=0){

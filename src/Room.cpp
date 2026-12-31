@@ -43,7 +43,7 @@ constexpr int joinRevision=4, maxShared=maxActivePackages;
 // At most 128 diagnostic prefixes fit in one small message, including driver,
 // code, full SHA-256 profile digest and timestamp. No package fragmentation.
 static_assert(13+13+1+32+1+8*maxShared+16+4<=1200);
-enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed, ModQuery };
+enum Kind { Find, ListingReply, Join, Denied, Control, Roster, State, Bye, Closed, ModQuery, GearControl };
 enum Refusal { WrongBuild=1, InProgress, Full, DifferentMod, DifferentSetup, ModPage };
 constexpr size_t reportBytes=1200;
 struct Packet : std::string {
@@ -179,7 +179,7 @@ void Room::start(){
     stage=Drive;++round;tick=0;seed=uint32_t(nonce())|1;
     countdown=3.42f;lastState=lastSend=0;
     startAt=now;
-    for(auto& p:players){p.input={};p.finalAck=false;p.horn=p.flash=false;p.manual=0;p.lamp={};p.lights=-1;}
+    for(auto& p:players){p.gearSequence=p.shiftEvent=0;p.shiftDirection=0;p.input={};p.finalAck=false;p.horn=p.flash=false;p.manual=0;p.lamp={};p.lights=-1;}
 }
 void Room::finish(){
     if(host&&stage==Drive){stage=Results;resultTime=now;++tick;lastSend=lastState=0;}
@@ -206,7 +206,7 @@ void Room::drop(int i,Team& world){
 void Room::parse(uint64_t from,const std::string& data,Team& world) {
     if(!from||data.size()<13||data.size()>1400||data.compare(0,4,protocol))return;
     Reader r{data};
-    int type=r.byte(ModQuery);uint64_t token=r.get<uint64_t>();
+    int type=r.byte(GearControl);uint64_t token=r.get<uint64_t>();
     if(!token||!r.ok)return;
     if(host){
         if(type==Join||type==Find||type==ModQuery){
@@ -287,6 +287,22 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         }
         if(i>=count||players[i].endpoint!=from||players[i].gone)return;
         if(type==Bye&&r.done()){drop(i,world);return;}
+        // Separate optional controls keep legacy automatic packets byte-identical.
+        if(type==GearControl){
+            if(stage!=Drive||r.get<uint64_t>()!=room||r.get<uint32_t>()!=round)return;
+            auto seq=r.get<uint32_t>(),event=r.get<uint32_t>();
+            int direction=r.byte(2)-1,mode=r.byte(2);
+            auto& p=players[i];
+            if(!r.done()||!newer(seq,p.gearSequence))return;
+            p.gearSequence=seq;
+            p.input.manual=mode!=0;p.input.clutch=mode==2;
+            if(event!=p.shiftEvent){
+                p.shiftEvent=event;
+                p.input.shift=p.input.clutch?direction:0;
+            }
+            if(!p.input.clutch)p.input.shift=0;
+            return;
+        }
         if(type!=Control||r.get<uint64_t>()!=room)return;
         auto& p=players[i];auto seq=r.get<uint32_t>();r.get<uint32_t>();auto echoed=r.get<uint32_t>();
         auto epoch=r.get<uint32_t>();auto flags=r.byte(127);
@@ -299,7 +315,7 @@ void Room::parse(uint64_t from,const std::string& data,Team& world) {
         p.echo=echoed;p.last=now;p.seq=seq;
         if(epoch!=round)return;
         p.ready=flags&4;p.finalAck=flags&64;p.horn=flags&8;p.flash=flags&16;p.automatic=flags&32;
-        p.manual=side;p.lights=light;p.input=d;
+        p.manual=side;p.lights=light;d.manual=p.input.manual;d.clutch=p.input.clutch;d.shift=p.input.shift;p.input=d;
         return;
     }
     if(!online&&stage==Joining&&!serverAddr&&type==ListingReply&&token==room){
@@ -505,7 +521,12 @@ void Room::publish(Team& world){
         b.byte(int(std::round(d.throttle*255)));b.byte(int(std::round(d.brake*255)));
         b.byte(int(std::round(std::clamp(d.steer,-1.f,1.f)*127))+127);
         b.byte(std::clamp(int(std::round((d.response-.61f)/.0078f)),0,100));
-        send(serverAddr,b);lastSend=pace(lastSend,now,interval);return;
+        send(serverAddr,b);
+        if(stage==Drive&&(d.manual||p.gearSequence)){
+            Packet g(GearControl,key);g.put(room);g.put(round);g.put(++p.gearSequence);g.put(p.shiftEvent);
+            g.byte(p.shiftDirection+1);g.byte(d.manual?1+int(d.clutch):0);send(serverAddr,g);
+        }
+        lastSend=pace(lastSend,now,interval);return;
     }
     if(now-lastSend>=180){
         ++serial;

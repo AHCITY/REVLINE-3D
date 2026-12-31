@@ -177,6 +177,8 @@ void verify(const fs::path& out,Library& lib,bool display) {
             }
         }
         const std::string header="REVLINE-PATCH 1\nid monitor\nversion 1.0.0\ngame >=2.3.0 <3.0.0\n";
+        rejects([&]{compilePatch("diff --git a/Game.cpp b/Game.cpp");});
+        require(compilePatch("\xef\xbb\xbf"+header+"readout enabled\r\n").id=="patch.monitor","BOM patch import");
         const auto one=compilePatch(header+"readout enabled\nwhen speed,100,500 hud@tr,label,FAST,20,80,100,20,ffbb12,255,1\n");
         require(compilePatch(header+"set manager.decal_size=wide\n").manifest.find("manager.decal_size=wide")!=std::string::npos,"Patch sets decal width");
         rejects([&]{compilePatch(header+"set manager.decal_size=invalid\n");});

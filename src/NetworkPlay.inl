@@ -256,6 +256,10 @@ void Game::networkTick(const Buttons& b,double dt){
         if(!driving){cmd={};cmd.drive.brake=.55f;}
         cmd.drive.response=.61f+.0078f*profile_.settings.sensitivity;
         if(net_.classic)cmd.drive.steer=std::clamp(cmd.drive.steer*cmd.drive.response,-1.f,1.f);
+        gearbox(cmd.drive,driving?b:Buttons{});
+        if(!net_.host&&cmd.drive.shift){
+            ++self.shiftEvent;self.shiftDirection=cmd.drive.shift;pendingShift_=0;
+        }
         self.input=cmd.drive;self.automatic=profile_.settings.autoBlinkers;
         if(driving){
             Indicator manual;manual.side=self.manual;manual.manual=self.manual!=0;signalInput(b,manual);
@@ -278,7 +282,9 @@ void Game::networkTick(const Buttons& b,double dt){
             for(int i=0;i<net_.count;++i)inputs[i]=net_.players[i].input;
             accumulator_+=std::max(0.,dt-wait);
             while(accumulator_>=kStep){
-                team_.step(inputs);++net_.tick;accumulator_-=kStep;
+                team_.step(inputs);pendingShift_=0;
+                for(int j=0;j<net_.count;++j)inputs[j].shift=net_.players[j].input.shift=0;
+                ++net_.tick;accumulator_-=kStep;
                 for(int i=0;i<net_.count;++i){
                     auto& p=net_.players[i];auto& r=team_.racers[i];
                     p.lamp.tick(r.player.steer,p.automatic);

@@ -264,13 +264,15 @@ int main() {
         CHECK(mount("cabin\n")!=cockpitId);
         std::ofstream(root/"cabin"/"mod.ini")<<"api=3\nid=cabin\nversion=1.2.1\n"<<cockpit
             <<"finish.interior=no_hood,no_wings,mirror,no_wheel\nfinish.object=figure.obj,0,1,-1,1,0,45,0,FFFFFF\n"
+            <<"finish.console=off\nfinish.handbrake=figure.obj,0,.4,0,1,0,0,0,FFFFFF\nfinish.lever=off\nfinish.wipers=beam\n"
             <<"finish.clutch=off\nfinish.brake=stock,0,0,0,1.1\nfinish.accelerator=figure.obj\nfinish.passenger=figure.obj\n"
             <<"finish.panel=SPEED,0,0.9,-0.8,1,20,11CCFF\n";
         mount("cabin\n");
         auto custom=content.garage.at(1).car;
         CHECK(!custom.hoodVisible&&!custom.wingVisible&&custom.physicalMirror&&!custom.wheelVisible);
         CHECK(custom.footwell[0].hidden&&custom.footwell[1].scale==1.1f&&custom.footwell[2].mesh&&custom.passengerMesh);
-        CHECK(custom.cabinObjects.size()==1&&custom.panels.size()==1&&custom.panels[0].source=="SPEED");
+        CHECK(!custom.consoleVisible&&custom.hideLever&&custom.beamWiper&&custom.cabinObjects.back().motion==1);
+        CHECK(custom.cabinObjects.size()==2&&custom.panels.size()==1&&custom.panels[0].source=="SPEED");
         bad(cockpit+"finish.steering_obj=../wheel.obj");
         for(auto obj:{"v 0 0 0\nv .001 0 0\nv 0 .001 0\nf 1 2 3\n",
                       "v 0 0 0\nv .16 .16 0\nv 0 .1 0\nf 1 2 3\n",

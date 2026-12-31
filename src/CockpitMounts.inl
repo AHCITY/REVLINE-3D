@@ -112,13 +112,26 @@ bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
         }
         return true;
     }
-    if(k=="finish.object"){
+    if(k=="finish.wipers"){
+        car.beamWiper=v=="beam";
+        if(v!="frame"&&!car.beamWiper){
+            car.wiperMesh=mesh(v);
+            require(car.wiperMesh->size()<=512,"Maximum 512 triangles per wiper");
+            for(auto& t:*car.wiperMesh)for(auto& point:t.v)
+                require(point.x>=-.025f&&point.x<=.61f&&std::abs(point.y)<=.04f&&std::abs(point.z)<=.04f,"Wiper outside the blade envelope");
+        }
+        return true;
+    }
+    if(k=="finish.object"||k=="finish.console"||k=="finish.lever"||k=="finish.handbrake"){
+        if(k=="finish.console")car.consoleVisible=false;
+        if(k=="finish.lever")car.hideLever=true;
+        if(k!="finish.object"&&v=="off")return true;
         auto a=split(v,',');
         require(a.size()==9&&car.cabinObjects.size()<16,"Expected up to 16 cabin objects with 9 fields each");
         auto shape=mesh(a[0]);
         require(shape&&shape->size()<=8192,"Cabin object exceeds 8192 triangles");
         car.cabinObjects.push_back({shape,value(a[1],-3,3),value(a[2],-1,5),value(a[3],-6,6),
-            value(a[4],.01,5),value(a[5],-180,180),value(a[6],-180,180),value(a[7],-180,180),color(a[8])});
+            value(a[4],.01,5),value(a[5],-180,180),value(a[6],-180,180),value(a[7],-180,180),color(a[8]),k=="finish.handbrake"?1:k=="finish.lever"?2:0});
         return true;
     }
     if(k=="finish.steering_obj"){

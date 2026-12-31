@@ -142,6 +142,7 @@ void Sim::updatePlayer(const DriveInput& input) {
             player.gear=next;shiftTime_=.12f;
         }
     }
+    player.handTravel+=(float(input.handbrake)-player.handTravel)*dt*18;
     player.clutchPedal+=(float(clutch)-player.clutchPedal)*dt*22;
     player.brakePedal+=(unit(input.brake)-player.brakePedal)*dt*20;
     player.gasPedal+=(unit(input.throttle)-player.gasPedal)*dt*18;

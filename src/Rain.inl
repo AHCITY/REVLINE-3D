@@ -114,13 +114,42 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             glColor4f(.82f,.94f,1,alpha*1.72f);
             glass(x-r,t);glass(x+r*.43f,t+.3f*r);glass(x+r*.5f,t+.74f*r);glass(x,t+r);
         }
+        glEnd();
+        const auto& car=v.car?*v.car:content.player;
         for(float pivot:{-.63f,-.035f}){
-            glColor4f(.027f,.04f,.055f,.98f);
-            blade(pivot,0,-.006f);blade(pivot,.60f,-.006f);blade(pivot,.60f,.006f);blade(pivot,0,.006f);
-            glColor4f(.28f,.33f,.37f,.86f);
-            blade(pivot,.05f,.006f);blade(pivot,.59f,.006f);blade(pivot,.59f,.008f);blade(pivot,.05f,.008f);
+            if(car.wiperMesh){
+                glBegin(GL_TRIANGLES);
+                for(const auto& tri:*car.wiperMesh){
+                    auto c=tri.rgb<=0xffffff?tri.rgb:0x20252b;
+                    glColor4ub((c>>16)&255,(c>>8)&255,c&255,255);
+                    for(auto p:tri.v){
+                        float t=p.x*std::sin(angle)+p.y*std::cos(angle);
+                        point(pivot+p.x*std::cos(angle)-p.y*std::sin(angle),.839f+.50f*t+.802f*p.z,-1.034f+.802f*t-.50f*p.z);
+                    }
+                }
+                glEnd();continue;
+            }
+            glBegin(GL_QUADS);
+            auto strip=[&](float a,float b,float y,float z,float w,float h,float tone){
+                glColor4f(tone,tone*1.12f,tone*1.22f,1);
+                blade(pivot,a,y-w);blade(pivot,b,z-h);blade(pivot,b,z+h);blade(pivot,a,y+w);
+            };
+            strip(0,.29f,0,.035f,.012f,.006f,.052f);
+            strip(.29f,.39f,.035f,0,.006f,.005f,.08f);
+            strip(.02f,.28f,.009f,.04f,.0015f,.001f,.29f);
+            strip(.16f,.60f,0,0,.006f,.005f,.023f);
+            if(car.beamWiper){
+                strip(.16f,.38f,.004f,.009f,.002f,.006f,.12f);
+                strip(.38f,.60f,.009f,.004f,.006f,.002f,.12f);
+            }else for(float s:{-1.f,1.f}){
+                strip(.38f,.38f+s*.12f,.018f,.01f,.004f,.003f,.14f);
+                strip(.38f+s*.12f,.38f+s*.18f,.01f,.004f,.003f,.002f,.085f);
+            }
+            strip(.363f,.401f,.008f,.008f,.014f,.014f,.065f);
+            strip(-.012f,.018f,0,0,.017f,.017f,.09f);
+            glEnd();
         }
-        glEnd();glPopMatrix();
+        glPopMatrix();
     }
     glPopAttrib();
 }

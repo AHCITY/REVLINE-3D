@@ -121,12 +121,12 @@ int run(std::string role,const std::string& code,const std::string& ip){
             }
             if(h.stage==Room::Drive){
                 auto& p=h.players[1];
-                if(p.id.car==1&&p.id.paint==6&&p.input.throttle>.7f&&p.horn)sawControls=true;
+                if(p.id.car==1&&p.id.paint==6&&p.input.throttle>.7f&&p.horn&&p.input.manual&&p.input.clutch&&p.input.shift==1)sawControls=true;
                 h.players[0].lights=1;h.players[0].lamp.side=-1;
                 std::array<DriveInput,4> inputs{};
                 inputs[0].throttle=1;inputs[1]=p.input;
                 while(h.tick<720&&h.tick*kStep<std::chrono::duration<double>(now-started).count()){
-                    world.step(inputs);++h.tick;
+                    world.step(inputs);inputs[1].shift=p.input.shift=0;++h.tick;
                 }
                 if(h.tick>=720){
                     world.racers[1].score=345;world.finished=true;h.finish();
@@ -152,6 +152,7 @@ int run(std::string role,const std::string& code,const std::string& ip){
                 }
                 auto& p=g.players[g.me];
                 p.horn=true;p.input.throttle=.83f;
+                p.input.manual=p.input.clutch=true;p.shiftEvent=1;p.shiftDirection=1;
                 g.predict(view,dt);
                 if(g.players[0].lights==1&&g.players[0].lamp.side==-1&&g.players[0].id.paint==3)sawLights=true;
                 double s=view.racers[0].player.s;

@@ -117,7 +117,10 @@ class Online final : public Link {
     void create(const std::string& id,const std::string& connection){
         rtc::Configuration cfg;
         cfg.maxMessageSize=1400;
-        if(!fixture)cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
+        if(!fixture){
+            cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
+            cfg.iceServers.emplace_back("stun:stun.cloudflare.com:3478");
+        }
         auto p=std::make_shared<Peer>();
         p->pc=std::make_shared<rtc::PeerConnection>(cfg);
         p->connection=connection;
@@ -193,6 +196,11 @@ class Online final : public Link {
         if(!registered||p.pc->state()==rtc::PeerConnection::State::Connected)return;
         auto desc=p.pc->localDescription();
         if(!desc)return;
+        // Include gathered addresses in the first SDP too. A dropped trickle
+        // message must not cost an entire connection attempt.
+        if(!fixture&&!p.announced&&p.pc->gatheringState()!=rtc::PeerConnection::GatheringState::Complete
+           &&Clock::now()-p.seen<750ms)return;
+        auto fullSdp=std::string(*desc);
         auto candidates=desc->extractCandidates();
         auto sendJson=[&](const char* type,Json body){
             body["type"]="data";
@@ -200,8 +208,9 @@ class Online final : public Link {
             socket->send(Json{{"dst",dst},{"type",type},{"payload",std::move(body)}}.dump());
         };
         if(!p.announced){
-            sendJson(host?"ANSWER":"OFFER",{{"sdp",{{"type",host?"answer":"offer"},{"sdp",std::string(*desc)}}},
+            sendJson(host?"ANSWER":"OFFER",{{"sdp",{{"type",host?"answer":"offer"},{"sdp",fullSdp}}},
                 {"label",p.connection},{"serialization","raw"},{"reliable",false},{"browser","Revline"}});
+            p.sent=candidates.size();
             p.announced=true;
         }
         for(;p.sent<candidates.size();++p.sent){

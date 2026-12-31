@@ -84,7 +84,7 @@ struct CarModel {
         std::string label;
     };
     std::vector<DashItem> dashItems;
-    struct CabinObject { Mesh mesh; float x,y,z,scale,pitch,yaw,roll;unsigned tint; };
+    struct CabinObject { Mesh mesh; float x,y,z,scale,pitch,yaw,roll;unsigned tint;int motion=0; };
     std::vector<CabinObject> cabinObjects;
     struct Panel {std::string source;float x,y,z,scale,yaw;unsigned ink;};
     std::vector<Panel> panels;
@@ -92,7 +92,8 @@ struct CarModel {
     bool pillarsVisible=true,hoodVisible=true,physicalMirror=false;
     struct Pedal { Mesh mesh;bool hidden=false;float x=0,y=0,z=0,scale=1; };
     std::array<Pedal,3> footwell{};
-    Mesh passengerMesh;
+    Mesh passengerMesh,wiperMesh;
+    bool beamWiper=false,hideLever=false;
     bool shifter{},pedals{},mirrors{};
     float shifterX{},shifterY{},shifterZ{};
     float pedalX{},pedalY{},pedalZ{},pedalScale=1;

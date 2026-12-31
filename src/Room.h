@@ -10,6 +10,8 @@ struct Identity {std::string name="Driver"; int car{},paint{};};
 struct Pilot {
     Identity id;
     DriveInput input;
+    uint32_t gearSequence{},shiftEvent{};
+    int shiftDirection{};
     uint64_t endpoint{},key{};
     uint32_t last{},seq{},echo{},ping{},lastSnapshot{};
     Indicator lamp;
