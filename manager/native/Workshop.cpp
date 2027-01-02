@@ -205,6 +205,9 @@ struct ZipWriter {
 };
 } // namespace
 
+std::set<std::string> projectAssets(const median::Manifest& manifest){
+    return assets(manifest,true);
+}
 fs::path projectRoot(const Library& lib) {return workspace(lib,"Projects");}
 
 fs::path createProject(const Library& lib,const std::string& id,const std::string& kind) {
@@ -229,7 +232,7 @@ fs::path createProject(const Library& lib,const std::string& id,const std::strin
     return folder;
 }
 
-Image previewProject(const Library& lib,const fs::path& folder,const std::function<bool()>& cancelled,bool interior){
+Image previewProject(const Library& lib,const fs::path& folder,const std::function<bool()>& cancelled,bool interior,const std::string& angle){
     Snapshot draft(lib,folder);
     if(cancelled())return {};
     auto& m=draft.manifest;
@@ -247,6 +250,13 @@ Image previewProject(const Library& lib,const fs::path& folder,const std::functi
             if(m.capabilities.count(key))view="route.bmp";
     }
     if(interior)view="cockpit.bmp";
+    if(!angle.empty()){
+        static const std::map<std::string,std::string> files={
+            {"Garage","garage.bmp"},{"Drive","route.bmp"},{"Cabin","cockpit.bmp"},
+            {"Studio","studio.bmp"},{"Home","home.bmp"},{"Prop","prop.bmp"},{"Reverse","prop-alt.bmp"}};
+        require(files.count(angle),"Unknown preview angle");
+        view=files.at(angle);
+    }
     if(view.empty())return {};
     return renderDraft(lib,draft.folder.parent_path(),m.id,view,cancelled);
 }

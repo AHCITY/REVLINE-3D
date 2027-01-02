@@ -294,6 +294,9 @@ void Gallery::request(const std::string& key,const std::string& id,int page,bool
     // Keep quick scrolls and arrow-key repeats from launching hidden games.
     auto ready=std::chrono::steady_clock::now()+std::chrono::milliseconds(page<0?0:30);
     Job job{generation,snapshot,key,id,page,ready,background};
+    if(page>=0&&std::any_of(results.begin(),results.end(),[&](const auto& r){
+        return r.key==key&&r.image.width>0;
+    }))return;
     if(page>=0&&background){
         if((activeKey==key&&!discard)||std::any_of(jobs.begin(),jobs.end(),[&](auto& j){return j.key==key;}))return;
         jobs.push_back(std::move(job));

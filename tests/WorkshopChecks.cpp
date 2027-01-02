@@ -6,6 +6,10 @@ void workshopChecks(Library& original) {
     Library lib(temp.dir,original.game);
     write(lib.home/"seeded-v2","1");
     lib.init();
+    auto art=median::parseManifest("api=3\nid=studio.art\nversion=1.0.0\ncapabilities=graphics\nrender.image=logo.png\nrender.garage=room.obj\nrender.layer=ring.obj,logo.png,0,1,0,0,0,1,1,1\n");
+    auto required=projectAssets(art);
+    require(required.size()==3&&required.count("logo.png")&&required.count("room.obj")&&required.count("ring.obj"),
+            "Workshop omitted studio art or layer assets.");
     auto fail=[](auto f) {
         try {f();} catch(const std::exception&) {return;}
         throw std::runtime_error("Workshop accepted unsafe or invalid data.");

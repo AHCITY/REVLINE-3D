@@ -66,3 +66,9 @@ Windows saves scores, controls, settings and installed mods in `Documents\Revlin
 © 2026 AHCITY. [All rights reserved.](LICENSE.txt)
 
 See [current test notes](docs/Polish.md) and the [previous handover](docs/Release-Part2.md).
+
+### Workshop preview controls
+
+Open a draft and use the **Auto** button above its preview to cycle through the drive, cabin and garage cameras. A project with a custom studio, Home screen or scenery object also offers those views. **Reverse** shows the opposite side of a prop. Return to **Auto** for interactive vehicle orbit. Changing the camera leaves the manifest and undo history alone. A dropped PNG in a Garage draft adds an image declaration. See [Modding.md](Modding.md) for image placement and bitmap font layouts.
+
+The Manager gallery opens at the selected image's aspect ratio. Use Left and Right for adjacent images, Home and End for the first and last image, and Escape to close. Reduced motion skips transitions.

@@ -3,7 +3,8 @@ enum class Desk { Closed,Start,New,Three,Two,Edit,Fetch,Export };
 Desk desk=Desk::Closed;
 fs::path draft;
 std::vector<char> source=std::vector<char>(median::maxManifestBytes+1);
-std::string subject,feedbackText,baseline;
+std::string subject,feedbackText,baseline,previewAngle;
+Names previewAngles{""};
 struct DraftFrame {Image image;median::CarModel car;};
 std::future<DraftFrame> live;
 LiveryView carStudio;
@@ -58,7 +59,7 @@ void openDraft(fs::path path,std::string type){
     auto text=read(path/"mod.ini",median::maxManifestBytes);
     require(text.find('\0')==text.npos,"Expected UTF-8 manifest.");
     std::copy(text.begin(),text.end(),source.begin());source[text.size()]=0;
-    draft=path;baseline=text;subject=type;desk=Desk::Edit;hasPreview=false;
+    previewAngle.clear();previewAngles={""};draft=path;baseline=text;subject=type;desk=Desk::Edit;hasPreview=false;
     history.clear();redoCode.clear();feedbackText.clear();zoom=1;captured=false;
     changed();dirtyCode=false;saveDraft();
 }
@@ -131,27 +132,42 @@ void deskPreview(){
     if(live.valid()||requested==revision||SDL_GetTicks()-modified<550)return;
     requested=revision;
     std::string code(source.data());
+    previewAngles={"","Drive","Cabin","Garage"};
+    try{
+        auto parsed=median::parseManifest(code);
+        if(parsed.claims.count("render.garage")||parsed.claims.count("render.garage_item"))previewAngles.push_back("Studio");
+        if(parsed.claims.count("render.home_item"))previewAngles.push_back("Home");
+        if(std::any_of(parsed.entries.begin(),parsed.entries.end(),[](auto& p){return p.first=="prop";})){
+            previewAngles.push_back("Prop");previewAngles.push_back("Reverse");
+        }
+        if(std::find(previewAngles.begin(),previewAngles.end(),previewAngle)==previewAngles.end())previewAngle.clear();
+    }catch(const std::exception& e){feedbackText=locateIssue(e.what());hasPreview=false;return;}
     abandon=std::make_shared<std::atomic<bool>>(false);
-    live=std::async(std::launch::async,[copy=lib,folder=draft,code,type=subject,stop=abandon]{
+    live=std::async(std::launch::async,[copy=lib,folder=draft,code,type=subject,angle=previewAngle,stop=abandon]{
         Temporary tmp(copy.home);
         auto dir=tmp.dir/"source";fs::create_directory(dir);
         write(dir/"mod.ini",code);
         auto parsed=median::parseManifest(code);
-        for(const auto& entry:fs::directory_iterator(folder)){
+        size_t remaining=64u<<20;
+        require(plain(folder,true),"Project folder unavailable");
+        for(const auto& name:projectAssets(parsed)){
             if(*stop)return DraftFrame{};
-            const auto p=entry.path();
-            if(p.filename()=="mod.ini"||!plain(p))continue;
-            auto ext=lower(p.extension().u8string());
-            if(ext==".png"||ext==".obj"||ext==".fbx"||ext==".glb"||ext==".wav"||ext==".jpg"||ext==".webp")
-                write(dir/p.filename(),read(p,32u<<20));
+            require(name.size()<=64&&!name.empty()&&name.front()!='.'&&
+                name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")==name.npos,
+                "Invalid project asset name");
+            auto file=folder/fs::u8path(name);
+            require(plain(file),"Missing project asset: "+name);
+            auto bytes=read(file,std::min<size_t>(remaining,32u<<20));
+            remaining-=bytes.size();
+            write(dir/fs::u8path(name),bytes);
         }
-        if(type!="Interior")for(const auto& entry:parsed.entries){
+        if(angle.empty()&&type!="Interior")for(const auto& entry:parsed.entries){
             if(entry.first=="car"||entry.first=="player"){
                 validateProject(copy,dir);
                 return DraftFrame{{},median::liveryModel(dir)};
             }
         }
-        return DraftFrame{previewProject(copy,dir,[stop]{return stop->load();},type=="Interior"),{}};
+        return DraftFrame{previewProject(copy,dir,[stop]{return stop->load();},type=="Interior",angle),{}};
     });
 }
 
@@ -178,6 +194,7 @@ void deskDrop(const Names& files){
             if(a==text.npos)text+="\nrender.garage="+name+"\n";
             else text.replace(a+1,text.find('\n',a+1)-a-1,"render.garage="+name);
         }
+        else if(ext==".png"&&subject=="Garage")text+="\nrender.image="+name+"\n";
         else if((mesh||ext==".png")&&subject=="Skybox")text+="\nrender.skybox="+name+"\n";
         else if(mesh&&subject=="Interior")text+="\nfinish.object="+name+",0,0.8,-0.6,1,0,0,0,FFFFFF\n";
         else if(mesh&&(subject=="Car"||subject=="Traffic Cars")){
@@ -317,7 +334,14 @@ void drawDesk(float width,float h){
     if(drag||ui::IsItemHovered())ui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if(drag)splitAt=std::clamp((ui::GetIO().MousePos.x/scale-x)/space,0.f,1.f);
     rect(grip+3,56,2,h-88,drag?accentInk:edge);
-    label(px+14,72,live.valid()?"Rendering...":"Preview",16,white,true);
+    if(action("desk-angle",px+7,62,102,34,previewAngle.empty()?"Auto":previewAngle,"refresh",rail,accentInk)){
+        auto i=std::find(previewAngles.begin(),previewAngles.end(),previewAngle);
+        previewAngle=i==previewAngles.end()||++i==previewAngles.end()?std::string{}:*i;
+        if(abandon)*abandon=true;
+        ++revision;modified=0;zoom=1;captured=false;hasPreview=false;
+    }
+    tooltip("Cycle preview camera. Auto enables the interactive car view.");
+    if(live.valid())spinner(px+128,79,8,accentInk);
     rect(px,104,pw,ph,surface);
     if(hasPreview){
         ui::SetCursorScreenPos(pt(px,104));ui::InvisibleButton("preview-control",pt(pw,ph));
@@ -341,7 +365,7 @@ void drawDesk(float width,float h){
             ui::GetWindowDrawList()->AddCallback(ImDrawCallback_ResetRenderState,nullptr);
         }else image(studio,px-(zoom-1)*pw/2,104-(zoom-1)*ph/2,pw*zoom,ph*zoom);
         ui::PopClipRect();
-        label(px+112,73,orbitable?(captured?"Drag / A D   Zoom W S   Esc":"Click to orbit"):captured?"Scroll or W/S to zoom   Esc":"Click to zoom",14,muted,false,pw-118);
+        if(!live.valid())label(px+112,73,orbitable?(captured?"Drag / A D   Zoom W S   Esc":"Click to orbit"):captured?"Scroll or W/S to zoom   Esc":"Click to zoom",14,muted,false,pw-118);
     }else label(px+22,104+ph*.5f,live.valid()?"Preparing preview...":"No preview",18,muted);
     rect(0,h-32,width,32,rail);
     label(16,h-25,dirtyCode?"Modified":"Saved",14,dirtyCode?amber:muted);

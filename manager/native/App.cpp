@@ -397,7 +397,10 @@ struct App {
                 images.try_emplace(result.key);
             if(auto item=images.find(result.key);item!=images.end()){
                 if(!result.image.width&&result.error.empty()){
-                    images.erase(item);
+                    // A foreground request may overtake an art-only prefetch
+                    // that discovers a missing or corrupt image.
+                    if(result.key==hero)gallery.request(hero,selected,page);
+                    else images.erase(item);
                     continue;
                 }
                 item->second.failed=!result.error.empty();
@@ -460,11 +463,14 @@ struct App {
         if((large||((!browser.grid||overPreview)&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)))&&!ui::GetIO().WantTextInput&&total>1) {
             if(ui::IsKeyPressed(ImGuiKey_LeftArrow)) page=(page+total-1)%total;
             if(ui::IsKeyPressed(ImGuiKey_RightArrow)) page=(page+1)%total;
+            if(large&&ui::IsKeyPressed(ImGuiKey_Home))page=0;
+            if(large&&ui::IsKeyPressed(ImGuiKey_End))page=total-1;
         }
         auto key="p:"+selected+":"+std::to_string(page);
         if(hero!=key) {
             hero=key;problem.clear();
             if(!images[hero].id)gallery.request(hero,selected,page);
+            else images[hero].lastView=SDL_GetTicks();
             if(total>1&&!p.gallery.empty()){
                 for(int step:{1,-1}){
                     int neighbor=(page+step+total)%total;
@@ -487,7 +493,7 @@ struct App {
                     if(ui::IsMouseClicked(0)){
                         auto m=ui::GetMousePos();
                         bool arrow=total>1&&std::abs(m.y/scale-y-h/2)<=20&&std::abs(m.x/scale-x-w/2)>std::max(0.f,span/2-48);
-                        if(!arrow){inspecting=true;modalAt=SDL_GetTicks();}
+                        if(!arrow){inspecting=true;closeAt=0;modalAt=SDL_GetTicks();}
                     }
                 }
             }
@@ -515,11 +521,13 @@ struct App {
             label(x+w/2-textWidth/2,bottom-28,count,14,IM_COL32_WHITE,true);
         }
     }
+    Uint64 closeAt=0;
     void expandedPreview(float w,float h) {
         if(!inspecting)return;
         if(!lib.items.count(selected)){inspecting=false;return;}
         if(!ui::IsPopupOpen("##expanded"))ui::OpenPopup("##expanded");
-        float rise=(1-entrance(modalAt))*12;
+        float closing=closeAt?entrance(closeAt):0;
+        float rise=(1-entrance(modalAt)+closing)*12;
         float iw=w-64,ih=h-98;
         auto found=images.find(hero);
         if(found!=images.end()&&found->second.id){
@@ -530,14 +538,21 @@ struct App {
         float left=(w-iw)*.5f,top=(h-ih-48)*.5f+rise;
         ui::SetNextWindowPos(pt(left,top));
         ui::SetNextWindowSize(pt(iw,ih+48));
+        ui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0.f);
+        ui::PushStyleVar(ImGuiStyleVar_WindowPadding,pt(0,0));
+        ui::PushStyleVar(ImGuiStyleVar_Alpha,1.f-.98f*closing);
         if(ui::BeginPopupModal("##expanded",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove)){
             auto& item=lib.items.at(selected);
             label(left+12,top+13,item.title,18,white,true,iw-64);
             bool close=action("close",left+iw-42,top+6,36,36,"","x")||ui::IsKeyPressed(ImGuiKey_Escape,false);
             previewPane(item,left,top+48,iw,ih,true);
-            if(close){inspecting=false;ui::CloseCurrentPopup();}
+            if(close&&!closeAt)closeAt=SDL_GetTicks();
+            if(closeAt&&(reducedMotion||closing>=1)){
+                inspecting=false;closeAt=0;ui::CloseCurrentPopup();
+            }
             ui::EndPopup();
         }
+        ui::PopStyleVar(3);
     }
 #include "Browse.inl"
 #include "ModDesk.inl"
