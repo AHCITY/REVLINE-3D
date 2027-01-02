@@ -46,6 +46,7 @@ struct SplitHud {
 };
 struct MenuView {
     std::string studioPage;
+    float studioDim=0;
     float studioClock{};
     Screen screen{Screen::Home};
     std::vector<Row> rows;

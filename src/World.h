@@ -1,4 +1,5 @@
 #pragma once
+#include "Content.h"
 #include "Ultra.h"
 #include "Graphics.h"
 #include "Instances.h"
@@ -42,6 +43,8 @@ struct RoadView {
     int seats{1};
     const CarModel* car{};
     std::string studioPage;
+    // Idle cinematic: blend weight 0..1 and time along the "idle" shot track.
+    float studioIdle=0,studioIdleClock=0;
     float studioClock{};
 };
 
@@ -132,6 +135,10 @@ private:
         std::uint64_t stamp{};
     };
 
+    StudioShot studioCamera(const RoadView& view);
+    StudioShot studioPose_{},studioFrom_{};
+    std::string studioLast_;
+    float studioSince_=0;
     void updateCamera(const RoadView& view);
     void loadTextures(int quality);
     void drawSky(const RoadView& view) const;

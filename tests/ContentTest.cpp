@@ -81,6 +81,12 @@ Connections: {
             std::ofstream(root/"third"/"sky.obj")<<"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
             road("capabilities=graphics,map\nrender.garage=sky.obj\nrender.studio=-3,-5,2,1,.4,right\nrender.skybox=sky.obj\nmap.lamps=auto,sky.obj");
             CHECK(content.skyMesh&&content.lampMesh&&content.studioMesh&&content.studioRight);
+            std::string sequence="capabilities=graphics\nrender.idle=6,2,1,.5\nrender.track=idle,linear,2";
+            for(int i=0;i<45;++i)sequence+="\nrender.garage_shot=idle,1,4,2,1,180,0,0,60";
+            road(sequence);
+            CHECK(content.studioShots.at("idle").size()==45&&content.idleDelay==6&&content.tracks.at("idle").speed==2);
+            road("capabilities=graphics\nrender.idle=1,0,1,1",false);
+            road("capabilities=graphics\nrender.track=idle,invalid,1",false);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

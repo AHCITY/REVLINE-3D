@@ -339,9 +339,20 @@ struct Loader {
                 next.studioMesh=mesh(v);
                 // Garage geometry shares the package budget.
             }
+            else if(k=="render.idle"){
+                auto a=split(v,',');
+                require(a.size()==4,"Expected idle delay,fade in,fade out,page transition");
+                next.idleDelay=value(a[0],.5,600);next.idleIn=value(a[1],.05,30);
+                next.idleOut=value(a[2],.05,30);next.handover=value(a[3],0,30);
+            }
+            else if(k=="render.track"){
+                auto a=split(v,',');
+                require(a.size()==3&&token(a[0])&&(a[1]=="ease"||a[1]=="linear"),"Expected track,ease/linear,speed");
+                next.tracks[a[0]]={a[1]=="ease",value(a[2],.05,10)};
+            }
             else if(k=="render.garage_item"){
                 auto a=split(v,',');
-                require(a.size()==16&&token(a[0])&&next.studioItems.size()<192,"Expected 16 garage item fields, maximum 192 items");
+                require(a.size()==16&&token(a[0])&&next.studioItems.size()<((512u<<10)/sizeof(StudioItem)),"Expected 16 garage item fields within 512 KiB layout budget");
                 StudioItem it;
                 it.page=a[0];it.action=a[1];it.caption=a[2];it.style=a[11];
                 label(it.caption,96);
@@ -361,7 +372,7 @@ struct Loader {
                 auto a=split(v,',');
                 require(a.size()==9&&token(a[0]),"Expected page,seconds,side,ahead,height,yaw,pitch,roll,fov");
                 auto& track=next.studioShots[a[0]];
-                require(track.size()<32&&next.studioShots.size()<=32,"Maximum 32 shots per page and 32 pages");
+                require(track.size()*sizeof(StudioShot)<(64u<<10),"Track exceeds 64 KiB");
                 track.push_back({value(a[1],.05,300),value(a[2],-100,100),value(a[3],-100,100),
                     value(a[4],-80,80),value(a[5],-720,720),value(a[6],-90,90),value(a[7],-360,360),value(a[8],10,135)});
             }
@@ -649,7 +660,7 @@ struct Loader {
                 if(it.interactive())buttons.insert(it.page);
                 if(it.action.rfind("page:",0)==0)pages.insert(it.action.substr(5));
             }
-            require(pages==buttons&&pages.size()<=32,"Each garage page needs a control, including main");
+            require(pages==buttons,"Each garage page needs a control, including main");
         }
         next.packages.push_back(m.id);
     }

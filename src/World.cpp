@@ -544,6 +544,67 @@ const char* districtName(double s) {
     return names[district(s)];
 }
 
+namespace {
+float turn(float from,float to){return std::remainder(to-from,360.f);}
+// Interpolate around the car (radius and azimuth) so a move never cuts through
+// it. Yaw is blended as an offset from "looking at the car".
+StudioShot arc(const StudioShot& a,const StudioShot& b,float u){
+    const float deg=57.29578f;
+    const float az=std::atan2(a.side,a.ahead)*deg,bz=std::atan2(b.side,b.ahead)*deg;
+    const float angle=az+turn(az,bz)*u;
+    const float radius=std::hypot(a.side,a.ahead)*(1-u)+std::hypot(b.side,b.ahead)*u;
+    const float ao=turn(std::atan2(-a.side,-a.ahead)*deg,a.yaw),bo=turn(std::atan2(-b.side,-b.ahead)*deg,b.yaw);
+    StudioShot r=a;
+    r.duration=1;
+    r.side=radius*std::sin(angle/deg);r.ahead=radius*std::cos(angle/deg);
+    r.height=a.height+(b.height-a.height)*u;
+    r.yaw=std::atan2(-r.side,-r.ahead)*deg+ao+turn(ao,bo)*u;
+    r.pitch=a.pitch+(b.pitch-a.pitch)*u;r.roll=a.roll+turn(a.roll,b.roll)*u;
+    r.fov=a.fov+(b.fov-a.fov)*u;
+    return r;
+}
+// ease: settle on each key (page tracks). Without it the move keeps a constant
+// pace, which suits a continuous turntable style orbit.
+StudioShot sample(const std::vector<StudioShot>& shots,float clock,bool ease){
+    float length=0;
+    for(auto& key:shots)length+=key.duration;
+    float t=std::fmod(clock,length);
+    size_t n=0;
+    while(n+1<shots.size()&&t>=shots[n].duration){t-=shots[n].duration;++n;}
+    float u=t/shots[n].duration;
+    if(ease)u=u*u*(3-2*u);
+    return arc(shots[n],shots[(n+1)%shots.size()],u);
+}
+}
+
+StudioShot WorldRenderer::studioCamera(const RoadView& view){
+    const auto page=content.studioShots.find(view.studioPage);
+    if(page==content.studioShots.end()){studioPose_={};return {};}
+    if(view.studioPage!=studioLast_){
+        // Carry the camera from wherever it is into the new page track.
+        studioFrom_=studioPose_;studioLast_=view.studioPage;studioSince_=0;
+    }
+    studioSince_+=std::clamp(view.dt,0.f,.1f);
+    auto play=[](const auto& entry,float clock){
+        auto it=content.tracks.find(entry.first);
+        if(it==content.tracks.end())return sample(entry.second,clock,entry.first!="idle");
+        return sample(entry.second,clock*it->second.speed,it->second.ease);
+    };
+    StudioShot shot=play(*page,view.studioClock);
+    const float handover=content.handover;
+    if(studioFrom_.duration&&studioSince_<handover){
+        float u=studioSince_/handover;
+        shot=arc(studioFrom_,shot,u*u*(3-2*u));
+    }
+    const auto idle=content.studioShots.find("idle");
+    if(idle!=content.studioShots.end()&&view.studioIdle>0){
+        const float w=std::clamp(view.studioIdle,0.f,1.f);
+        shot=arc(shot,play(*idle,view.studioIdleClock),w*w*(3-2*w));
+    }
+    studioPose_=shot;
+    return shot;
+}
+
 void WorldRenderer::updateCamera(const RoadView& view) {
     const int requested=view.camera==4?0:std::clamp(view.camera,0,3);
     const float step=std::clamp(view.dt,0.0f,.1f);
@@ -693,19 +754,8 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         tilt+=.010f*neckLong_+neckShock_*.012f*std::cos(time_*25);
     }
     StudioShot shot{};
-    auto sequence=content.studioShots.find(view.studioPage);
-    if(view.garage&&sequence!=content.studioShots.end()){
-        const auto& shots=sequence->second;
-        float length=0;
-        for(auto& key:shots)length+=key.duration;
-        float t=std::fmod(view.studioClock,length);
-        size_t n=0;
-        while(n+1<shots.size()&&t>=shots[n].duration){t-=shots[n].duration;++n;}
-        auto& a=shots[n];auto& b=shots[(n+1)%shots.size()];
-        float u=t/a.duration;u=u*u*(3-2*u);
-        shot={1,blend(a.side,b.side,u),blend(a.ahead,b.ahead,u),blend(a.height,b.height,u),
-            blend(a.yaw,b.yaw,u),blend(a.pitch,b.pitch,u),blend(a.roll,b.roll,u),blend(a.fov,b.fov,u)};
-    }
+    if(view.garage) shot=studioCamera(view);
+    else {studioLast_.clear();studioPose_=studioFrom_={};}
     float orbit=0;
     if(view.garage&&content.studioMesh){
         const float phase=2*pi*time_/content.studioPeriod;

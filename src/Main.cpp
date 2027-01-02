@@ -218,6 +218,10 @@ private:
     int garageIndex_{};
     std::string studioPage_="main";
     float studioClock_=0;
+    // Garage idle cinematic.
+    float idleTime_=0,idleBlend_=0,idleClock_=0;
+    int idleMouseX_=-1,idleMouseY_=-1;
+    bool studioActivity(const Buttons& b);
     void restoreGarage(bool rendererReady);
     bool hornArmed_{};
     bool personalBest_{}, saveError_{}, haveRun_{}, committed_{}, controller_{}, braking_{};
@@ -593,7 +597,7 @@ MenuView Game::menu() const {
     }
     case Screen::Garage:
         if(!content.studioItems.empty()){
-            view.studioPage=studioPage_;view.studioClock=studioClock_;
+            view.studioPage=studioPage_;view.studioClock=studioClock_;view.studioDim=idleBlend_;
             view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
             view.heading=paintName(s.paint);
             for(const auto& it:content.studioItems)if(it.page==studioPage_&&it.interactive())
@@ -831,8 +835,28 @@ void Game::activate(int direction) {
     default: break;
     }
 }
+bool Game::studioActivity(const Buttons& b){
+    bool busy=b.click||b.padPressed||b.padHeld||!b.typed.empty()||std::abs(b.stick)>.2f||b.throttle>.1f||b.brake>.1f;
+    for(size_t i=0;i<b.held.size();++i)busy|=b.held[i]||b.pressed[i];
+    if(b.mouseMoved){
+        // Ignore sensor jitter of a resting mouse.
+        busy|=std::abs(b.mouseX-idleMouseX_)+std::abs(b.mouseY-idleMouseY_)>3;
+        idleMouseX_=b.mouseX;idleMouseY_=b.mouseY;
+    }
+    return busy;
+}
 void Game::update(const Buttons& b,double dt) {
     controller_=b.controller;
+    const float step=std::clamp(static_cast<float>(dt),0.f,.1f);
+    const bool busy=screen_==Screen::Garage&&studioActivity(b);
+    const bool studio=screen_==Screen::Garage&&content.studioShots.count("idle")&&!content.studioItems.empty();
+    idleTime_=studio&&!busy?idleTime_+step:0;
+    const bool cinematic=studio&&idleTime_>=content.idleDelay;
+    const bool wasHidden=idleBlend_>.5f;
+    idleBlend_=studio?std::clamp(idleBlend_+(cinematic?step/content.idleIn:-step/content.idleOut),0.f,1.f):0.f;
+    idleClock_=idleBlend_>0?idleClock_+step:0;
+    // The first click on a faded menu only wakes it.
+    if(studio&&wasHidden&&b.click)return;
     if(screen_==Screen::Vehicle&&gearBind_>=0){
         if(b.hit(VK_ESCAPE)){gearBind_=-1;return;}
         int key=captureBinding(0,b);
@@ -1058,6 +1082,7 @@ void Game::render(float dt) {
         if(screen_==Screen::Garage){
             studioClock_+=std::clamp(dt,0.f,.1f);
             view.studioClock=studioClock_;view.studioPage=studioPage_;
+            view.studioIdle=idleBlend_;view.studioIdleClock=idleClock_;
         }
     } else {
         const auto& p=sim_.player;

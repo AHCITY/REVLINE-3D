@@ -179,6 +179,9 @@ struct StudioShot {
 };
 struct Content {
     std::vector<StudioItem> studioItems;
+    float idleDelay=5,idleIn=2.2f,idleOut=.8f,handover=1.1f;
+    struct Track {bool ease;float speed;};
+    std::map<std::string,Track> tracks;
     std::map<std::string,std::vector<StudioShot>> studioShots;
     RenderMod render;
     TimedRules timed;

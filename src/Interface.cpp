@@ -685,9 +685,10 @@ void Interface::menu(const MenuView& m) const {
         for(const auto& it:content.studioItems)if(it.page==m.studioPage){
             bool active=it.interactive()&&index++==m.focus;
             float a=it.amount(m.studioClock);
-            if(a<=0)continue;
+            if(a<=0||m.studioDim>=1)continue;
             float x=(width_-1280)*.5f+it.x+it.dx*(1-a),y=(height_-720)*.5f+it.y+it.dy*(1-a);
-            auto fade=[a](unsigned c){return (c&0xffffff00u)|unsigned(a*255);};
+            const float alpha=a*(1-m.studioDim);
+            auto fade=[alpha](unsigned c){return (c&0xffffff00u)|unsigned(alpha*255);};
             auto bg=fade(active?it.focus:it.fill);
             if(it.action!="label"){
                 if(it.style=="chip")chip(x,y,it.w,it.h,bg);

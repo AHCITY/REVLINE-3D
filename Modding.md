@@ -625,7 +625,7 @@ Previews use a private snapshot. Car projects use the in-process vehicle rendere
 
 Try [Halo Studio](examples/halo.studio/mod.ini). Install that folder in CM and enable it alongside a car. It includes a complete showroom mesh, paint switcher, vehicle browser, randomized selection, specifications page and Practice button. Use one garage UI at a time. Escape returns from a custom page to main and from main to Home.
 
-With API 3 and capabilities=graphics, repeat render.garage_item to replace the Garage menu. Each row takes page, action, caption, x, y, width, height, font size, text RGB, background RGB, focused RGB, style, delay, duration, slide X and slide Y. Use a centered 1280 × 720 canvas. Positions are top left. Times are seconds. Set delay and duration to zero to display immediately. Items draw in file order with up to 192 total. Use comma-free captions. Flat, chip and outline are written in lowercase.
+With API 3 and capabilities=graphics, repeat render.garage_item to replace the Garage menu. Each row takes page, action, caption, x, y, width, height, font size, text RGB, background RGB, focused RGB, style, delay, duration, slide X and slide Y. Use a centered 1280 × 720 canvas. Positions are top left. Times are seconds. Set delay and duration to zero to display immediately. Items draw in file order within a shared 512 KiB item allocation budget. Use comma-free captions. Flat, chip and outline are written in lowercase.
 
 ```ini
 render.garage_item=main,car,< {car} >,50,540,350,58,22,FFFFFF,152536,15604A,chip,0,0.3,-24,0
@@ -646,3 +646,19 @@ render.garage_shot=spec,6,5.6,-3.8,1.65,-55.84,-7,0,46
 ```
 
 The action list is finite. Mods can combine actions and pages to create new workflows. Arbitrary scripts, purchases, new simulation rules and executable callbacks are outside the garage format.
+
+### API 3 cinematic tracks
+
+The optional idle shot track starts after inactivity. Pointer travel, keyboard and controller activity wake the menu. The first click while mostly hidden only wakes it. The default delay, blend in, blend out and page transition times in seconds are shown below. Use zero for an instant page cut. A page needs its own shot track to blend into idle. Each track has a 64 KiB key budget. Page count follows the manifest and layout budgets.
+
+~~~ini
+render.idle=5,2.2,0.8,1.1
+render.track=main,ease,1
+render.track=idle,linear,1
+render.garage_shot=idle,5,0,-5,1.5,0,-7,0,50
+render.garage_shot=idle,5,5,0,1.5,-90,-7,0,50
+render.garage_shot=idle,5,0,5,1.5,180,-7,0,50
+render.garage_shot=idle,5,-5,0,1.5,90,-7,0,50
+~~~
+
+Each track takes a page name, ease or linear and speed multiplier (0.05–10). Idle defaults to linear. Other tracks ease to a pause at each key. For continuous photo orbits add render.track=camera,linear,1 and the equivalent for clean. Keys now interpolate around the car along the shorter arc. Use intermediate keys for turns of 180 degrees or more. Review close shots against your largest car.
