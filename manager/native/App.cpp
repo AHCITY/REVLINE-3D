@@ -416,10 +416,13 @@ struct App {
         ImU32 over=fill==accentInk?primaryHover:fill==highlight?hoverTint:fill==shade?IM_COL32(20,25,30,239):edge;
         auto face=fill==shade?(hover?over:shade):tint(tint(fill,over,m.hover),ink,.10f*m.press);
         float inset=m.press*1.35f;
-        rect(x+inset,y+inset,w-2*inset,h-2*inset,face,6);
+        rect(x+inset,y+inset,w-2*inset,h-2*inset,face,8);
+        if(fill==surface||fill==highlight||fill==accentInk)
+            ui::GetWindowDrawList()->AddRect(pt(x+inset+.5f,y+inset+.5f),pt(x+w-inset-.5f,y+h-inset-.5f),
+                fill==accentInk?tint(accentInk,white,.15f):tint(edge,accentInk,.35f*m.hover),8*scale,0,scale);
         y+=m.press;
         if(ui::IsItemFocused()&&ui::GetIO().NavVisible)
-            ui::GetWindowDrawList()->AddRect(pt(x,y),pt(x+w,y+h),accentInk,6*scale,0,1.5f*scale);
+            ui::GetWindowDrawList()->AddRect(pt(x,y),pt(x+w,y+h),accentInk,8*scale,0,1.5f*scale);
         if(ink==accentInk&&fill!=accentInk)ink=selectedText;
         auto width=std::min(w-6-(glyph.empty()?0:title.empty()?18:26),bold->CalcTextSizeA(15*scale,9999,0,title.c_str()).x/scale);
         float left=x+std::max(4.f,(w-width-(glyph.empty()?0:title.empty()?18:26))/2);
@@ -572,7 +575,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
         while(run) {
             if(idleStart&&SDL_GetTicks()-idleStart>=3500)break;
             SDL_Event e;
-            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil||app.animating?0:(app.job.valid()||app.staging.valid()?50:500))) {
+            if(SDL_WaitEventTimeout(&e,SDL_GetTicks()<activeUntil||app.animating?0:(app.job.valid()||app.staging.valid()||app.deskBusy()?50:500))) {
                 do {
                     ImGui_ImplSDL3_ProcessEvent(&e);
                     if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED&&app.section=="Workshop"&&app.editingWrap){
@@ -603,7 +606,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                 } while(SDL_PollEvent(&e));
                 activeUntil=SDL_GetTicks()+170;
             } else if(!app.animating&&SDL_GetTicks()>=activeUntil&&(capture.empty()||idleStart)) {
-                if(!app.staging.valid()&&!app.job.valid()&&(app.status.empty()||SDL_GetTicks()<app.expires)) continue;
+                if(!app.deskBusy()&&!app.staging.valid()&&!app.job.valid()&&(app.status.empty()||SDL_GetTicks()<app.expires)) continue;
             }
             if(!run) break;
             auto frameStart=SDL_GetTicks();
@@ -665,7 +668,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
-                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":scene==10?"Orbit.bmp":scene==11?"Stock.bmp":scene==12?"Desk.bmp":scene==13?"Editor.bmp":"Health.bmp";
+                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":scene==10?"Orbit.bmp":scene==11?"Stock.bmp":scene==12?"Desk.bmp":scene==13?"Editor.bmp":scene==14?"WorkshopCar.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
@@ -763,8 +766,16 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         require(app.baseline.find("# edited")!=std::string::npos,"Workshop did not save changes.");
                         app.drawer=true;
                     }
-                    if(scene==13)app.closeDesk();
-                    if(++scene>(showcase?8:13)){app.browser.sort=2;app.saveState();run=false;}
+                    if(scene==13){
+                        app.closeDesk();
+                        app.createDesk("Car");
+                        app.modified=0;app.deskPreview();
+                        require(app.live.valid(),"Missing vehicle preview job");
+                        app.live.wait();app.deskPreview();
+                        require(app.orbitable&&app.hasPreview,"No interactive car: "+app.feedbackText);
+                    }
+                    if(scene==14)app.closeDesk();
+                    if(++scene>(showcase?8:14)){app.browser.sort=2;app.saveState();run=false;}
                 }
             }
             SDL_GL_SwapWindow(window);
@@ -797,6 +808,8 @@ int main(int argc,char** argv) {
         auto game=fs::u8path(base)/"Revline";
 #ifdef _WIN32
         game+=".exe";
+        if(fs::u8path(argv[0]).filename()=="RevlineManagerQA.exe"&&plain(fs::u8path(base)/"RevlineQA.exe"))
+            game=fs::u8path(base)/"RevlineQA.exe";
 #endif
         if(argc==2&&std::string(argv[1])=="--prepare-data") {
             std::cout<<median::dataRoot().u8string()<<'\n';
@@ -875,6 +888,8 @@ int main(int argc,char** argv) {
                 verify(output,test,snapshot);
                 if(!snapshot)return 0;
                 if(showcase)return gui(test,output,false,false,true);
+                auto halo=previewProject(test,game.parent_path()/"examples"/"halo.studio",[]{return false;});
+                require(halo.width>0&&halo.height>0,"Game renderer returned no garage image");
                 if(auto rc=gui(test,output))return rc;
                 Library restarted(work.dir,game);restarted.init();
                 if(argc==4){

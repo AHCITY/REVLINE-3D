@@ -4,7 +4,10 @@ Desk desk=Desk::Closed;
 fs::path draft;
 std::vector<char> source=std::vector<char>(median::maxManifestBytes+1);
 std::string subject,feedbackText,baseline;
-std::future<Image> live;
+struct DraftFrame {Image image;median::CarModel car;};
+std::future<DraftFrame> live;
+LiveryView carStudio;
+bool orbitable=false;
 std::shared_ptr<std::atomic<bool>> abandon;
 Texture studio;
 float splitAt=.49f,drawerWidth=0,zoom=1;
@@ -12,6 +15,25 @@ bool drawer=false,dirtyCode=false,captured=false,hasPreview=false;
 Uint64 modified=0,savedAt=0;
 Names history,redoCode;
 size_t revision=0,requested=0;
+bool deskBusy()const{
+    return desk==Desk::Edit&&(live.valid()||revision!=requested||(dirtyCode&&SDL_GetTicks()-savedAt>=300000));
+}
+std::string locateIssue(const std::string& error)const{
+    std::istringstream lines(source.data());
+    std::string line;
+    size_t n=0;
+    while(std::getline(lines,line)){
+        ++n;
+        auto first=line.find_first_not_of(" \t\r");
+        if(first==line.npos||line[first]=='#'||line[first]==';')continue;
+        auto equal=line.find('=',first);
+        auto key=line.substr(first,equal-first);
+        if(equal==line.npos||equal==first||line.find_first_not_of(" \t\r",equal+1)==line.npos||
+           line.size()>4096||error.find("'"+key+"'")!=error.npos)
+            return "Line "+std::to_string(n)+"   "+error;
+    }
+    return error;
+}
 void changed(){
     dirtyCode=true;modified=SDL_GetTicks();++revision;
     if(abandon)*abandon=true;
@@ -61,6 +83,11 @@ void createDesk(std::string type){
     auto ini=path/"mod.ini";
     auto text=read(ini,median::maxManifestBytes);
     text.replace(0,5,"api=3");
+    if(type=="Traffic Cars"){
+        auto fleet=text.substr(text.find("traffic.0="));
+        text.resize(text.find("capabilities="));
+        text+="capabilities=vehicle\nx.type=Traffic\n"+fleet;
+    }
     if(type=="Garage"||type=="Skybox"||type=="Weather"||type=="Graphics"||type=="Custom"){
         text.resize(text.find("capabilities="));
         text+="x.type="+type+"\n";
@@ -68,7 +95,14 @@ void createDesk(std::string type){
         else if(type=="Custom")text+="capabilities=environment\nsky=789BCB\n";
         else{
             text+="capabilities=graphics\nrender.light=1,0.25,1,0,1\n";
-            if(type=="Garage")text+="# render.garage=studio.obj\n# render.camera=0,-5,1.6,0,-8,0,55\n";
+            if(type=="Garage"){
+                auto example=lib.game.parent_path()/"examples"/"halo.studio";
+                if(plain(example,true)&&plain(example/"halo.obj")&&plain(example/"mod.ini")){
+                    auto demo=read(example/"mod.ini",median::maxManifestBytes);
+                    text+=demo.substr(demo.find("render.garage="));
+                    write(path/"halo.obj",read(example/"halo.obj",1u<<20));
+                }else text+="# render.garage=studio.obj\n# render.camera=0,-5,1.6,0,-8,0,55\n";
+            }
             if(type=="Skybox")text+="# render.skybox=night.png\nrender.skylife=on\n";
         }
     }
@@ -78,32 +112,46 @@ void createDesk(std::string type){
 void deskPreview(){
     if(live.valid()&&live.wait_for(std::chrono::seconds(0))==std::future_status::ready){
         try{
-            auto img=live.get();
+            auto frame=live.get();
             if(requested==revision){
-                if(img.width)studio.set(img);
-                hasPreview=img.width>0;
+                if(frame.car.body){
+                    carStudio.testing=true;
+                    carStudio.cars={{"Project",draft,-1,{}}};
+                    carStudio.select(0,std::move(frame.car));
+                    orbitable=true;
+                }else{
+                    if(frame.image.width)studio.set(frame.image);
+                    orbitable=false;
+                }
+                hasPreview=orbitable||frame.image.width>0;
                 feedbackText=hasPreview?"":"No visual preview for these settings.";
             }
-        }catch(const std::exception& e){if(requested==revision)feedbackText=e.what();}
+        }catch(const std::exception& e){if(requested==revision)feedbackText=locateIssue(e.what());}
     }
     if(live.valid()||requested==revision||SDL_GetTicks()-modified<550)return;
     requested=revision;
     std::string code(source.data());
     abandon=std::make_shared<std::atomic<bool>>(false);
-    live=std::async(std::launch::async,[copy=lib,folder=draft,code,stop=abandon]{
+    live=std::async(std::launch::async,[copy=lib,folder=draft,code,type=subject,stop=abandon]{
         Temporary tmp(copy.home);
         auto dir=tmp.dir/"source";fs::create_directory(dir);
         write(dir/"mod.ini",code);
-        median::parseManifest(code);
+        auto parsed=median::parseManifest(code);
         for(const auto& entry:fs::directory_iterator(folder)){
-            if(*stop)return Image{};
+            if(*stop)return DraftFrame{};
             const auto p=entry.path();
             if(p.filename()=="mod.ini"||!plain(p))continue;
             auto ext=lower(p.extension().u8string());
             if(ext==".png"||ext==".obj"||ext==".fbx"||ext==".glb"||ext==".wav"||ext==".jpg"||ext==".webp")
                 write(dir/p.filename(),read(p,32u<<20));
         }
-        return previewProject(copy,dir,[stop]{return stop->load();});
+        if(type!="Interior")for(const auto& entry:parsed.entries){
+            if(entry.first=="car"||entry.first=="player"){
+                validateProject(copy,dir);
+                return DraftFrame{{},median::liveryModel(dir)};
+            }
+        }
+        return DraftFrame{previewProject(copy,dir,[stop]{return stop->load();},type=="Interior"),{}};
     });
 }
 
@@ -125,7 +173,11 @@ void deskDrop(const Names& files){
         require(!fs::exists(fs::symlink_status(draft/name)),"Asset already exists.");
         write(draft/name,read(p,mesh?32u<<20:12u<<20));
         std::string text(source.data());
-        if(mesh&&subject=="Garage")text+="\nrender.garage="+name+"\n";
+        if(mesh&&subject=="Garage"){
+            auto a=text.find("\nrender.garage=");
+            if(a==text.npos)text+="\nrender.garage="+name+"\n";
+            else text.replace(a+1,text.find('\n',a+1)-a-1,"render.garage="+name);
+        }
         else if((mesh||ext==".png")&&subject=="Skybox")text+="\nrender.skybox="+name+"\n";
         else if(mesh&&subject=="Interior")text+="\nfinish.object="+name+",0,0.8,-0.6,1,0,0,0,FFFFFF\n";
         else if(mesh&&(subject=="Car"||subject=="Traffic Cars")){
@@ -163,11 +215,14 @@ void drawDesk(float width,float h){
         }
         label(left+(back?96:24),top+18,desk==Desk::Start?"Mod Workshop":desk==Desk::Fetch?"Fetch":desk==Desk::Export?"Export mod":"New Project",21,white,true);
         if(desk==Desk::Start){
-            label(left+24,top+77,"Start a project or continue an existing mod.",17,muted);
-            if(button("new",24,125,252,"New Project",true))desk=Desk::New;
-            if(button("folder",284,125,252,"Load Project"))pick(true,"@desk");
-            if(button("packed",284,168,252,"Open ZIP or mod.ini"))pick(false,"@desk");
-            if(plain(lib.home/"desk.ini")&&button("resume",24,168,252,"Resume last project")){
+            label(left+24,top+55,"Create or open a mod project.",16,muted);
+            label(left+24,top+101,"START",13,muted,true);
+            if(action("new",left+24,top+126,250,100,"New Project","plus"))desk=Desk::New;
+            if(action("folder",left+286,top+126,250,100,"Load Project","folder_plus"))pick(true,"@desk");
+            if(button("packed",286,239,250,"Open ZIP or mod.ini"))pick(false,"@desk");
+            label(left+24,top+307,"Open a work in progress or a finished mod.",14,muted);
+            label(left+443,top+307,"Esc   Close",14,muted);
+            if(plain(lib.home/"desk.ini")&&button("resume",24,239,250,"Resume last project")){
                 std::istringstream info(read(lib.home/"desk.ini",1024));
                 std::string id,type;std::getline(info,id);std::getline(info,type);
                 require(!id.empty()&&id!="."&&id!=".."&&fs::u8path(id).filename()==fs::u8path(id),"Invalid saved project.");
@@ -213,7 +268,7 @@ void drawDesk(float width,float h){
     }
 
     deskPreview();
-    if(dirtyCode&&SDL_GetTicks()-savedAt>=300000)saveDraft();
+    if(dirtyCode&&SDL_GetTicks()-savedAt>=300000){savedAt=SDL_GetTicks();saveDraft();}
     rect(0,0,width-54,56,rail);
     label(18,16,"Mod Workshop   /   "+subject+"   /   "+draft.filename().u8string(),17,white,true,width-560);
     if(button("return",width-540,11,84,"Projects")){closeDesk();desk=Desk::Start;return;}
@@ -223,7 +278,7 @@ void drawDesk(float width,float h){
     if(button("export",width-162,11,101,"Export",true)){desk=Desk::Export;return;}
     if(button("files",6,64,40,drawer?"<":">"))drawer=!drawer;
     float goal=drawer?std::clamp(width-770.f,144.f,200.f):0;
-    drawerWidth+=(goal-drawerWidth)*std::min(1.f,ui::GetIO().DeltaTime*30);
+    if(reducedMotion)drawerWidth=goal;else drawerWidth+=(goal-drawerWidth)*std::min(1.f,ui::GetIO().DeltaTime*30);
     if(std::abs(drawerWidth-goal)<1)drawerWidth=goal;else animating=true;
     float x=48+drawerWidth,space=width-x-8;
     float pane=std::clamp(space*splitAt,336.f,space-320);
@@ -272,13 +327,29 @@ void drawDesk(float width,float h){
             zoom=std::clamp(zoom+.1f*ui::GetIO().MouseWheel+.03f*(int(ui::IsKeyDown(ImGuiKey_W))-int(ui::IsKeyDown(ImGuiKey_S))),1.f,4.f);
         }
         ui::PushClipRect(pt(px,104),pt(width,h-32),true);
-        image(studio,px-(zoom-1)*pw/2,104-(zoom-1)*ph/2,pw*zoom,ph*zoom);
+        if(orbitable){
+            if(captured){
+                const auto& io=ui::GetIO();
+                if(ui::IsMouseDragging(0)){
+                    carStudio.yaw+=io.MouseDelta.x*.45f;
+                    carStudio.pitch=std::clamp(carStudio.pitch+io.MouseDelta.y*.4f,-80.f,85.f);
+                }
+                carStudio.yaw+=io.DeltaTime*95*(int(ui::IsKeyDown(ImGuiKey_D))-int(ui::IsKeyDown(ImGuiKey_A)));
+            }
+            carStudio.span=pt(pw,ph);carStudio.pos=pt(px,104);carStudio.zoom=zoom;
+            ui::GetWindowDrawList()->AddCallback(LiveryView::render,&carStudio);
+            ui::GetWindowDrawList()->AddCallback(ImDrawCallback_ResetRenderState,nullptr);
+        }else image(studio,px-(zoom-1)*pw/2,104-(zoom-1)*ph/2,pw*zoom,ph*zoom);
         ui::PopClipRect();
-        label(px+112,73,captured?"Scroll or W/S to zoom   Esc to exit":"Click to zoom",14,muted,false,pw-118);
+        label(px+112,73,orbitable?(captured?"Drag / A D   Zoom W S   Esc":"Click to orbit"):captured?"Scroll or W/S to zoom   Esc":"Click to zoom",14,muted,false,pw-118);
     }else label(px+22,104+ph*.5f,live.valid()?"Preparing preview...":"No preview",18,muted);
     rect(0,h-32,width,32,rail);
     label(16,h-25,dirtyCode?"Modified":"Saved",14,dirtyCode?amber:muted);
     label(108,h-25,feedbackText,14,amber,false,width-126);
+    if(feedbackText.rfind("Line ",0)==0){
+        rect(px+12,112,pw-24,34,rail,6);
+        label(px+22,120,feedbackText,15,amber,true,pw-44);
+    }
     if(!feedbackText.empty()&&ui::IsMouseHoveringRect(pt(108,h-32),pt(width,h)))ui::SetTooltip("%s",feedbackText.c_str());
 }
 

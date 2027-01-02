@@ -55,6 +55,15 @@ void workshopChecks(Library& original) {
         write(folder/"mod.ini",source+"requires=missing\n");
         fail([&]{validateProject(lib,folder);});
     }
+    {
+        auto halo=lib.game.parent_path()/"examples"/"halo.studio";
+        auto log=validateProject(lib,halo);
+        require(log.find("halo.obj")!=std::string::npos,"Garage mesh missing from export");
+        Temporary demo(lib.home);
+        auto zip=exportProject(lib,halo);
+        require(lib.stage(zip,demo)==Names{"halo.studio"},"Garage round trip");
+        // The snapshot test exercises the renderer on graphics-capable runners.
+    }
     auto folder=createProject(lib,"test.component","hud");
     auto source=read(folder/"mod.ini",4096);
     write(folder/"mod.ini",source+"requires=test.physics@>=1.0.0\n");

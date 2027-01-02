@@ -3,7 +3,9 @@ void frame(){
     scale=std::clamp(SDL_GetWindowDisplayScale(window)/std::max(1.f,SDL_GetWindowPixelDensity(window)),1.f,3.f);
     scale=std::max(.5f,std::min({scale,size.x/914.f,size.y/568.f}));
     float width=size.x/scale,h=size.y/scale,nav=theme.flip?width-70:0,x=theme.flip?0:70;
-    float w=width-70;
+    const float railWidth=width>=1390?170.f:70.f;
+    nav=theme.flip?width-railWidth:0;x=theme.flip?0:railWidth;
+    float w=width-railWidth;
     animating=false;
     for(auto it=motion.begin();it!=motion.end();) {
         if(it->second.frame+1<ui::GetFrameCount()||(!it->second.hover&&!it->second.press))it=motion.erase(it);
@@ -35,10 +37,11 @@ void frame(){
             ui::GetWindowDrawList()->AddImage(ImTextureID(wallpaper.id),pt(0,0),size,
                 {.5f-u,.5f-v},{.5f+u,.5f+v},IM_COL32(255,255,255,opacity*(theme.light?114:132)/100));
         }
-        rect(0,0,width,64,rail);rect(nav,0,70,h,rail);
-        rect(nav+(theme.flip?0:69),0,1,h,edge);rect(x,63,w,1,edge);
+        rect(0,0,width,64,rail);rect(nav,0,railWidth,h,rail);
+        rect(nav+(theme.flip?0:railWidth-1),0,1,h,edge);rect(x,63,w,1,edge);
         image(icons.at("logo"),nav+16,14,38,38);
-        label(x+21,15,"REVLINE",20,white,true);
+        if(railWidth>70)label(nav+64,20,"REVLINE",19,white,true);
+        label(x+21,15,railWidth>70?section:"REVLINE",20,white,true);
         label(x+22,37,"Content Manager",13,muted);
         if(action("command",x+160,14,std::min(312.f,w-565),36,"Find     Ctrl + K","search",surface,muted))requestFind=true;
         if(action("current",x+w-380,14,160,36,current(),"stack_2",rail,muted))go("Profiles");
@@ -53,15 +56,15 @@ void frame(){
             if(i==5)y=h-99;
             bool active=section==tab;
             ui::PushID(tab.c_str());
-            if(action("tab",nav+11,y,48,47,"",navIcon.at(tab),active?highlight:rail,active?accentInk:muted))go(tab);
+            if(action("tab",nav+11,y,railWidth-22,47,railWidth>70?tab:"",navIcon.at(tab),active?highlight:rail,active?accentInk:muted))go(tab);
             if(prompts.empty()&&!inspecting&&!ui::GetIO().WantTextInput&&
                !ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)&&
                ui::Shortcut(ImGuiMod_Ctrl|(ImGuiKey_1+i),ImGuiInputFlags_RouteGlobal))go(tab);
             tooltip((tab+"   Ctrl+"+std::to_string(i+1)).c_str());
-            if(active)rect(nav+(theme.flip?67:0),y+10,3,27,accentInk);
+            if(active)rect(nav+(theme.flip?railWidth-3:0),y+10,3,27,accentInk);
             ui::PopID();++i;
         }
-        float slide=(1-entrance(sectionAt))*4;
+        float slide=(1-entrance(sectionAt))*9;
         x+=slide;w-=slide;
         if(section=="Library"||section=="Favorites") {
             auto pane=std::min(w-425.f,std::clamp(w*(theme.wide?.475f:.374f),366.f,theme.wide?775.f:610.f));

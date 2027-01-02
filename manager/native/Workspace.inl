@@ -44,12 +44,13 @@ void style(){
     styleDirty=false;
     const auto light=theme.light;
     bg=color(theme.background);accentInk=color(theme.accent);
+    if(!light&&theme.background=="111113")bg=color("101219");
     // A neutral hierarchy leaves the actual car previews uncoloured.
-    rail=light?color("FFFFFF"):tint(bg,color("FFFFFF"),.037f);
+    rail=light?color("FFFFFF"):tint(bg,color("C6D5F2"),.045f);
     white=color(light?"18191C":"F6F6F7");
-    surface=light?tint(bg,color("101114"),.052f):tint(bg,white,.079f);
-    edge=tint(surface,white,light?.087f:.083f);
-    muted=tint(surface,white,contrast?.94f:light?.82f:.8f);
+    surface=light?tint(bg,color("101114"),.052f):tint(bg,color("BDCEF1"),.098f);
+    edge=tint(surface,white,light?.103f:.102f);
+    muted=tint(surface,white,contrast?.94f:light?.75f:.72f);
     if(contrast)edge=tint(surface,white,.28f);
     highlight=tint(rail,accentInk,light?.115f:.146f);
     hoverTint=tint(rail,accentInk,light?.16f:.205f);
@@ -64,8 +65,8 @@ void style(){
         muted=tint(surface,white,contrast?.96f:.88f);
     }
     auto& s=ui::GetStyle();
-    s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=9;s.ScrollbarRounding=5;
-    s.FrameRounding=5;s.PopupRounding=7;s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;
+    s.WindowPadding={0,0};s.WindowBorderSize=0;s.ScrollbarSize=10;s.ScrollbarRounding=6;
+    s.FrameRounding=8;s.PopupRounding=12;s.ChildRounding=8;s.GrabRounding=6;s.FramePadding={8,7};s.ItemSpacing={0,0};s.PopupBorderSize=1;
     auto paint=[&](ImGuiCol col,ImU32 tone){s.Colors[col]=ui::ColorConvertU32ToFloat4(tone);};
     paint(ImGuiCol_ModalWindowDimBg,IM_COL32(0,0,0,155));
     paint(ImGuiCol_Text,white);paint(ImGuiCol_TextDisabled,muted);

@@ -6,7 +6,7 @@ void browse(float x,float w,float h) {
     if(action("folder",x+w-195,81,39,34,"","folder_plus")) pick(true);
     tooltip("Install a folder");
     if(action("install",x+w-148,81,148,34,"Install files","download",highlight,accentInk)) pick(false);
-    rect(x,133,w,38,surface,6);
+    rect(x,133,w,38,surface,8);
     image(icons.at("search"),x+12,144,16,16,muted);
     ui::SetCursorScreenPos(pt(x+32,133));
     ui::SetNextItemWidth((w-75)*scale);
@@ -53,7 +53,7 @@ void browse(float x,float w,float h) {
     }
     browser.filter(lib,search,category,section=="Favorites",onlyActive);
     if(*search)label(x+116,91,std::to_string(ids.size())+(ids.size()==1?" match":" matches"),15,muted,false,w-316);
-    float gap=theme.compact?8:13;
+    float gap=theme.compact?8:16;
     int cols=grid?std::max(2,int((w-7)/(theme.compact?154:188))):1;
     float cell=(w-12+gap)/cols, cw=cell-gap;
     float ph=grid?std::min(152.f,cw*.5625f):(theme.compact?38:49);
@@ -107,8 +107,10 @@ void browse(float x,float w,float h) {
             if(hover)ui::SetMouseCursor(ImGuiMouseCursor_Hand);
             auto motion=feedback(hover,ui::IsItemActive());
             auto base=id==selected?highlight:surface;
-            rect(left,y,cw,bottom-y,tint(base,id==selected?hoverTint:edge,motion.hover),6);
-            float inset=grid?2:9,iy=grid?y+2:y+(bottom-y-ph)/2,iw=grid?cw-4:ph*1.7f;
+            rect(left,y,cw,bottom-y,tint(base,id==selected?hoverTint:edge,motion.hover),9);
+            if(id!=selected)
+                ui::GetWindowDrawList()->AddRect(pt(left+.5f,y+.5f),pt(left+cw-.5f,bottom-.5f),tint(edge,accentInk,motion.hover*.45f),9*scale,0,scale);
+            float inset=grid?6:9,iy=grid?y+4:y+(bottom-y-ph)/2,iw=grid?cw-12:ph*1.7f;
             auto& texture=images.at(key);
             texture.lastView=SDL_GetTicks();
             if(texture.id)image(texture,left+inset,iy,iw,ph,IM_COL32(255,255,255,int(160+95*entrance(texture.loaded))));
@@ -119,7 +121,7 @@ void browse(float x,float w,float h) {
             label(tx,ty+21,p.problem.empty()?p.kind+"  /  "+p.version:"Check package",15,p.problem.empty()?muted:amber,false,left+cw-tx-11);
             if(id==selected){
                 const float amount=entrance(selectionAt);
-                ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),tint(highlight,accentInk,.5f+.5f*amount),6*scale,0,1.6f*scale);
+                ui::GetWindowDrawList()->AddRect(pt(left+1,y+1),pt(left+cw-1,bottom-1),tint(highlight,accentInk,.5f+.5f*amount),9*scale,0,1.6f*scale);
                 rect(left+1,y+5,3,(bottom-y-10)*amount,accentInk,2);
             }
             if(isStar)image(icons.at("star"),left+cw-48,ty+1,16,16,accentInk);

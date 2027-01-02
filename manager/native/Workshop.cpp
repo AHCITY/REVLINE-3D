@@ -223,7 +223,7 @@ fs::path createProject(const Library& lib,const std::string& id,const std::strin
     return folder;
 }
 
-Image previewProject(const Library& lib,const fs::path& folder,const std::function<bool()>& cancelled){
+Image previewProject(const Library& lib,const fs::path& folder,const std::function<bool()>& cancelled,bool interior){
     Snapshot draft(lib,folder);
     if(cancelled())return {};
     auto& m=draft.manifest;
@@ -231,12 +231,14 @@ Image previewProject(const Library& lib,const fs::path& folder,const std::functi
     for(const auto& entry:m.entries){
         const auto& k=entry.first;
         if(k=="car"||k=="player"||k=="render.garage"){view="garage.bmp";break;}
+        if(k.rfind("traffic.",0)==0&&view.empty())view="route.bmp";
         if(k.rfind("finish.",0)==0)view="cockpit.bmp";
     }
     if(view.empty()){
         for(auto key:{"hud","weather","graphics","environment","map","traffic"})
             if(m.capabilities.count(key))view="route.bmp";
     }
+    if(interior)view="cockpit.bmp";
     if(view.empty())return {};
     return renderDraft(lib,draft.folder.parent_path(),m.id,view,cancelled);
 }
