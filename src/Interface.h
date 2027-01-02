@@ -45,6 +45,8 @@ struct SplitHud {
     std::string rank{},connection{};
 };
 struct MenuView {
+    std::string studioPage;
+    float studioClock{};
     Screen screen{Screen::Home};
     std::vector<Row> rows;
     const Profile* profile{};

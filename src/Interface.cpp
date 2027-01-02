@@ -252,6 +252,11 @@ void Interface::center(float x,float y,const std::string& s,float sz,unsigned c,
 // Keep the arrow targets fixed while cycling names of different lengths.
 static float garageSpan(const Row& row){return row.title=="Car"?300.f:180.f;}
 int Interface::clickDirection(const MenuView& m,int px) const {
+    if(!m.studioPage.empty()){
+        int index=0;
+        for(auto& it:content.studioItems)if(it.page==m.studioPage&&it.interactive()&&index++==m.focus)
+            return px/scale_-(width_-1280)*.5f<it.x+it.dx*(1-it.amount(m.studioClock))+it.w*.5f?-1:1;
+    }
     const auto& row=m.rows[m.focus];
     if(!row.adjustable) return 1;
     const float rightEdge=menuLeft(width_,m.screen)+menuWidth(m.screen)-14;
@@ -265,6 +270,17 @@ int Interface::volumeAt(const MenuView& m,int px) const {
     return t<0||t>1?-1:int(std::round(t*100));
 }
 int Interface::hit(const MenuView& m,int px,int py) const {
+    if(!m.studioPage.empty()){
+        float x=px/scale_-(width_-1280)*.5f,y=py/scale_-(height_-720)*.5f;
+        int index=0,result=-1;
+        for(auto& it:content.studioItems)if(it.page==m.studioPage&&it.interactive()){
+            float a=it.amount(m.studioClock);
+            float u=x-it.x-it.dx*(1-a),v=y-it.y-it.dy*(1-a);
+            if(a>0&&u>=0&&v>=0&&u<it.w&&v<it.h)result=index;
+            ++index;
+        }
+        return result;
+    }
     const float x=px/scale_, y=py/scale_-(height_-720)*.5f;
     const float left=menuLeft(width_,m.screen);
     if(x<left||x>left+menuWidth(m.screen)) return -1;
@@ -663,6 +679,38 @@ void Interface::hud(const RunView& r) const {
 
 void Interface::menu(const MenuView& m) const {
     begin();
+    if(!m.studioPage.empty()){
+        int index=0;
+        const auto tune=content.player.tuning.resolve(content.tune);
+        for(const auto& it:content.studioItems)if(it.page==m.studioPage){
+            bool active=it.interactive()&&index++==m.focus;
+            float a=it.amount(m.studioClock);
+            if(a<=0)continue;
+            float x=(width_-1280)*.5f+it.x+it.dx*(1-a),y=(height_-720)*.5f+it.y+it.dy*(1-a);
+            auto fade=[a](unsigned c){return (c&0xffffff00u)|unsigned(a*255);};
+            auto bg=fade(active?it.focus:it.fill);
+            if(it.action!="label"){
+                if(it.style=="chip")chip(x,y,it.w,it.h,bg);
+                else if(it.style=="outline"){
+                    rect(x,y,it.w,2,bg);rect(x,y+it.h-2,it.w,2,bg);
+                    rect(x,y,2,it.h,bg);rect(x+it.w-2,y,2,it.h,bg);
+                }else rect(x,y,it.w,it.h,bg);
+            }
+            if(it.action=="panel")continue;
+            std::string title=it.caption;
+            auto replace=[&](const std::string& token,const std::string& value){
+                auto i=title.find(token);if(i!=title.npos)title.replace(i,token.size(),value);
+            };
+            replace("{car}",content.player.name);replace("{paint}",m.heading);replace("{index}",m.subtitle);
+            replace("{power}",std::to_string(int(tune.drive*100)));
+            replace("{grip}",std::to_string(int(tune.grip*100)));
+            replace("{brakes}",std::to_string(int(tune.brake*100)));
+            float size=std::min(it.size,it.h*.8f);
+            size*=std::min(1.f,std::max(1.f,it.w-8)/std::max(1.f,measure(title,size,1)));
+            center(x+it.w*.5f,y+(it.h-size*1.2f)*.5f,title,std::max(size,1.f),fade(it.text),1);
+        }
+        end();return;
+    }
     const float x=menuLeft(width_,m.screen), y=(height_-720)*.5f, rightEdge=width_-std::max(45.f,width_*.058f);
     const float w=menuWidth(m.screen);
     rect(0,0,width_,height_,m.screen==Screen::Home||m.screen==Screen::Garage||m.screen==Screen::Seat ? 0x060e1818 : 0x060e1887);

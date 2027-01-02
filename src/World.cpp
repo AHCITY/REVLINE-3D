@@ -692,6 +692,20 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         heading+=neckLook_*.025f;
         tilt+=.010f*neckLong_+neckShock_*.012f*std::cos(time_*25);
     }
+    StudioShot shot{};
+    auto sequence=content.studioShots.find(view.studioPage);
+    if(view.garage&&sequence!=content.studioShots.end()){
+        const auto& shots=sequence->second;
+        float length=0;
+        for(auto& key:shots)length+=key.duration;
+        float t=std::fmod(view.studioClock,length);
+        size_t n=0;
+        while(n+1<shots.size()&&t>=shots[n].duration){t-=shots[n].duration;++n;}
+        auto& a=shots[n];auto& b=shots[(n+1)%shots.size()];
+        float u=t/a.duration;u=u*u*(3-2*u);
+        shot={1,blend(a.side,b.side,u),blend(a.ahead,b.ahead,u),blend(a.height,b.height,u),
+            blend(a.yaw,b.yaw,u),blend(a.pitch,b.pitch,u),blend(a.roll,b.roll,u),blend(a.fov,b.fov,u)};
+    }
     float orbit=0;
     if(view.garage&&content.studioMesh){
         const float phase=2*pi*time_/content.studioPeriod;
@@ -701,6 +715,7 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         height=content.studioHeight+content.studioBob*std::cos(phase);
         tilt=std::atan2(content.studioTarget-height,std::hypot(side,ahead));
     }
+    if(shot.duration){side=shot.side;ahead=shot.ahead;height=shot.height;}
     cameraOrigin_=view.s;
     cameraOriginX_=roadCenter(view.s);
     eyeX_=cameraOriginX_+view.lateral+ahead*std::sin(heading)+side*std::cos(heading);
@@ -720,6 +735,12 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         pitch_=content.studioPitch*pi/180;
         roll_=content.studioRoll*pi/180;
         fov_=content.studioFov;
+    }
+    if(shot.duration){
+        yaw_=heading+shot.yaw*pi/180;
+        pitch_=shot.pitch*pi/180;
+        roll_=shot.roll*pi/180;
+        fov_=shot.fov;
     }
     cameraDistance_=static_cast<float>(view.s-eyeS_);
     cameraReady_=true;

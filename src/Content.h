@@ -162,7 +162,24 @@ struct RenderMod {
     bool replace=false;
     std::string owner,warning;
 };
+struct StudioItem {
+    std::string page,action,caption,style;
+    float x{},y{},w{},h{},size{},delay{},duration{},dx{},dy{};
+    unsigned text{},fill{},focus{};
+    bool interactive()const{return action!="label"&&action!="panel";}
+    float amount(float t)const{
+        if(t<delay)return 0;
+        if(duration<=0||t>=delay+duration)return 1;
+        const float f=1-(t-delay)/duration;
+        return 1-f*f*f;
+    }
+};
+struct StudioShot {
+    float duration,side,ahead,height,yaw,pitch,roll,fov;
+};
 struct Content {
+    std::vector<StudioItem> studioItems;
+    std::map<std::string,std::vector<StudioShot>> studioShots;
     RenderMod render;
     TimedRules timed;
     float challenge=.5f;

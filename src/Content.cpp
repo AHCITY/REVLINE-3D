@@ -339,6 +339,32 @@ struct Loader {
                 next.studioMesh=mesh(v);
                 // Garage geometry shares the package budget.
             }
+            else if(k=="render.garage_item"){
+                auto a=split(v,',');
+                require(a.size()==16&&token(a[0])&&next.studioItems.size()<192,"Expected 16 garage item fields, maximum 192 items");
+                StudioItem it;
+                it.page=a[0];it.action=a[1];it.caption=a[2];it.style=a[11];
+                label(it.caption,96);
+                static const std::set<std::string> actions={"panel","label","car","prev","next","paint","back","random","reset","drive","paint_prev","paint_next"};
+                require(actions.count(it.action)||(it.action.rfind("page:",0)==0&&token(it.action.substr(5))),"Unknown garage action");
+                require(it.style=="flat"||it.style=="chip"||it.style=="outline","Unknown garage style");
+                it.x=value(a[3],0,1280);it.y=value(a[4],0,720);
+                it.w=value(a[5],1,1280);it.h=value(a[6],1,720);
+                require(it.x+it.w<=1280&&it.y+it.h<=720,"Garage item outside 1280x720 canvas");
+                it.size=value(a[7],8,96);it.text=color(a[8])<<8|255;
+                it.fill=color(a[9])<<8|255;it.focus=color(a[10])<<8|255;
+                it.delay=value(a[12],0,5);it.duration=value(a[13],0,5);
+                it.dx=value(a[14],-1280,1280);it.dy=value(a[15],-720,720);
+                next.studioItems.push_back(it);
+            }
+            else if(k=="render.garage_shot"){
+                auto a=split(v,',');
+                require(a.size()==9&&token(a[0]),"Expected page,seconds,side,ahead,height,yaw,pitch,roll,fov");
+                auto& track=next.studioShots[a[0]];
+                require(track.size()<32&&next.studioShots.size()<=32,"Maximum 32 shots per page and 32 pages");
+                track.push_back({value(a[1],.05,300),value(a[2],-100,100),value(a[3],-100,100),
+                    value(a[4],-80,80),value(a[5],-720,720),value(a[6],-90,90),value(a[7],-360,360),value(a[8],10,135)});
+            }
             else if(k=="render.garage_ui"){
                 auto a=split(v,',');
                 require(a.size()==8&&(a[7]=="flat"||a[7]=="chip"),"Expected x,y,step,idle,focus,text,accent,flat/chip");
@@ -615,6 +641,15 @@ struct Loader {
             next.sharedMods.push_back(sharedIdentity(m,hashes));
             for(const auto& key:m.claims)
                 if(synchronizedKey(key)) next.sharedOwners[key]=m.id;
+        }
+        if(!next.studioItems.empty()){
+            std::set<std::string> pages{"main"},buttons;
+            for(auto& it:next.studioItems){
+                pages.insert(it.page);
+                if(it.interactive())buttons.insert(it.page);
+                if(it.action.rfind("page:",0)==0)pages.insert(it.action.substr(5));
+            }
+            require(pages==buttons&&pages.size()<=32,"Each garage page needs a control, including main");
         }
         next.packages.push_back(m.id);
     }

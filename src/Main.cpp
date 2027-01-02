@@ -216,6 +216,8 @@ private:
     bool beams(float night) const { return flashTime_>0 || (lightOverride_<0 ? night>.32f : lightOverride_!=0); }
     // Session choices never own the mounted solo inventory. Meshes are shared.
     int garageIndex_{};
+    std::string studioPage_="main";
+    float studioClock_=0;
     void restoreGarage(bool rendererReady);
     bool hornArmed_{};
     bool personalBest_{}, saveError_{}, haveRun_{}, committed_{}, controller_{}, braking_{};
@@ -336,6 +338,7 @@ void Game::restoreGarage(bool rendererReady) {
     }
 }
 void Game::go(Screen screen) {
+    if(screen==Screen::Garage){studioPage_="main";studioClock_=0;}
     if(screen==Screen::Home||screen==Screen::Garage)restoreGarage(true);
     screen_=screen;
     capture_=editingName_=testing_=false;
@@ -589,6 +592,14 @@ MenuView Game::menu() const {
         break;
     }
     case Screen::Garage:
+        if(!content.studioItems.empty()){
+            view.studioPage=studioPage_;view.studioClock=studioClock_;
+            view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
+            view.heading=paintName(s.paint);
+            for(const auto& it:content.studioItems)if(it.page==studioPage_&&it.interactive())
+                view.rows.push_back({it.caption,"",it.action,it.action=="car"||it.action=="paint"});
+            break;
+        }
         if(!crew_.roster.empty()){
             const auto& id=crew_.roster[garageIndex_].id;
             view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
@@ -632,6 +643,7 @@ void Game::settings(int row,int change) {
     persist();
 }
 void Game::back() {
+    if(screen_==Screen::Garage&&studioPage_!="main"){studioPage_="main";studioClock_=0;focus_=0;return;}
     if(screen_==Screen::Network){networkBack();return;}
     if(screen_==Screen::Vehicle&&settingsPage_!=-1){focus_=settingsPage_==-2?11:12;settingsPage_=-1;gearBind_=-1;return;}
     if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=12;return;}
@@ -780,9 +792,24 @@ void Game::activate(int direction) {
     case Screen::ConfirmDisplay: confirmDisplay(focus_==0); break;
     case Screen::Garage: {
         const int paintRow=crew_.roster.empty()?0:1;
-        if(focus_>paintRow) {back(); break;}
+
         auto& s=profile_.settings;
-        if(focus_==paintRow) s.paint=cycle(s.paint,direction,kPaintCount);
+        int target=focus_;
+        if(!content.studioItems.empty()){
+            auto current=menu();
+            if(focus_<0||size_t(focus_)>=current.rows.size())break;
+            auto action=current.rows[focus_].description;
+            if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;break;}
+            if(action=="back"){back();break;}
+            if(action=="drive"){start(Mode::Practice,newSeed());break;}
+            if(action=="reset"){s.paint=0;persist();break;}
+            if(action=="next"||action=="paint_next")direction=1;
+            if(action=="prev"||action=="paint_prev")direction=-1;
+            target=action.rfind("paint",0)==0?paintRow:0;
+            if(action=="random"&&!crew_.roster.empty())direction=int(newSeed()%crew_.roster.size())-garageIndex_;
+        }
+        if(target>paintRow){back();break;}
+        if(target==paintRow) s.paint=cycle(s.paint,direction,kPaintCount);
         else {
             garageIndex_=cycle(garageIndex_,direction,static_cast<int>(crew_.roster.size()));
             const auto& entry=crew_.roster[garageIndex_];
@@ -920,7 +947,7 @@ void Game::update(const Buttons& b,double dt) {
        current.rows[focus_].adjustable) {activate(change);++uiEvent_;return;}
     if(change&&screen_==Screen::Settings&&focus_<12) {settings(focus_,change);++uiEvent_;}
     if(change&&screen_==Screen::Display&&current.rows[focus_].adjustable) {activate(change);++uiEvent_;}
-    if(change&&screen_==Screen::Garage&&focus_<total-1) {activate(change); ++uiEvent_;}
+    if(change&&screen_==Screen::Garage&&current.rows[focus_].adjustable) {activate(change); ++uiEvent_;}
     if(change&&screen_==Screen::Records&&focus_==0) {activate();++uiEvent_;}
     if(b.hit(VK_RETURN)||b.pad(XINPUT_GAMEPAD_A)) {++uiEvent_;activate();}
 }
@@ -1028,6 +1055,10 @@ void Game::render(float dt) {
         view.menu=true; view.garage=screen_==Screen::Garage||screen_==Screen::Seat; view.s=view.garage?410.:demoS_; view.lateral=laneX(2); view.speed=42;
         view.camera=0;view.showroom=showroom_;
         if(view.garage&&content.studioMesh)view.weather=false;
+        if(screen_==Screen::Garage){
+            studioClock_+=std::clamp(dt,0.f,.1f);
+            view.studioClock=studioClock_;view.studioPage=studioPage_;
+        }
     } else {
         const auto& p=sim_.player;
         const double t=screen_==Screen::Driving ? std::clamp(accumulator_/kStep,0.0,1.0) : 1.0;
@@ -1363,8 +1394,9 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
 }
 
 bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::string& target) {
-    showroom_=thumbnail;
+    showroom_=thumbnail&&content.studioItems.empty();
     go(Screen::Garage);
+    if(!content.studioItems.empty())studioClock_=10;
     if(!crew_.roster.empty()&&(garageIndex_==0||!target.empty())) {
         // A dependency can add a later-sorting car. Resolve the requested package by ID.
         const auto& requested=target.empty()&&!content.garage.empty()?content.garage.back().id:target;

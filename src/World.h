@@ -41,6 +41,8 @@ struct RoadView {
     int viewportX{},viewportY{};
     int seats{1};
     const CarModel* car{};
+    std::string studioPage;
+    float studioClock{};
 };
 
 const char* districtName(double s);

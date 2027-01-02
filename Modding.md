@@ -620,3 +620,29 @@ Open Workshop → Mod Workshop. Create a starter or load a project folder, mod.i
 Fetch filters installed packages by the current subject. For example, install Korvid RS6, start a Car project and choose Fetch → Korvid RS6 to open a private copy. Import or drop an OBJ, GLB or FBX to update the car filename, then check dimensions in the car declaration. For Interior, a dropped model adds a finish.object line. Copy an OBJ from another project to reuse its geometry. Click filenames to copy them. Images without an automatic binding appear as asset comments until referenced.
 
 Previews run the game on a private snapshot. Click the result to zoom with W/S or the wheel, then press Escape. A failed render retains the previous view. Handling-only packages have no visual preview. Export → Separate builds a single mod ZIP. Bundled includes required dependency folders, so check redistribution rights. Both validate before writing to Exports. Increment version before exporting the same name again.
+
+### Custom garage pages and vehicle menus
+
+Try [Halo Studio](examples/halo.studio/mod.ini). Install that folder in CM and enable it alongside a car. It includes a complete showroom mesh, paint switcher, vehicle browser, randomized selection, specifications page and Practice button. Use one garage UI at a time. Escape returns from a custom page to main and from main to Home.
+
+With API 3 and capabilities=graphics, repeat render.garage_item to replace the Garage menu. Each row takes page, action, caption, x, y, width, height, font size, text RGB, background RGB, focused RGB, style, delay, duration, slide X and slide Y. Use a centered 1280 × 720 canvas. Positions are top left. Times are seconds. Set delay and duration to zero to display immediately. Items draw in file order with up to 192 total. Use comma-free captions. Flat, chip and outline are written in lowercase.
+
+```ini
+render.garage_item=main,car,< {car} >,50,540,350,58,22,FFFFFF,152536,15604A,chip,0,0.3,-24,0
+render.garage_item=main,page:spec,Details,50,610,350,58,22,FFFFFF,152536,15604A,chip,0.1,0.3,-24,0
+render.garage_item=spec,label,Grip {grip}%,50,80,280,60,30,FFFFFF,000000,000000,flat,0,0.2,0,12
+render.garage_item=spec,back,Return,50,610,350,58,22,FFFFFF,152536,15604A,flat,0,0.3,-24,0
+```
+
+- Start on main. Every page needs an interactive control. Use page:name to open another page. Up/down cycles controls in declaration order. Click or press Enter to activate.
+- Use car and paint for two-way selectors. Use prev, next, random, paint_prev, paint_next and reset (stock paint) for direct actions. Use drive for Practice and back for menu navigation. Label and panel draw decoration without a hit target.
+- Captions accept {car}, {paint}, {index}, {power}, {grip} and {brakes}. Tuning values are relative percentages. See the example for case-sensitive action names.
+- Repeat render.garage_shot up to 32 times per page. Supply page, seconds to next shot, side, forward, height, yaw, pitch, roll and vertical FOV. A single shot holds position. Multiple shots interpolate and loop in order. Entering a page restarts its animation. Use continuous angles across the 360 degree boundary.
+
+```ini
+render.garage_shot=main,8,-4.3,5.8,1.8,143.45,-8,0,44
+render.garage_shot=main,8,-5,4.8,1.35,133.83,-5,0,44
+render.garage_shot=spec,6,5.6,-3.8,1.65,-55.84,-7,0,46
+```
+
+The action list is finite. Mods can combine actions and pages to create new workflows. Arbitrary scripts, purchases, new simulation rules and executable callbacks are outside the garage format.
