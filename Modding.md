@@ -662,3 +662,16 @@ render.garage_shot=idle,5,-5,0,1.5,90,-7,0,50
 ~~~
 
 Each track takes a page name, ease or linear and speed multiplier (0.05–10). Idle defaults to linear. Other tracks ease to a pause at each key. For continuous photo orbits add render.track=camera,linear,1 and the equivalent for clean. Keys now interpolate around the car along the shorter arc. Use intermediate keys for turns of 180 degrees or more. Review close shots against your largest car.
+
+### API 3 vehicle glass and wheel mounts
+
+Add these optional vehicle fields to a car or player package. All distances use metres. Glass follows the cockpit eye mount and body motion. The default plane follows the shared pillars. Specify lower Y, lower Z (negative forward), rise, rearward run, half width and whether to reuse the plane in normalized exterior body coordinates (0 keeps automatic exterior placement). Blade pivot X and length use the 1.4 wide reference glass. Park angle and sweep use radians. Speed multiplies the rain-dependent motor rate. Existing beam, frame and coloured OBJ blades use the same pivots and scale. Use finish.wipers=off for baked blades. Remove static blades from the source mesh when using generated ones.
+
+~~~ini
+finish.glass_plane=0.823,-1.088,0.523,0.853,0.703,0
+finish.blades=-0.63,-0.035,0.60,0.04,1.37,1
+finish.glass_fx=1.4,2,0.08,0.05
+finish.wheel_offset=0.02,0,0,0.02,0,0,0.04,0,0,0.04,0,0
+~~~
+
+Glass effects take droplet density (0–3), streak multiplier (0.25–6), static dust and haze (0–1 each). Weather must be enabled. Only droplets clear under the blades. Wheel triples are outward, up, rearward for front left, front right, rear left, rear right. Limits are ±0.25, ±0.15 and ±0.35 m. Tandems inherit rear adjustments. Positions affect visual steering and camber pivots only. Collision dimensions remain shared.

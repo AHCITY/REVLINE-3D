@@ -4,7 +4,9 @@ float WorldRenderer::rainExposure(double s)const {return exposureAt(s);}
 // and the ground, then draw the solid cabin in front of the glass.
 void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traffic,const Vehicles* vehicles,Body body) const {
     const bool leaves=content.precipitation==1;
-    if(v.menu||!v.weather||(!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
+    const auto& surface=(v.car?*v.car:content.player).glass;
+    const bool dirty=cameraIndex_==1&&(surface.dust>0||surface.fog>0);
+    if(v.menu||!v.weather||(!dirty&&!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
     glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT);
     glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -79,50 +81,63 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
 
         glEnd();glDisable(GL_TEXTURE_2D);
     }
-    if(vehicles&&(cabin||cameraIndex_==0)&&(glassWet_>.02f||wiperPhase_>0)){
+    if(vehicles&&(cabin||cameraIndex_==0)&&(dirty||glassWet_>.02f||wiperPhase_>0)){
         glPushMatrix();
         glTranslatef(v.lateral,0,0);
         glRotatef(-float((roadHeading(v.s)+v.yaw)*180/kPi),0,1,0);
         const auto& car=vehicles->mountGlass(cabin,v.cameraFx,body);
         auto glass=[](float x,float t){point(x,t,0);};
-        const float angle=.04f+1.37f*(.5f-.5f*std::cos(float(wiperPhase_)*2*pi));
+        const auto& g=car.glass;
+        const float scale=g.length/.60f;
+        const float angle=g.rest+g.sweep*(.5f-.5f*std::cos(float(wiperPhase_)*2*pi));
         auto blade=[&](float pivot,float distance,float offset){
+            distance*=scale;
             glass(pivot+distance*std::cos(angle)-offset*std::sin(angle),
                   distance*std::sin(angle)+offset*std::cos(angle));
         };
         glBegin(GL_QUADS);
-        for(int i=0;cabin&&i<65+q*48;++i){
+        for(int i=0;cabin&&i<int((65+q*48)*g.drops);++i){
             unsigned seed=23+i*131;
             float age=wrap(random(seed)+rainTravel_*(.32+.38*random(seed+1)));
             float t=.019f+.83f*random(seed+2)-age*age*(.045f-.0014f*pace);
             float x=(random(seed+3)*2-1)*(.66f-.09f*t);
             if(t<.012f)continue;
             float alpha=glassWet_*.66f*smooth(0,.15f,age)*(1-age);
-            for(float pivot:{-.63f,-.035f}){
+            if(!g.disabled)for(float pivot:{g.left,g.right}){
                 float u=x-pivot;
-                if(u<0||u*u+t*t>.36f)continue;
+                if(u*u+t*t>g.length*g.length||u*u+t*t<.071f*g.length*g.length)continue;
                 float a=std::atan2(t,u);
-                if(a>1.41f)continue;
+                if(a<g.rest||a>g.rest+g.sweep)continue;
                 // Time since either blade last passed this location.
-                float phase=std::acos(std::clamp(1-2*(a-.04f)/1.37f,-1.f,1.f))/(2*pi);
+                float phase=std::acos(std::clamp(1-2*(a-g.rest)/g.sweep,-1.f,1.f))/(2*pi);
                 float since=std::min(wrap(wiperPhase_-phase),wrap(wiperPhase_+phase));
                 alpha*=smooth(.025f,.55f,since);
             }
             const float r=.0013f+.0028f*random(seed+4);
             glColor4f(.08f,.17f,.21f,alpha);
-            glass(x-r,t);glass(x,t-r*1.6f);glass(x+r,t);glass(x,t+r);
+            glass(x-r,t);glass(x,t-r*1.6f*g.streak);glass(x+r,t);glass(x,t+r);
             glColor4f(.82f,.94f,1,alpha*1.72f);
             glass(x-r,t);glass(x+r*.43f,t+.3f*r);glass(x+r*.5f,t+.74f*r);glass(x,t+r);
         }
+        if(cabin&&g.fog>0){
+            glColor4f(.71f,.78f,.8f,.48f*g.fog);
+            glass(-.69f,0);glass(.69f,0);glass(.61f,1);glass(-.61f,1);
+        }
+        for(int i=0;cabin&&i<int(380*g.dust);++i){
+            float t=random(i+711),x=(random(i+151)*2-1)*(.68f-.08f*t),r=.001f+.006f*random(i+512);
+            glColor4f(.35f,.26f,.15f,.35f*g.dust);
+            glass(x-r,t);glass(x,t-r);glass(x+r,t);glass(x,t+r);
+        }
         glEnd();
 
-        for(float pivot:{-.63f,-.035f}){
+        if(!g.disabled)for(float pivot:{g.left,g.right}){
             if(car.wiperMesh){
                 glBegin(GL_TRIANGLES);
                 for(const auto& tri:*car.wiperMesh){
                     auto c=tri.rgb<=0xffffff?tri.rgb:0x20252b;
                     glColor4ub((c>>16)&255,(c>>8)&255,c&255,255);
                     for(auto p:tri.v){
+                        p.x*=scale;
                         float t=p.x*std::sin(angle)+p.y*std::cos(angle);
                         point(pivot+p.x*std::cos(angle)-p.y*std::sin(angle),t,p.z);
                     }

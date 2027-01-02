@@ -1453,6 +1453,10 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             glPushMatrix();
             glTranslatef(side*track,shape.tire,axle(ax)+(i==2?model.tandem/lengthScale:0));
             if(custom) glScalef(1/widthScale,1,1/lengthScale);
+            if(custom){
+                const auto& off=model.wheelOffset[(i?2:0)+(side>0)];
+                glTranslatef(side*off.x,off.y,off.z);
+            }
             if (ax<0 && player) glRotatef(-steer*(15.f-9.f*std::clamp(car.speed/42.f,0.f,1.f)),0,1,0);
             if(custom)glRotatef(-side*model.camber,0,0,1);
             glRotatef(turn,1,0,0);
@@ -1664,8 +1668,11 @@ void Vehicles::mountCabin(bool cameraFx) const {
 // Map the common blade and droplet coordinates onto the current glass plane.
 const CarModel& Vehicles::mountGlass(bool cabin,bool cameraFx,Body body) const {
     const auto& model=seat_<0?content.player:team_[seat_];
-    float base=.86f,front=-1.04f,rise=.485f,run=.805f,width=.70f;
-    if(cabin)mountCabin(cameraFx);
+    const auto& g=model.glass;
+    float base=g.base,front=g.front,rise=g.rise,run=g.run,width=g.width;
+    // Match cockpit() exactly, including the attenuated body motion.
+    (void)cameraFx;
+    if(cabin)mountCabin(true);
     else{
         const auto& sh=shapes[nativeShell(model,bodyIndex(body))];
         glScalef(model.halfWidth/.94f,1,model.halfLength/2.22f);
@@ -1682,6 +1689,7 @@ const CarModel& Vehicles::mountGlass(bool cabin,bool cameraFx,Body body) const {
         }
         base+=rise*.08f;front+=run*.08f;
         rise*=.84f;run*=.84f;
+        if(g.exterior){base=g.base;front=g.front;rise=g.rise;run=g.run;width=g.width;}
     }
     float len=std::hypot(rise,run);
     const float matrix[]={width/.70f,0,0,0, 0,rise,run,0, 0,run/len,-rise/len,0, 0,base+.014f,front-.022f,1};

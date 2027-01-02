@@ -315,10 +315,14 @@ Connections: {
         std::ofstream(root/"cabin"/"mod.ini")<<"api=3\nid=cabin\nversion=1.2.1\n"<<cockpit
             <<"finish.interior=no_hood,no_wings,mirror,no_wheel\nfinish.object=figure.obj,0,1,-1,1,0,45,0,FFFFFF\n"
             <<"finish.console=off\nfinish.handbrake=figure.obj,0,.4,0,1,0,0,0,FFFFFF\nfinish.lever=off\nfinish.wipers=beam\n"
+            <<"finish.wheel_offset=.02,0,0,.01,0,0,0,0,0,0,0,.1\nfinish.glass_plane=.82,-1,.52,.83,.7,0\n"
+            <<"finish.blades=-.62,-.03,.55,.04,1.35,1.2\nfinish.glass_fx=1.2,2,.1,.05\n"
             <<"finish.clutch=off\nfinish.brake=stock,0,0,0,1.1\nfinish.accelerator=figure.obj\nfinish.passenger=figure.obj\n"
             <<"finish.panel=SPEED,0,0.9,-0.8,1,20,11CCFF\n";
         mount("cabin\n");
         auto custom=content.garage.at(1).car;
+        CHECK(custom.wheelOffset[3].z==.1f&&custom.glass.length==.55f&&custom.glass.dust==.1f&&custom.glass.front==-1);
+        bad(cockpit+"finish.blades=0,0,0,0,0,0");
         CHECK(!custom.hoodVisible&&!custom.wingVisible&&custom.physicalMirror&&!custom.wheelVisible);
         CHECK(custom.footwell[0].hidden&&custom.footwell[1].scale==1.1f&&custom.footwell[2].mesh&&custom.passengerMesh);
         CHECK(!custom.consoleVisible&&custom.hideLever&&custom.beamWiper&&custom.cabinObjects.back().motion==1);

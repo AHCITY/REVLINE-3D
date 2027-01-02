@@ -1513,7 +1513,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     if(!view.weather)glassWet_=0;
     else glassWet_+=(water-glassWet_)*(1-std::exp(-dt*(water>glassWet_?4.f:1.8f)));
     if(glassWet_>.03f||wiperPhase_>0){
-        wiperPhase_+=dt*(.40+.57*glassWet_);
+        wiperPhase_+=dt*(.40+.57*glassWet_)*(view.car?*view.car:content.player).glass.speed;
         if(wiperPhase_>=1)wiperPhase_=glassWet_>.03f?wiperPhase_-1.:0.;
     }
     constexpr std::array<float,4> draws={515,745,995,1210};

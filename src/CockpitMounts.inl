@@ -112,7 +112,38 @@ bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
         }
         return true;
     }
+    if(k=="finish.wheel_offset"){
+        auto a=split(v,',');
+        require(a.size()==12,"Expected four outward,up,rearward wheel offsets in metres");
+        for(int i=0;i<4;++i)car.wheelOffset[i]={value(a[3*i],-.25,.25),value(a[3*i+1],-.15,.15),value(a[3*i+2],-.35,.35)};
+        return true;
+    }
+    auto& g=car.glass;
+    if(k=="finish.glass_plane"){
+        auto a=split(v,',');
+        require(a.size()==6,"Expected lower Y,Z,rise,run,half width,exterior flag");
+        g.base=value(a[0],.25,3);g.front=value(a[1],-4,0);
+        g.rise=value(a[2],.1,2);g.run=value(a[3],0,2);g.width=value(a[4],.25,1.8);
+        g.exterior=integer(a[5],0,1)!=0;
+        return true;
+    }
+    if(k=="finish.blades"){
+        auto a=split(v,',');
+        require(a.size()==6,"Expected left pivot,right pivot,length,park,sweep,speed");
+        g.left=value(a[0],-.7,.7);g.right=value(a[1],-.7,.7);g.length=value(a[2],.1,.85);
+        g.rest=value(a[3],0,.5);g.sweep=value(a[4],.1,2.5);g.speed=value(a[5],.1,4);
+        return true;
+    }
+    if(k=="finish.glass_fx"){
+        auto a=split(v,',');
+        require(a.size()==4,"Expected droplet density,streak length,dust,fog");
+        g.drops=value(a[0],0,3);g.streak=value(a[1],.25,6);
+        g.dust=value(a[2],0,1);g.fog=value(a[3],0,1);
+        return true;
+    }
     if(k=="finish.wipers"){
+        g.disabled=v=="off";
+        if(g.disabled)return true;
         car.beamWiper=v=="beam";
         if(v!="frame"&&!car.beamWiper){
             car.wiperMesh=mesh(v);

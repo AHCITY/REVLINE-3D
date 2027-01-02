@@ -63,6 +63,13 @@ struct CarModel {
     float sideInset=0, frontInset=0, rearInset=0;
     unsigned underglow=0, rimColor=0;
     int engineClip=-1;
+    struct Glass {
+        float base=.823f,front=-1.088f,rise=.523f,run=.853f,width=.703f;
+        float left=-.63f,right=-.035f,length=.60f,rest=.04f,sweep=1.37f,speed=1;
+        float drops=1,streak=1,dust=0,fog=0;
+        bool disabled=false,exterior=false;
+    } glass;
+    std::array<Vertex,4> wheelOffset{};
     float camber=0,frontLampY=0,frontLampZ=0,rearLampY=0,rearLampZ=0;
     float stance=0, tireWidth=1, lampOffset=0, lampWidth=1, lampHeight=1;
     bool roundLamps=false;
