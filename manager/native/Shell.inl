@@ -20,11 +20,28 @@ void frame(){
         consume();
         if(job.valid()&&job.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
             bool scan=taskName=="Check library";
-            auto& result=scan?healthLog:log;
+            auto publishLibrary=std::move(finishLibrary);
+            finishLibrary={};
+            std::string message;
+            auto& result=publishLibrary?message:scan?healthLog:log;
             try{
-                result=job.get();notify(result.substr(0,result.find('\n')));
+                result=job.get();
+                if(publishLibrary)publishLibrary();
+                notify(result.substr(0,result.find('\n')));
                 if(scan&&result.rfind("No issues found.",0)!=0)fail(result,"Library issues");
             }catch(const std::exception& e){result=e.what();fail(result,taskName+" failed");}
+        }
+        if(finishLibrary){
+            if(!ui::IsPopupOpen("##library-work"))ui::OpenPopup("##library-work");
+            ui::SetNextWindowPos(pt(width/2-148,h/2-34));
+            ui::SetNextWindowSize(pt(296,68));
+            if(ui::BeginPopupModal("##library-work",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove)){
+                spinner(width/2-118,h/2,10,accentInk);
+                label(width/2-94,h/2-11,taskName,17,white,true,229);
+                ui::EndPopup();
+            }
+        }else if(ui::IsPopupOpen("##library-work")&&ui::BeginPopupModal("##library-work")){
+            ui::CloseCurrentPopup();ui::EndPopup();
         }
         if(desk!=Desk::Closed){
             drawDesk(width,h);

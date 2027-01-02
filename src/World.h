@@ -45,6 +45,8 @@ struct RoadView {
     std::string studioPage;
     // Idle cinematic: blend weight 0..1 and time along the "idle" shot track.
     float studioIdle=0,studioIdleClock=0;
+    // Optional absolute still-camera mount for offline scene captures.
+    struct Capture {float side,height,ahead,yaw,pitch;} capture{};
     float studioClock{};
 };
 

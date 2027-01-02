@@ -1451,6 +1451,10 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         render(1.f/60);
         ok&=desktop_.capture(path/L"studio.bmp");
     }
+    if(thumbnail&&!content.homeItems.empty()){
+        showroom_=false;go(Screen::Home);studioClock_=10;
+        render(1.f/60);ok&=desktop_.capture(path/L"home.bmp");
+    }
     showroom_=false;
     start(Mode::Practice,verificationSeed);
     Buttons drive; drive.held['W']=true;
@@ -1462,6 +1466,32 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         if(i==135) ok&=desktop_.capture(path/L"turn.bmp");
     }
     if(thumbnail) {
+        if(!content.props.empty()){
+            // Center the largest visible mesh from two sides, clear of the player.
+            const Prop* subject=&content.props.front();
+            float radius=0,center=0;
+            for(const auto& prop:content.props){
+                float low=80,high=-80,width=0;
+                for(const auto& tri:*prop.mesh)for(auto p:tri.v){
+                    low=std::min(low,p.y);high=std::max(high,p.y);
+                    width=std::max(width,std::hypot(p.x,p.z));
+                }
+                float r=prop.scale*std::hypot(.5f*(high-low),width);
+                if(r>radius){radius=r;subject=&prop;center=prop.y+prop.scale*.5f*(low+high);}
+            }
+            showroom_=true;
+            for(int i=0;i<2;++i){
+                RoadView scene;scene.s=subject->at;scene.camera=3;scene.quality=2;
+                float span=std::clamp(2.6f*radius,3.f,140.f);
+                float side=std::copysign(span*.73f,subject->lateral);
+                float ahead=(i?1.f:-1.f)*span*.69f;
+                float h=std::max(1.6f,center+span*(i?.36f:.1f));
+                scene.capture={subject->lateral-side,h,ahead,std::atan2(side,-ahead),std::atan2(center-h,span)};
+                world_.resetCamera();frame(scene);
+                ok&=desktop_.capture(path/(i?"prop-alt.bmp":"prop.bmp"));
+            }
+            showroom_=false;
+        }
         // Only the hidden Manager preview uses this isolated camera and profile.
         profile_.settings.camera=1;
         world_.resetCamera();

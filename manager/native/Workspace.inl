@@ -218,8 +218,11 @@ void favorite(const std::string& id){
     browser.dirty=true;saveState();
 }
 void toggle(const std::string& id){
-    bool on=lib.enabled(id);lib.toggle(id);slot.clear();browser.dirty=true;saveState();
-    notify(std::string(on?"Disabled ":"Enabled ")+lib.items.at(id).title);
+    libraryJob(lib.enabled(id)?"Disabling package":"Enabling package",[id](Library& next){
+        bool on=next.enabled(id);
+        next.toggle(id);
+        return std::string(on?"Disabled ":"Enabled ")+next.items.at(id).title;
+    },[this]{slot.clear();browser.dirty=true;saveState();});
 }
 void clearFilters(){category.clear();onlyActive=false;search[0]=0;browser.dirty=reveal=true;}
 void go(std::string tab){

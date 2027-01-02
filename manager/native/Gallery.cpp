@@ -147,11 +147,18 @@ Image render(const Library& library,const Package& p,const std::string& order,bo
         return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
     }
     auto load=[&](bool other) {
-        bool garage=false;
-        for(const auto& entry:p.manifest.entries)
+        bool garage=false,prop=false,home=false;
+        for(const auto& entry:p.manifest.entries){
             garage|=entry.first=="render.garage"||entry.first=="render.garage_item";
-        const char* name=garage?(other?"studio.bmp":"garage.bmp"):
-            p.vehiclePreview?(other?"route.bmp":"garage.bmp"):(other?"cockpit.bmp":"route.bmp");
+            prop|=entry.first=="prop";
+            home|=entry.first=="render.home_item";
+        }
+        const bool hud=p.manifest.capabilities.count("hud")!=0;
+        const char* name=other?"cockpit.bmp":"route.bmp";
+        if(garage)name=other?(home?"home.bmp":hud?"route.bmp":"studio.bmp"):"garage.bmp";
+        else if(home)name=other?"route.bmp":"home.bmp";
+        else if(prop)name=other?(hud?"route.bmp":p.vehiclePreview?"garage.bmp":"prop-alt.bmp"):"prop.bmp";
+        else if(p.vehiclePreview)name=other?"route.bmp":"garage.bmp";
         auto data=read(temp.dir/name,32*1024*1024);
         return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
     };
@@ -246,7 +253,7 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
         } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
     }
     if(artOnly)return {};
-    std::string order, signature="v5|"+id+"|"+stamp(lib.game);
+    std::string order, signature="v6|"+id+"|"+stamp(lib.game);
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
         Names files;

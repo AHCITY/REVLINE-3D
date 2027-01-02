@@ -792,6 +792,11 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         roll_=shot.roll*pi/180;
         fov_=shot.fov;
     }
+    if(view.capture.height>0){
+        eyeX_=cameraOriginX_+view.capture.side;
+        eyeY_=view.capture.height;eyeS_=view.s+view.capture.ahead;
+        yaw_=view.capture.yaw;pitch_=view.capture.pitch;roll_=0;fov_=55;
+    }
     cameraDistance_=static_cast<float>(view.s-eyeS_);
     cameraReady_=true;
 }

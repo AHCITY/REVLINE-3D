@@ -236,7 +236,9 @@ Image previewProject(const Library& lib,const fs::path& folder,const std::functi
     std::string view;
     for(const auto& entry:m.entries){
         const auto& k=entry.first;
-        if(k=="car"||k=="player"||k=="render.garage"){view="garage.bmp";break;}
+        if(k=="prop"){view="prop.bmp";break;}
+        if(k=="render.home_item"){view="home.bmp";break;}
+        if(k=="car"||k=="player"||k=="render.garage"||k=="render.garage_item"){view="garage.bmp";break;}
         if(k.rfind("traffic.",0)==0&&view.empty())view="route.bmp";
         if(k.rfind("finish.",0)==0)view="cockpit.bmp";
     }

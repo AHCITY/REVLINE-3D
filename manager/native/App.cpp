@@ -217,7 +217,21 @@ struct App {
     std::future<std::shared_ptr<Pending>> staging;
     std::atomic<bool> cancel{false};
     ~App(){if(abandon)*abandon=true;cancel=true;if(staging.valid())staging.wait();if(job.valid())job.wait();}
+    // Worker owns the candidate catalogue until the transaction succeeds.
+    // The UI thread alone swaps it in, rebuilds indexes and touches textures.
+    std::function<void()> finishLibrary;
+    void libraryJob(const std::string& name,std::function<std::string(Library&)> work,
+                    std::function<void()> complete={}){
+        require(!finishLibrary&&!dialog,"Finish the current library operation first.");
+        auto candidate=std::make_shared<Library>(lib);
+        runJob(name,[candidate,work=std::move(work)]{return work(*candidate);});
+        finishLibrary=[this,candidate,complete=std::move(complete)]{
+            lib=std::move(*candidate);
+            if(complete)complete();
+        };
+    }
     void install(const Names& files,const std::string& expected) {
+        require(!finishLibrary,"Finish the current library operation first.");
         if(files.empty()) return;
         require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
@@ -319,24 +333,27 @@ struct App {
             prompts.back().alternate=[chooseDesign]{chooseDesign(false);};
             return;
         }
-        applyDesignChoices(result->designs,lib.home.parent_path()/"Liveries",lib.home/"Archive",
-            [&]{lib.commit(result->ids,result->temp);});
-        if(editingWrap){
-            auto& active=wrapView.cars.at(wrapView.car);
-            for(auto& name:result->ids)if(active.folder==lib.root/name)active.stamp.clear();
-        }
-        go("Library");clearFilters();
-        choose(result->ids.front());refresh();
-        const bool needsEnable=std::any_of(result->ids.begin(),result->ids.end(),[&](const auto& id){
-            return lib.items.at(id).addsCar&&!lib.enabled(id);
+        libraryJob("Installing packages",[result](Library& next){
+            applyDesignChoices(result->designs,next.home.parent_path()/"Liveries",next.home/"Archive",
+                [&]{next.commit(result->ids,result->temp);});
+            bool needsEnable=std::any_of(result->ids.begin(),result->ids.end(),[&](const auto& id){
+                return next.items.at(id).addsCar&&!next.enabled(id);
+            });
+            return "Installed "+std::to_string(result->ids.size())+(result->ids.size()==1?" package":" packages")+
+                   (needsEnable?". Enable new cars to add them to the garage.":"");
+        },[this,result]{
+            if(editingWrap&&!wrapView.cars.empty()){
+                auto& active=wrapView.cars.at(wrapView.car);
+                for(auto& name:result->ids)if(active.folder==lib.root/name)active.stamp.clear();
+            }
+            go("Library");clearFilters();choose(result->ids.front());refresh();
         });
-        notify("Installed "+std::to_string(result->ids.size())+(result->ids.size()==1?" package":" packages")+
-               (needsEnable?". Enable new cars to add them to the garage.":""));
     }
     void playSelection() {
-        require(!staging.valid(),"Finish installing packages before launching the selected set.");
-        lib.launch(false,slot);
-        notify(lib.active.empty()?"Started stock Revline":"Started Revline with "+std::to_string(lib.active.size())+" packages");
+        libraryJob("Preparing launch",[profile=slot](Library& next){
+            next.launch(false,profile);
+            return next.active.empty()?std::string("Started stock Revline"):"Started Revline with "+std::to_string(next.active.size())+" packages";
+        });
     }
     void publish() {
         auto result=staging.get();
@@ -347,9 +364,12 @@ struct App {
             std::string review="Unofficial native patches can run code. This importer only accepts validated data commands. Check the author and changes before applying. Updates keep a backup.\n";
             for(const auto& patch:result->patches)review+="\n"+patch.review+"\n";
             confirm("Apply patches?",review,"Apply",[this,result]{
-                lib.applyPatches(result->patches);
-                slot.clear();go("Library");clearFilters();choose(result->patches.front().id);refresh();saveState();
-                notify("Patches applied. Restart Game for driving changes.");
+                libraryJob("Applying patches",[result](Library& next){
+                    next.applyPatches(result->patches);
+                    return std::string("Patches applied. Restart Game for driving changes.");
+                },[this,result]{
+                    slot.clear();go("Library");clearFilters();choose(result->patches.front().id);refresh();saveState();
+                });
             });
             return;
         }
