@@ -37,7 +37,7 @@ Patch compilePatch(const std::string& source){
     require(std::getline(input,line)&&trim(line)=="REVLINE-PATCH 1","Expected REVLINE-PATCH 1.");
     Patch out;
     out.source=source;
-    std::string game,body;
+    std::string game,body,author;
     std::set<std::string> caps;
     int count=0;
     while(std::getline(input,line)){
@@ -49,6 +49,10 @@ Patch compilePatch(const std::string& source){
         auto op=line.substr(0,space),arg=trim(line.substr(space+1));
         if(op=="id"&&out.id.empty()){require(token(arg)&&arg.size()<=36,"Invalid patch ID.");out.id="patch."+arg;continue;}
         if(op=="version"&&out.version.empty()){out.version=arg;continue;}
+        if(op=="author"&&author.empty()){
+            require(!arg.empty()&&arg.size()<=64,"Invalid author.");
+            author=arg;continue;
+        }
         if(op=="game"&&game.empty()){game=arg;continue;}
         require(++count<=24,"Maximum 24 patch commands.");
         if(op=="readout"){
@@ -82,35 +86,45 @@ Patch compilePatch(const std::string& source){
     out.manifest="api=3\nid="+out.id+"\nversion="+out.version+"\ngame="+game+"\nx.type=Patch\ncapabilities=";
     for(auto& cap:caps){if(out.manifest.back()!='=')out.manifest+=',';out.manifest+=cap;}
     out.manifest+="\n"+body;
+    if(!author.empty())out.manifest+="author="+author+"\n";
     median::parseManifest(out.manifest);
-    out.review=out.id+"  v"+out.version+"   /   Revline "+game+"\n"+out.review;
+    out.review="Author (unverified): "+(author.empty()?std::string("Unknown"):author)+"\n"+out.id+"  v"+out.version+"   /   Revline "+game+"\n"+out.review;
     return out;
 }
 void Library::applyPatch(const Patch& data,bool rollback){
-    auto patch=compilePatch(data.source);
-    auto id=patch.id;
+    applyPatches({data},rollback);
+}
+void Library::applyPatches(const std::vector<Patch>& patches,bool rollback){
+    require(!patches.empty()&&patches.size()<=median::maxActivePackages,"Invalid patch count.");
     Temporary stage(home);
-    auto dest=stage.dir/"new"/id;
-    mkdirSafe(dest);
-    write(dest/"mod.ini",patch.manifest);
-    write(dest/"patch.txt",patch.source);
-    inspect(dest);
     auto selection=active;
-    require(items.count(id)||!existsEntry(root/id),"Refresh the library before patching.");
-    if(items.count(id)){
-        auto old=root/id;
-        require(plain(old,true)&&plain(old/"patch.txt")&&plain(old/"mod.ini"),"Cannot replace a non-patch package.");
-        auto prior=compilePatch(read(old/"patch.txt",8192));
-        require(prior.id==id&&prior.manifest==read(old/"mod.ini",median::maxManifestBytes),
-                "Patch changed outside Manager. Refresh and check its files.");
-        if(!rollback){
-            require(patch.version!=prior.version,"Choose a different patch version.");
-            write(dest/"previous.txt",prior.source);
+    Names ids;
+    for(auto& data:patches){
+        auto patch=compilePatch(data.source);
+        auto id=patch.id;
+        require(std::find(ids.begin(),ids.end(),id)==ids.end(),"Repeated patch ID: "+id);
+        ids.push_back(id);
+        auto dest=stage.dir/"new"/id;
+        mkdirSafe(dest);
+        write(dest/"mod.ini",patch.manifest);
+        write(dest/"patch.txt",patch.source);
+        inspect(dest);
+        require(items.count(id)||!existsEntry(root/id),"Refresh the library before patching.");
+        if(items.count(id)){
+            auto old=root/id;
+            require(plain(old,true)&&plain(old/"patch.txt")&&plain(old/"mod.ini"),"Cannot replace a non-patch package.");
+            auto prior=compilePatch(read(old/"patch.txt",8192));
+            require(prior.id==id&&prior.manifest==read(old/"mod.ini",median::maxManifestBytes),
+                    "Patch changed outside Manager. Refresh and check its files.");
+            if(!rollback){
+                require(patch.version!=prior.version,"Choose a different patch version.");
+                write(dest/"previous.txt",prior.source);
+            }
         }
+        // Only new installs opt in. Updates and rollbacks retain the user selection.
+        if(!items.count(id)&&!rollback)selection.push_back(id);
     }
-    // Only new installs opt in. Updates and rollbacks retain the user selection.
-    if(!items.count(id)&&!rollback)selection.push_back(id);
-    transact({id},&stage,selection);
+    transact(ids,&stage,selection);
 }
 void Library::rollbackPatch(const std::string& id){
     require(token(id)&&items.count(id)&&id.rfind("patch.",0)==0,"Select an installed patch.");

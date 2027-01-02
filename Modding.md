@@ -569,6 +569,19 @@ The bridge polls every 15 seconds without redirects. For private services set RE
 
 ### Patch formats
 
+Drop individual .patch or .rvpatch files together or put them in a ZIP with optional .txt or .md notes. Patch Update accepts the same ZIP. Keep packages containing mod.ini separate from patch bundles. Review all commands and confirm once. The author label is self-declared. The manager stages the entire selection before committing it. Failed validation leaves the old selection intact. Use Library → Roll back patch to restore a prior version. Disabled updates stay disabled.
+
+```text
+REVLINE-PATCH 1
+id wider-decals
+version 1.0.0
+author Example Studio
+game >=2.4.0 <3.0.0
+set manager.decal_size=wide
+```
+
+Drop a .rvlivery into Workshop for the currently selected car. In the Livery Editor a dropped PNG is artwork. Elsewhere images prompt for background replacement and audio prompts for menu music replacement. Profiles and themes use their respective importers.
+
 The garage depth fix is built in. Dropping the original garage-depth-fix.patch reports that it is already included. Other Git diffs require a source build. Keep the game and Manager from the same distribution. Windshield blades follow the cockpit mount and body motion. Custom bodies without glass geometry metadata use an estimated exterior plane.
 
 Workshop accepts REVLINE-PATCH 1 text up to 8 KiB in .patch and .rvpatch files, including a UTF-8 BOM. A Git source diff such as Part2.patch requires the matching compiled game update. It cannot run as a Manager patch.

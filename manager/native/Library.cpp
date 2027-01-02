@@ -272,7 +272,7 @@ fs::path wrapObject(const fs::path& file,const fs::path& dir) {
 Library::Library(const fs::path& managerHome,const fs::path& executable):
     home(managerHome), game(executable), root(home/"Packages"), stock(game.parent_path()/"mods"), cache(home/"Previews") {}
 
-Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedBytes) const {
+Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedBytes,std::vector<Patch>* patches) const {
     std::vector<fs::path> manifests;
     auto ext=lower(input.extension().u8string());
     bool single=false;
@@ -282,6 +282,23 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         mkdirSafe(temp.dir/"extract");
         extract(input,temp.dir/"extract");
         findPackages(temp.dir/"extract",manifests,0,count);
+        if(manifests.empty()&&patches){
+            bool found=false;
+            for(const auto& entry:fs::recursive_directory_iterator(temp.dir/"extract")){
+                if(entry.is_directory())continue;
+                const auto suffix=lower(entry.path().extension().u8string());
+                if(suffix==".txt"||suffix==".md")continue;
+                require(suffix==".patch"||suffix==".rvpatch","Choose a package ZIP or a patch-only ZIP.");
+                require(patches->size()<median::maxActivePackages,"Too many patches.");
+                patches->push_back(compilePatch(read(entry.path(),8192)));
+                found=true;
+            }
+            if(found)return {};
+        }
+    } else if(patches&&(ext==".rvpatch"||ext==".patch")){
+        require(plain(input),"Choose a local patch file.");
+        patches->push_back(compilePatch(read(input,8192)));
+        return {};
     } else if (ext==".ini") { manifests.push_back(input); single=true; }
     else if (ext==".obj"||median::binaryModel(ext)) manifests.push_back(wrapObject(input,temp.dir/"object"));
     else throw std::runtime_error("Choose a ZIP, package folder, INI or vehicle OBJ.");

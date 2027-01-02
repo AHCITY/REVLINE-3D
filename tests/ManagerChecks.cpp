@@ -183,6 +183,16 @@ void verify(const fs::path& out,Library& lib,bool display) {
         const auto one=compilePatch(header+"readout enabled\nwhen speed,100,500 hud@tr,label,FAST,20,80,100,20,ffbb12,255,1\n");
         require(compilePatch(header+"set manager.decal_size=wide\n").manifest.find("manager.decal_size=wide")!=std::string::npos,"Patch sets decal width");
         rejects([&]{compilePatch(header+"set manager.decal_size=invalid\n");});
+        require(compilePatch(header+"author Demo\nreadout enabled\n").review.find("Demo")!=std::string::npos,"Missing author");
+        {
+            Temporary bundle(lib.home);
+            std::vector<Patch> batch;
+            auto file=bundle.dir/"test.zip";
+            zip(file,"patches/demo.rvpatch",one.source);
+            require(lib.stage(file,bundle,nullptr,&batch).empty()&&batch.size()==1&&batch[0].id==one.id,"Patch ZIP routing");
+        }
+        rejects([&]{lib.applyPatches({one,one});});
+        require(!lib.items.count(one.id),"Duplicate bundle installed partially");
         lib.applyPatch(one);
         require(lib.enabled(one.id)&&lib.items.at(one.id).manifest.api==3,"Patch enabled");
         rejects([&]{lib.applyPatch(one);});

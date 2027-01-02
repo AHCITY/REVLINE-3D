@@ -194,7 +194,7 @@ struct App {
         static const SDL_DialogFileFilter filters[]={{"Revline content","zip;ini;obj;glb;fbx"}};
         static const SDL_DialogFileFilter themes[]={{"Appearance","rvtheme"}},profilesIn[]={{"Profiles","rvprofile"}};
         static const SDL_DialogFileFilter ttf[]={{"Installed TrueType","ttf"}};
-        static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch;patch"}};
+        static const SDL_DialogFileFilter patchFiles[]={{"Revline patch","rvpatch;patch;zip"}};
         static const SDL_DialogFileFilter artwork[]={{"PNG artwork","png"}},design[]={{"Revline livery or ZIP","rvlivery;zip"}};
         static const SDL_DialogFileFilter music[]={{"Background music","mp3;wav;ogg;flac"}},wall[]={{"Background","png;jpg;jpeg;bmp;webp;gif"}};
         if(expected=="@music"||expected=="@wall")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@music"?music:wall,1,nullptr,false);
@@ -209,6 +209,7 @@ struct App {
     struct Pending {
         Temporary temp;
         Names ids;
+        std::vector<Patch> patches;
         std::vector<LiveryUpdate> designs;
         explicit Pending(const fs::path& home):temp(home){}
     };
@@ -239,27 +240,26 @@ struct App {
             auto next=theme;next.font="Custom";
             setTheme(next);saveState();go("Settings");return;
         }
-        if(expected=="@patch"||(files.size()==1&&expected.empty()&&(lower(path.extension().u8string())==".rvpatch"||lower(path.extension().u8string())==".patch"))){
-            require(files.size()==1&&!job.valid()&&!staging.valid(),"Finish the previous operation first.");
-            require(plain(path),"Select a local patch file, not a shortcut.");
-            if(fs::file_size(path)<=1024&&bundledGarageFix(read(path,1024))){
+        auto suffix=lower(path.extension().u8string());
+        if(files.size()==1&&expected.empty()){
+            if(suffix==".rvlivery"||(suffix==".png"&&editingWrap)){
                 go("Workshop");
-                notify("Garage depth fix is included in this build. No installation needed.");
-                return;
+                if(!editingWrap){lib.load();wrapView.open(lib);editingWrap=true;}
+                install(files,suffix==".png"?"@png":"@wrap");return;
             }
-            std::ifstream probe(path,std::ios::binary);
-            char prefix[16]{};
-            probe.read(prefix,sizeof prefix);
-            require(probe.gcount()>0,"Patch is empty or unreadable.");
-            checkPatchType(std::string(prefix,size_t(probe.gcount())));
-            auto patch=compilePatch(read(path,8192));
-            auto previous=lib.items.find(patch.id);
-            auto heading=previous==lib.items.end()?"Install and enable patch?":"Update from v"+previous->second.version+"?";
-            confirm(heading,patch.review+"\n\nManager backs up the current version before applying.","Apply patch",[this,patch]{
-                lib.applyPatch(patch);slot.clear();go("Library");clearFilters();choose(patch.id);refresh();saveState();
-                notify("Applied "+patch.id+". Restart the game for driving changes.");
-            });
-            return;
+            if(suffix==".wav"||suffix==".mp3"||suffix==".ogg"||suffix==".flac"){
+                go("Workshop");confirm("Replace menu music?",path.filename().u8string(),"Import",[this,files]{install(files,"@music");});return;
+            }
+            if(suffix==".png"||suffix==".jpg"||suffix==".jpeg"||suffix==".webp"||suffix==".bmp"||suffix==".gif"){
+                go("Settings");confirm("Replace background?",path.filename().u8string(),"Import",[this,files]{install(files,"@wall");});return;
+            }
+        }
+        if(files.size()==1&&(expected.empty()||expected=="@patch")&&(suffix==".patch"||suffix==".rvpatch")){
+            require(plain(path),"Select a regular patch file.");
+            go("Workshop");
+            if(fs::file_size(path)<=1024&&bundledGarageFix(read(path,1024))){
+                notify("Garage depth fix is included in this build. No installation needed.");return;
+            }
         }
         if(expected=="@project"){setProject(path);return;}
         if(expected=="@profile"||(files.size()==1&&expected.empty()&&lower(path.extension().u8string())==".rvprofile")){
@@ -281,14 +281,16 @@ struct App {
             for(auto& file:files) {
                 require(!cancel,"Installation cancelled.");
                 Temporary batch(t.dir);
-                for(auto& id:snapshot.stage(fs::u8path(file),batch,&stagedBytes)) {
+                for(auto& id:snapshot.stage(fs::u8path(file),batch,&stagedBytes,&result->patches)) {
                     require(ids.size()<median::maxActivePackages&&!fs::exists(t.dir/"new"/id),"Duplicate ID or too many packages.");
                     fs::rename(batch.dir/"new"/id,t.dir/"new"/id);
 
                     ids.push_back(id);
                 }
             }
-            require(expected.empty()||(ids.size()==1&&ids.front()==expected),"Choose an update for "+expected+".");
+            require(result->patches.empty()||ids.empty(),"Install mods and patches separately.");
+            if(expected=="@patch")require(!result->patches.empty(),"Choose a patch or patch-only ZIP.");
+            else require(expected.empty()||(ids.size()==1&&ids.front()==expected),"Choose an update for "+expected+".");
             SDL_Event event{};event.type=SDL_EVENT_USER;SDL_PushEvent(&event);
             return result;
         });
@@ -337,6 +339,17 @@ struct App {
         auto result=staging.get();
         if(cancel){notify("Installation cancelled");return;}
         auto& ids=result->ids;
+        if(!result->patches.empty()){
+            go("Workshop");
+            std::string review="Unofficial native patches can run code. This importer only accepts validated data commands. Check the author and changes before applying. Updates keep a backup.\n";
+            for(const auto& patch:result->patches)review+="\n"+patch.review+"\n";
+            confirm("Apply patches?",review,"Apply",[this,result]{
+                lib.applyPatches(result->patches);
+                slot.clear();go("Library");clearFilters();choose(result->patches.front().id);refresh();saveState();
+                notify("Patches applied. Restart Game for driving changes.");
+            });
+            return;
+        }
         std::string changed;
         for(auto& id:ids)if(lib.items.count(id))changed+="\n"+lib.items.at(id).title+"   v"+lib.items.at(id).version;
         if(!changed.empty()) {

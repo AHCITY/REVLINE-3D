@@ -53,10 +53,11 @@ struct Library {
     void load();
     bool enabled(const std::string& id) const;
     Names resolve(const Names& ids) const;
-    Names stage(const fs::path& input, const Temporary& temp, size_t* stagedBytes=nullptr) const;
+    Names stage(const fs::path& input, const Temporary& temp, size_t* stagedBytes=nullptr,std::vector<Patch>* patches=nullptr) const;
     Names health() const;
     void commit(const Names& ids, const Temporary& temp);
     void toggle(const std::string& id);
+    void applyPatches(const std::vector<Patch>& patches,bool rollback=false);
     void applyPatch(const Patch& patch,bool rollback=false);
     void rollbackPatch(const std::string& id);
     void remove(const std::string& id);
