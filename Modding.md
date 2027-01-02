@@ -680,7 +680,7 @@ Glass effects take droplet density (0–3), streak multiplier (0.25–6), static
 
 Try examples/prism.room as a whole folder. It uses two instances of the same ring, a custom Home screen, a detail camera, a rotation switch and an idle orbit. Use examples/coast.squall separately or together. These new keys require the expanded engine. For older versions remove the new fields and replace emit buttons with conventional actions. Old packages need no new declarations.
 
-- Use render.home_item with the same 16 fields as render.garage_item, page home and actions panel, label or button. Provide exactly ten buttons in this order — Endless, Rush, Practice, split screen, multiplayer, records, settings, controls, garage and quit. Reposition freely. The stock screen handles alerts. The responsive safe area is still 1280 × 720 logical units centered and scaled uniformly.
+- Use render.home_item with the same 16 fields as render.garage_item, page home and actions panel, label or button. Provide exactly ten buttons in this order — Endless, Rush, Practice, split screen, multiplayer, records, settings, controls, garage and quit. Reposition freely. The stock screen handles alerts. Legacy items use the centered 1280 × 720 safe area. Extended items can anchor to the full viewport.
 - Use RRGGBB or RRGGBBAA in any item colour. For a panel, style bar:power, bar:grip or bar:brakes shows the resolved tuning up to 150%. Style bar:0 reads slot zero on a scale of 0–100. Focus colour is the filled portion.
 - Declare render.image=logo.png before using image:logo.png as a panel or button style. The background and focus colours tint the image. Use FFFFFFFF for its original colour. A font:filename.png style draws monospace text from an ASCII bitmap atlas with 16 columns, 8 rows, code 0 upper left. Use a transparent background and white glyphs. A damaged texture falls back to normal drawing. Up to 128 lowercase local PNGs, 4096 per edge, 8 MiB compressed each, 48 MiB combined source and RGBA. Workshop exports referenced images and layer meshes.
 - Commands run in declaration order inside the menu. No file, network, native code, loops or recursive dispatch. Each of 128 named events permits 64 instructions. Invalid commands, slot numbers and missing tracks reject the package. State resets on entering the garage.
@@ -717,3 +717,11 @@ render.emitter=spot,3,3,-3,-1,-1,1,6DFFF2,40,38
 ~~~
 
 Manager uses artist screenshots first. Without screenshots it caches two game views. Home and studio previews include custom controls. Prop views center the largest placed mesh from two angles. A bundle may use its second view for another category. Full images, thumbnails and generated captures use file names, timestamps and sizes to detect changes.
+
+### Responsive placement and interaction colours
+
+Both menu item types accept an optional six-field suffix after slide Y. Use all six together. Horizontal and vertical anchors are fractions of the extra viewport space after uniform scaling. Set 0 to align left or top, 1 to align right or bottom, or 0.5 for the classic centered layout. Use stretch on either axis to expand the item by the extra space. Input and drawing share the same bounds. The last four values are hover, press and selected RGBA colours and a state slot (−1 disables selection). A nonzero slot selects the item. A click or activation shows the press colour for 140 ms.
+
+~~~ini
+render.garage_item=main,car,< {car} >,60,600,310,52,20,FFFFFF,142133CC,306050,chip,0,.3,-10,0,0,1,247E72,193E52,1E4847,-1
+~~~

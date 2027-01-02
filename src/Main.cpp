@@ -219,6 +219,8 @@ private:
     std::string studioPage_="main";
     float studioClock_=0,turntable_=0;
     Content::MenuState studioState_;
+    int studioHover_=-1,studioDown_=-1;
+    float pressLeft_=0;
     // Garage idle cinematic.
     float idleTime_=0,idleBlend_=0,idleClock_=0;
     int idleMouseX_=-1,idleMouseY_=-1;
@@ -343,6 +345,7 @@ void Game::restoreGarage(bool rendererReady) {
     }
 }
 void Game::go(Screen screen) {
+    studioHover_=studioDown_=-1;
     if(screen==Screen::Garage){
         studioPage_="main";studioClock_=turntable_=0;
         studioState_={};studioState_.dispatch(content,"open");
@@ -655,7 +658,7 @@ void Game::settings(int row,int change) {
     persist();
 }
 void Game::back() {
-    if(screen_==Screen::Garage&&studioPage_!="main"){studioPage_="main";studioClock_=0;focus_=0;return;}
+    if(screen_==Screen::Garage&&studioPage_!="main"){studioPage_="main";studioClock_=0;focus_=0;studioHover_=studioDown_=-1;return;}
     if(screen_==Screen::Network){networkBack();return;}
     if(screen_==Screen::Vehicle&&settingsPage_!=-1){focus_=settingsPage_==-2?11:12;settingsPage_=-1;gearBind_=-1;return;}
     if(screen_==Screen::Vehicle){go(Screen::Settings);focus_=12;return;}
@@ -704,6 +707,7 @@ void Game::back() {
     }
 }
 void Game::activate(int direction) {
+    if(screen_==Screen::Garage||screen_==Screen::Home){studioDown_=focus_;pressLeft_=.14f;}
     if(screen_==Screen::Network){networkAction(direction);return;}
     if(screen_==Screen::Vehicle){
         auto& s=profile_.settings;
@@ -813,7 +817,7 @@ void Game::activate(int direction) {
             auto action=current.rows[focus_].description;
             if(action.rfind("emit:",0)==0){studioState_.dispatch(content,action.substr(5));break;}
             studioState_.dispatch(content,action);
-            if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;break;}
+            if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;studioHover_=studioDown_=-1;break;}
             if(action=="back"){back();break;}
             if(action=="drive"){start(Mode::Practice,newSeed());break;}
             if(action=="reset"){s.paint=0;persist();break;}
@@ -858,6 +862,8 @@ bool Game::studioActivity(const Buttons& b){
 void Game::update(const Buttons& b,double dt) {
     controller_=b.controller;
     const float step=std::clamp(static_cast<float>(dt),0.f,.1f);
+    pressLeft_=std::max(0.f,pressLeft_-step);
+    if(b.padPressed||b.hit(VK_UP)||b.hit(VK_DOWN))studioHover_=-1;
     const bool busy=screen_==Screen::Garage&&studioActivity(b);
     const bool studio=screen_==Screen::Garage&&content.studioShots.count("idle")&&!content.studioItems.empty();
     idleTime_=studio&&!busy?idleTime_+step:0;
@@ -959,6 +965,7 @@ void Game::update(const Buttons& b,double dt) {
     if(!total) return;
     if(b.click||b.mouseMoved) {
         const int index=ui_.hit(current,b.click?b.clickX:b.mouseX,b.click?b.clickY:b.mouseY);
+        if(!current.studioPage.empty())studioHover_=index;
         if(index>=0) {
             current.focus=focus_=index;
             if(b.click){
@@ -1070,9 +1077,12 @@ void Game::frame(const RoadView& view,bool benchmark) {
             int x,y;
             if(desktop_.cursor(x,y)) {
                 int hover=ui_.hit(m,x,y);
+                if(!m.studioPage.empty())studioHover_=hover;
                 if(hover>=0) m.focus=focus_=hover;
             }
         }
+        m.hovered=studioHover_;
+        m.pressed=pressLeft_>0?studioDown_:-1;
         ui_.menu(m);
     }
 }

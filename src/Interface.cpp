@@ -258,7 +258,7 @@ int Interface::clickDirection(const MenuView& m,int px) const {
     if(!m.studioPage.empty()){
         int index=0;
         for(auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage&&it.interactive()&&index++==m.focus)
-            return px/scale_-(width_-1280)*.5f<it.x+it.dx*(1-it.amount(m.studioClock))+it.w*.5f?-1:1;
+            return px/scale_<it.left(width_,it.amount(m.studioClock))+it.span(width_)*.5f?-1:1;
     }
     const auto& row=m.rows[m.focus];
     if(!row.adjustable) return 1;
@@ -274,12 +274,12 @@ int Interface::volumeAt(const MenuView& m,int px) const {
 }
 int Interface::hit(const MenuView& m,int px,int py) const {
     if(!m.studioPage.empty()){
-        float x=px/scale_-(width_-1280)*.5f,y=py/scale_-(height_-720)*.5f;
+        float x=px/scale_,y=py/scale_;
         int index=0,result=-1;
         for(auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage&&it.interactive()){
             float a=it.amount(m.studioClock);
-            float u=x-it.x-it.dx*(1-a),v=y-it.y-it.dy*(1-a);
-            if(a>0&&u>=0&&v>=0&&u<it.w&&v<it.h)result=index;
+            float u=x-it.left(width_,a),v=y-it.top(height_,a);
+            if(a>0&&u>=0&&v>=0&&u<it.span(width_)&&v<it.high(height_))result=index;
             ++index;
         }
         return result;
@@ -686,13 +686,20 @@ void Interface::menu(const MenuView& m) const {
         int index=0;
         const auto tune=content.player.tuning.resolve(content.tune);
         for(const auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage){
-            bool active=it.interactive()&&index++==m.focus;
+            int row=it.interactive()?index++:-1;
             float a=it.amount(m.studioClock);
             if(a<=0||m.studioDim>=1)continue;
-            float x=(width_-1280)*.5f+it.x+it.dx*(1-a),y=(height_-720)*.5f+it.y+it.dy*(1-a);
+            float x=it.left(width_,a),y=it.top(height_,a);
+            const float itemWidth=it.span(width_),itemHeight=it.high(height_);
             const float alpha=a*(1-m.studioDim);
             auto fade=[alpha](unsigned c){return (c&0xffffff00u)|unsigned(alpha*(c&255));};
-            auto bg=fade(active?it.focus:it.fill);
+            unsigned bg=it.slot>=0&&m.slots[it.slot]?it.selected:it.fill;
+            if(row>=0){
+                if(row==m.focus)bg=it.focus;
+                if(row==m.hovered)bg=it.hover;
+                if(row==m.pressed)bg=it.down;
+            }
+            bg=fade(bg);
             auto sprite=[&](float left,float top,float w,float h,unsigned tint,int glyph=-1){
                 auto key=it.style.substr(it.style.find(':')+1);
                 auto [slot,fresh]=art_.try_emplace(key,0);
@@ -722,18 +729,18 @@ void Interface::menu(const MenuView& m) const {
             };
             if(it.action!="label"){
                 if(it.style.rfind("image:",0)==0){
-                    if(!sprite(x,y,it.w,it.h,bg))rect(x,y,it.w,it.h,bg);
-                }else if(it.style=="chip")chip(x,y,it.w,it.h,bg);
+                    if(!sprite(x,y,itemWidth,itemHeight,bg))rect(x,y,itemWidth,itemHeight,bg);
+                }else if(it.style=="chip")chip(x,y,itemWidth,itemHeight,bg);
                 else if(it.style=="outline"){
-                    rect(x,y,it.w,2,bg);rect(x,y+it.h-2,it.w,2,bg);
-                    rect(x,y,2,it.h,bg);rect(x+it.w-2,y,2,it.h,bg);
-                }else rect(x,y,it.w,it.h,bg);
+                    rect(x,y,itemWidth,2,bg);rect(x,y+itemHeight-2,itemWidth,2,bg);
+                    rect(x,y,2,itemHeight,bg);rect(x+itemWidth-2,y,2,itemHeight,bg);
+                }else rect(x,y,itemWidth,itemHeight,bg);
             }
             if(it.style.rfind("bar:",0)==0){
                 auto field=it.style.substr(4);
                 float n=field=="power"?tune.drive/1.5f:field=="brakes"?tune.brake/1.5f:
                     field=="grip"?tune.grip/1.5f:m.slots[std::stoi(field)]*.01f;
-                rect(x,y,it.w*std::clamp(n,0.f,1.f),it.h,fade(it.focus));
+                rect(x,y,itemWidth*std::clamp(n,0.f,1.f),itemHeight,fade(it.focus));
             }
             if(it.action=="panel")continue;
             std::string title=it.caption;
@@ -746,19 +753,19 @@ void Interface::menu(const MenuView& m) const {
             replace("{power}",std::to_string(int(tune.drive*100)));
             replace("{grip}",std::to_string(int(tune.grip*100)));
             replace("{brakes}",std::to_string(int(tune.brake*100)));
-            float size=std::min(it.size,it.h*.8f);
+            float size=std::min(it.size,itemHeight*.8f);
             if(it.style.rfind("font:",0)==0&&!title.empty()){
-                float cw=std::min(size*.65f,it.w/float(title.size()));
-                float left=x+(it.w-cw*title.size())*.5f;
+                float cw=std::min(size*.65f,itemWidth/float(title.size()));
+                float left=x+(itemWidth-cw*title.size())*.5f;
                 bool loaded=true;
                 for(unsigned char ch:title){
-                    if(!sprite(left,y+(it.h-size)*.5f,cw,size,fade(it.text),ch<128?ch:63)){loaded=false;break;}
+                    if(!sprite(left,y+(itemHeight-size)*.5f,cw,size,fade(it.text),ch<128?ch:63)){loaded=false;break;}
                     left+=cw;
                 }
                 if(loaded)continue;
             }
-            size*=std::min(1.f,std::max(1.f,it.w-8)/std::max(1.f,measure(title,size,1)));
-            center(x+it.w*.5f,y+(it.h-size*1.2f)*.5f,title,std::max(size,1.f),fade(it.text),1);
+            size*=std::min(1.f,std::max(1.f,itemWidth-8)/std::max(1.f,measure(title,size,1)));
+            center(x+itemWidth*.5f,y+(itemHeight-size*1.2f)*.5f,title,std::max(size,1.f),fade(it.text),1);
         }
         end();return;
     }

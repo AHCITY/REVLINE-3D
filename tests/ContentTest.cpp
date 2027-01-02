@@ -98,6 +98,9 @@ Connections: {
             CHECK(content.emitters.size()==1&&content.layers.size()==1&&content.layers.front().mesh==content.studioMesh);
             road("capabilities=graphics\nrender.emitter=directional,0,0,0,0,0,0,FF0000,2,1",false);
             road("capabilities=graphics\nrender.particles=1,1,1,FFFFFF,.1,0,0,1",false);
+            road("capabilities=graphics\nrender.garage_item=main,car,Car,60,80,100,30,18,FFFFFF,112233,334455,flat,0,0,0,0,1,stretch,123456,235678,345678,-1");
+            auto item=content.studioItems.at(0);
+            CHECK(item.left(1720,1)==500&&item.high(800)==110&&item.down==0x235678ffu);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

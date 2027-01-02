@@ -47,6 +47,7 @@ struct SplitHud {
 struct MenuView {
     std::string studioPage;
     float studioDim=0;
+    int hovered=-1,pressed=-1;
     std::array<int,16> slots{};
     float studioClock{};
     Screen screen{Screen::Home};

@@ -413,7 +413,7 @@ struct Loader {
             else if(k=="render.garage_item"||k=="render.home_item"){
                 const bool home=k=="render.home_item";
                 auto a=split(v,',');
-                require(a.size()==16&&token(a[0])&&next.homeItems.size()+next.studioItems.size()<((512u<<10)/sizeof(StudioItem)),"Expected 16 garage item fields within 512 KiB layout budget");
+                require((a.size()==16||a.size()==22)&&token(a[0])&&next.homeItems.size()+next.studioItems.size()<((512u<<10)/sizeof(StudioItem)),"Expected 16 or 22 menu fields within 512 KiB layout budget");
                 StudioItem it;
                 it.page=a[0];it.action=a[1];it.caption=a[2];it.style=a[11];
                 label(it.caption,96);
@@ -436,6 +436,13 @@ struct Loader {
                     return unsigned(color(s)<<8|255);
                 };
                 it.text=rgba(a[8]);it.fill=rgba(a[9]);it.focus=rgba(a[10]);
+                it.hover=it.down=it.selected=it.focus;
+                if(a.size()==22){
+                    auto anchor=[](const std::string& s){return s=="stretch"?-1.f:value(s,0,1);};
+                    it.anchorX=anchor(a[16]);it.anchorY=anchor(a[17]);
+                    it.hover=rgba(a[18]);it.down=rgba(a[19]);it.selected=rgba(a[20]);
+                    it.slot=integer(a[21],-1,15);
+                }
                 it.delay=value(a[12],0,5);it.duration=value(a[13],0,5);
                 it.dx=value(a[14],-1280,1280);it.dy=value(a[15],-720,720);
                 (home?next.homeItems:next.studioItems).push_back(it);

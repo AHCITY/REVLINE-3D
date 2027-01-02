@@ -173,7 +173,13 @@ struct RenderMod {
 struct StudioItem {
     std::string page,action,caption,style;
     float x{},y{},w{},h{},size{},delay{},duration{},dx{},dy{};
-    unsigned text{},fill{},focus{};
+    unsigned text{},fill{},focus{},hover{},down{},selected{};
+    int slot=-1;
+    float anchorX=.5f,anchorY=.5f;
+    float left(float width,float a)const{return x+dx*(1-a)+std::max(0.f,anchorX)*(width-1280);}
+    float top(float height,float a)const{return y+dy*(1-a)+std::max(0.f,anchorY)*(height-720);}
+    float span(float width)const{return w+(anchorX<0?width-1280:0);}
+    float high(float height)const{return h+(anchorY<0?height-720:0);}
     bool interactive()const{return action!="label"&&action!="panel";}
     float amount(float t)const{
         if(t<delay)return 0;
