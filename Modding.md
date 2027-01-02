@@ -241,7 +241,7 @@ power=1.1
 - `requires`, `optional` and `conflicts` accept comma-separated IDs with optional `@range`. An optional package participates only if active. A component names its required parent with `component_of`. Only one member of a `variant_group` may be enabled. Overrides must name required packages. Dependencies resolve first, with stable ID ordering for independent branches. Additive content stays separate.
 - Declare exactly the domains used by the content keys in `capabilities`. Choose from `vehicle,physics,traffic,map,environment,weather,hud,performance`. Vehicle models including `traffic.0` use `vehicle`. Traffic speed and density use `traffic`. Capabilities describe data. They never grant file, script or network access.
 - To change a single car, define either `car` or `player` in the package and use `vehicle.power`, `vehicle.brakes`, `vehicle.grip`, `vehicle.drag`, `vehicle.steering` or `vehicle.wet_loss`. Declare both `vehicle` and `physics`. Unspecified fields inherit the shared Sport tuning. Classic handling stays unchanged.
-- API 2 defaults to 40,000 triangles and 16 MiB of OBJ source per package. Set `budget.triangles` up to 120000 and `budget.mesh_bytes` up to 33554432. Each OBJ may use 8 MiB and 120,000 vertices. Traffic and placed scenery retain the limits below. The active set shares 8 MiB of manifests, 128 MiB of OBJ data and 300,000 triangles. A manifest line may contain up to 4,096 bytes. ZIP input is limited to 64 MiB and 4,096 entries.
+- API 2 defaults to 40,000 triangles and 16 MiB of OBJ source per package. Set `budget.triangles` up to 120000 and `budget.mesh_bytes` up to 33554432. Each OBJ may use 8 MiB and 120,000 vertices. Traffic and placed scenery retain the limits below. The active set shares 8 MiB of manifests, 128 MiB of OBJ data and 750,000 triangles. A manifest line may contain up to 4,096 bytes. ZIP input is limited to 64 MiB and 4,096 entries.
 - Manager checks the selection before launch. The game verifies it again. Multiplayer rules are in [Multiplayer.md](Multiplayer.md).
 
 ## Catalogue and screenshots
@@ -533,11 +533,38 @@ finish.handbrake=lever.obj,0.08,0.42,-0.1,1,0,0,0,222222
 finish.wipers=beam
 ```
 
+### API 3 rendering extensions
+
+API 3 defaults to 120,000 triangles and 16 MiB of mesh input per package. For an extreme vehicle or studio, set both budget fields below. OBJ, GLB and FBX share this count, including triangulated polygons. The active set allows 750,000 triangles. Extreme geometry can reduce frame rate and exhaust graphics memory. Test on low settings before distribution. Traffic, scenery and cabin attachments retain their smaller limits.
+
+```ini
+budget.triangles=500000
+budget.mesh_bytes=33554432
+```
+
+A graphics package can use these optional garage fields. Camera coordinates are side, forward and height in metres, then yaw, pitch, roll and vertical field of view in degrees. Put camera after studio when using both. Camera effects take orbit amplitude in degrees, vertical travel in metres and period in seconds. For a static camera omit the effect. UI fields are horizontal fraction of available space, first row Y at 720p, row spacing, four RGB colors (idle, focused, label, accent) and flat or chip. The stock actions and heading remain.
+
+```ini
+render.garage=studio.obj
+render.camera=0,-5,1.6,0,-8,0,55
+render.camera_fx=12,0.12,20
+render.garage_ui=0.9,195,56,202534,33589A,FFFFFF,9DC0FF,flat
+```
+
+For a living sky, use a 2:1 day PNG and a night panorama. The renderer blends between them as darkness increases from 0.30 to 0.72. Stars take count (0–4096), drift multiplier (−12 to 12), twinkle intensity (0–1) and meteor switch (0 or 1). The extra bright stars remain when small star count is zero.
+
+```ini
+render.skybox=night.png
+render.skyday=day.png
+render.skylife=on
+render.stars=900,1,0.35,1
+```
+
 ### Static assets, garage and map
 
-Select a centered car in Manager using Install files, or reference .obj, .glb or .fbx in a package. Use metres, Y up and nose along negative Z. Binary scene imports flatten static triangle geometry with node transforms. No external resources, animation or embedded textures. Use material names paint, trim, RRGGBB or glow_RRGGBB. Unknown names fall back to paint. Use uncompressed GLB with embedded buffers and float positions. Maximum 8 MiB input and 40,000 converted triangles, with lower limits for specific mounts.
+Select a centered car in Manager using Install files, or reference .obj, .glb or .fbx in a package. Use metres, Y up and nose along negative Z. Binary scene imports flatten static triangle geometry with node transforms. No external resources, animation or embedded textures. Use material names paint, trim, RRGGBB or glow_RRGGBB. Unknown names fall back to paint. Use uncompressed GLB with embedded buffers and float positions. API 3 uses the package budget below. Specific mounts retain lower limits.
 
-With the graphics capability, build around the car at the origin. Supply a floor and walls. Studio fields are camera side, forward distance, height, target height, darkness from 0 to 1 and menu edge. Keep the camera at least three metres from center horizontally. Maximum 32,000 garage triangles.
+With the graphics capability, build around the car at the origin. Supply a floor and walls. Studio fields are camera side, forward distance, height, target height, darkness from 0 to 1 and menu edge. Keep the camera at least three metres from center horizontally. Garage geometry counts toward the API 3 package budget.
 
 ```ini
 render.garage=studio.glb

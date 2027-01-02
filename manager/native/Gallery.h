@@ -14,6 +14,7 @@ struct Image {
     std::vector<unsigned char> rgba;
 };
 Image decode(const unsigned char* bytes,size_t count,int maxEdge);
+Image renderDraft(const Library&,const fs::path& root,const std::string& id,const std::string& view,const std::function<bool()>& cancelled);
 Image preview(const Library&,const std::string& id,int page,const std::function<bool()>& cancelled,bool artOnly=false);
 struct Result {
     std::string key;

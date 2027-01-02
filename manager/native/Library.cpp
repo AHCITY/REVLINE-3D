@@ -214,7 +214,7 @@ void extract(const fs::path& archive,const fs::path& target) {
         if (stat.m_is_directory) { mkdirSafe(out); continue; }
         auto size=stat.m_uncomp_size;
         auto ext=lower(out.extension().u8string());
-        size_t limit=image(name)?12*MiB:(ext==".obj"||median::binaryModel(ext))?8*MiB:2*MiB;
+        size_t limit=image(name)?12*MiB:(ext==".obj"||median::binaryModel(ext))?32*MiB:2*MiB;
         require(size<=budget&&size<=limit,"ZIP exceeds safe expansion limits.");
         budget-=size;
         mkdirSafe(out.parent_path());
@@ -330,7 +330,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         if(!p.icon.empty()) expect(p.icon);
         for(auto& [key,value]:p.manifest.entries) {
             if(key.rfind("audio.",0)==0)expect(value);
-            if(key=="render.skybox"||key=="render.garage")expect(value);
+            if(key=="render.skyday"||key=="render.skybox"||key=="render.garage")expect(value);
             if(key=="map.lamps"){auto parts=split(value,',');if(parts.size()==2)expect(parts.back());}
             if(key=="prop") expect(split(value,',').at(0));
             if(auto file=median::cockpitAsset(key,value);!file.empty())expect(file);
@@ -360,7 +360,7 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
             bool sound=suffix==".wav"&&ref!=needed.end();
             if(!picture&&!model&&!sound&&!(!single&&(suffix==".txt"||suffix==".md"||suffix==".ini"))) continue;
             require(seen.insert(folded).second,"Duplicate filename: "+name);
-            auto data=read(child.path(),(picture?12:model?8:2)*MiB);
+            auto data=read(child.path(),(picture?12:model?32:2)*MiB);
             account(data.size());
             if(picture) decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1);
             write(out/fs::u8path(name),data);

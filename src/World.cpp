@@ -692,8 +692,13 @@ void WorldRenderer::updateCamera(const RoadView& view) {
         heading+=neckLook_*.025f;
         tilt+=.010f*neckLong_+neckShock_*.012f*std::cos(time_*25);
     }
+    float orbit=0;
     if(view.garage&&content.studioMesh){
-        side=content.studioSide;ahead=content.studioAhead;height=content.studioHeight;
+        const float phase=2*pi*time_/content.studioPeriod;
+        orbit=std::sin(phase)*content.studioOrbit*pi/180;
+        side=content.studioSide*std::cos(orbit)+content.studioAhead*std::sin(orbit);
+        ahead=content.studioAhead*std::cos(orbit)-content.studioSide*std::sin(orbit);
+        height=content.studioHeight+content.studioBob*std::cos(phase);
         tilt=std::atan2(content.studioTarget-height,std::hypot(side,ahead));
     }
     cameraOrigin_=view.s;
@@ -710,6 +715,12 @@ void WorldRenderer::updateCamera(const RoadView& view) {
     // Keep menu and first-person FOV fixed, including at their configured limits.
     const float framing=chase ? std::min(80.f,lens+pace*1.3f) : lens;
     fov_=(cut||step==0) ? framing : blend(fov_,framing,tracking);
+    if(view.garage&&content.studioMesh&&content.studioFov>0){
+        yaw_=heading+orbit+content.studioYaw*pi/180;
+        pitch_=content.studioPitch*pi/180;
+        roll_=content.studioRoll*pi/180;
+        fov_=content.studioFov;
+    }
     cameraDistance_=static_cast<float>(view.s-eyeS_);
     cameraReady_=true;
 }
@@ -799,6 +810,7 @@ void WorldRenderer::loadTextures(int quality) {
 }
 
 #include "Sky.inl"
+#include "SkyLife.inl"
 void WorldRenderer::drawSky(const RoadView& view) const {
     constexpr float distance=1200;
     constexpr std::array<float,8> elev={-2200,-725,-130,0,100,260,1050,2200};
@@ -814,7 +826,15 @@ void WorldRenderer::drawSky(const RoadView& view) const {
     glDisable(GL_BLEND);
     glDepthMask(GL_FALSE);
     if(skyTexture_||content.skyMesh){
-        customSky();glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);return;
+        const float n=starNight();
+        if(skyDayTexture_&&n<.999f)customSky(skyDayTexture_,0,1);
+        if(n>.001f){
+            if(skyDayTexture_&&n<.999f){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);}
+            customSky(skyTexture_,skyFace_,skyDayTexture_?n:1.f);
+            glDisable(GL_BLEND);
+            if(content.skyLife)skyLife(n*(1-.75f*rain_));
+        }
+        glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);return;
     }
     static const auto ring=[] {
         std::array<std::array<float,2>,28> vertices{};
@@ -1431,7 +1451,9 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     const float distance=draws[quality]*.925f*content.drawScale-rain_*109;
     const float rear=smooth(.15f,.95f,1.f-std::cos(yaw_-roadHeading(view.s)));
     const float fogDistance=blend((distance-34)*(1-.25f*rain_*rain_),58.f,rear);
-    const auto sky=horizon(night_,rain_);
+    // A living sky keeps distant fog close to black so OLED black stays seamless.
+    const auto sky=content.skyLife&&skyTexture_?
+        blend(horizon(night_,rain_),rgb(6,9,16),starNight()*.9f):horizon(night_,rain_);
     glViewport(view.viewportX,view.viewportY,width,height);
     glClearColor(sky.r,sky.g,sky.b,1);
     glDepthMask(GL_TRUE);
@@ -1552,8 +1574,8 @@ void WorldRenderer::release() {
         if(sector.list) glDeleteLists(sector.list,1);
         sector={};
     }
-    const GLuint textures[]={asphalt_,glow_,clouds_,skyTexture_};
-    glDeleteTextures(4,textures);skyTexture_=0;skyChecked_=false;
+    const GLuint textures[]={asphalt_,glow_,clouds_,skyTexture_,skyDayTexture_};
+    glDeleteTextures(5,textures);skyTexture_=0;skyDayTexture_=0;skyChecked_=false;
     asphalt_=glow_=clouds_=0;
     textureQuality_=-1;
     anisotropy_=1;

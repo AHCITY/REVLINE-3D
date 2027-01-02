@@ -127,7 +127,7 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"map.hide","map"},{"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.skybox","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.hide","map"},{"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.camera","graphics"},{"render.camera_fx","graphics"},{"render.garage_ui","graphics"},{"render.stars","graphics"},{"render.skybox","graphics"},{"render.skyday","graphics"},{"render.skylife","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},

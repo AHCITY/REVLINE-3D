@@ -77,7 +77,7 @@ void label(const std::string& s,size_t n) {
 struct Usage {
     size_t bytes=0, triangles=0;
     // Bound memory across packages, including repeated load attempts in preview mode.
-    static constexpr size_t maxBytes=128u<<20, maxTriangles=300000;
+    static constexpr size_t maxBytes=128u<<20, maxTriangles=750000;
 };
 
 size_t budget(const std::string& text,size_t limit) {
@@ -200,11 +200,11 @@ struct Loader {
         const bool binary=binaryModel(name);
         require(binary||(name.size()>4&&name.substr(name.size()-4)==".obj"),"Expected OBJ, GLB or FBX");
         const auto remaining=std::min(byteLimit-bytes,Usage::maxBytes-usage.bytes);
-        const auto raw=readFile(folder,name,std::min<size_t>(modern?8u<<20:2u<<20,remaining),binary);
+        const auto raw=readFile(folder,name,std::min<size_t>(extended?32u<<20:modern?8u<<20:2u<<20,remaining),binary);
         bytes+=raw.size(); usage.bytes+=raw.size();
         hashes.emplace(name,meshDigest(raw));
         std::istringstream in(binary?staticObject(name,raw):raw);
-        const int pointLimit=modern?120000:40000;
+        const int pointLimit=extended?int(std::max<size_t>(120000,faceLimit*3)):modern?120000:40000;
         std::vector<Vertex> points;
         auto data=std::make_shared<std::vector<Triangle>>();
         unsigned material=0x1000000;
@@ -310,9 +310,10 @@ struct Loader {
 
     void load(Content& next,const Manifest& m) {
         modern=m.api>=2;extended=m.api>=3;
+        if(extended)faceLimit=120000;
         CarTuning local;
         for(auto& [k,v]:m.entries) {
-            if(k=="budget.triangles") faceLimit=budget(v,120000);
+            if(k=="budget.triangles") faceLimit=budget(v,extended?500000:120000);
             if(k=="budget.mesh_bytes") byteLimit=budget(v,32u<<20);
             if(k.rfind("vehicle.",0)==0)
                 require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
@@ -336,7 +337,41 @@ struct Loader {
             }
             else if(k=="render.garage"){
                 next.studioMesh=mesh(v);
-                require(next.studioMesh->size()<=32000,"Garage exceeds 32000 triangles");
+                // Garage geometry shares the package budget.
+            }
+            else if(k=="render.garage_ui"){
+                auto a=split(v,',');
+                require(a.size()==8&&(a[7]=="flat"||a[7]=="chip"),"Expected x,y,step,idle,focus,text,accent,flat/chip");
+                next.garageX=value(a[0],0,1);next.garageY=value(a[1],0,420);next.garageStep=value(a[2],36,80);
+                next.garageIdle=color(a[3])<<8|255;next.garageFocus=color(a[4])<<8|255;
+                next.garageText=color(a[5])<<8|255;next.garageAccent=color(a[6])<<8|255;
+                next.garageFlat=a[7]=="flat";
+            }
+            else if(k=="render.camera_fx"){
+                auto a=split(v,',');
+                require(a.size()==3,"Expected orbit degrees,vertical travel,period");
+                next.studioOrbit=value(a[0],0,180);
+                next.studioBob=value(a[1],0,5);
+                next.studioPeriod=value(a[2],1,120);
+            }
+            else if(k=="render.camera"){
+                auto a=split(v,',');
+                require(a.size()==7,"Expected side,ahead,height,yaw,pitch,roll,fov");
+                next.studioSide=value(a[0],-100,100);
+                next.studioAhead=value(a[1],-100,100);
+                next.studioHeight=value(a[2],-80,80);
+                next.studioYaw=value(a[3],-360,360);
+                next.studioPitch=value(a[4],-90,90);
+                next.studioRoll=value(a[5],-180,180);
+                next.studioFov=value(a[6],10,135);
+            }
+            else if(k=="render.stars"){
+                auto a=split(v,',');
+                require(a.size()==4,"Expected count,drift,twinkle,meteors");
+                next.starCount=integer(a[0],0,4096);
+                next.starDrift=value(a[1],-12,12);
+                next.twinkle=value(a[2],0,1);
+                next.meteors=integer(a[3],0,1)!=0;
             }
             else if(k=="render.studio"){
                 auto a=split(v,',');
@@ -349,7 +384,7 @@ struct Loader {
             else if(k=="render.skybox"){
                 if(binaryModel(v)||(v.size()>4&&v.substr(v.size()-4)==".obj")){
                     next.skyMesh=mesh(v);
-                    require(next.skyMesh->size()<=16000,"Sky mesh exceeds 16000 triangles");
+                    // Sky geometry shares the package budget.
                     next.skyImage.clear();
                 }else{
                     require(v.size()>4&&v.substr(v.size()-4)==".png","Use a PNG panorama, horizontal cube strip or OBJ sky");
@@ -362,6 +397,21 @@ struct Loader {
                     require(h>=2&&h<=4096&&w<=8192&&w*h<=16777216&&(w==2*h||w==6*h),"Sky requires 2:1 panorama or 6:1 cube strip, up to 16 megapixels");
                     next.skyImage=std::move(data);next.skyMesh={};
                 }
+            }
+            else if(k=="render.skyday"){
+                require(v.size()>4&&v.substr(v.size()-4)==".png","render.skyday expects a 2:1 PNG panorama");
+                auto data=readFile(folder,v,12u<<20,true);
+                require(data.size()>=33&&data.compare(0,8,"\x89PNG\r\n\x1a\n")==0&&data.compare(12,4,"IHDR")==0,"Invalid day sky PNG");
+                auto dimension=[&](int p){
+                    unsigned d=0;for(int j=0;j<4;++j)d=d*256+static_cast<unsigned char>(data[p+j]);return d;
+                };
+                unsigned w=dimension(16),h=dimension(20);
+                require(h>=2&&h<=4096&&w==2*h&&w*h<=16777216,"Day sky requires a 2:1 panorama, up to 16 megapixels");
+                next.skyDayImage=std::move(data);
+            }
+            else if(k=="render.skylife"){
+                require(v=="on"||v=="off","render.skylife expects on or off");
+                next.skyLife=v=="on";
             }
             else if(k=="map.lamps"){
                 auto a=split(v,',');
@@ -604,6 +654,7 @@ void apply(Content& target,const fs::path& folder,const Manifest& manifest,Usage
     Loader loader(folder,usage);
     loader.load(target,manifest);
     if(target.render.owner==manifest.id&&!target.render.warning.empty())log<<"WARNING "<<target.render.warning<<'\n';
+    if(loader.faceLimit>120000)log<<"WARNING Extreme triangle budget. High GPU memory and frame time risk.\n";
     if(loader.faces>40000||loader.bytes>(16u<<20))log<<"WARNING "<<manifest.id<<" is a heavy asset. Check performance on low-memory hardware.\n";
     log<<"OK "<<manifest.id<<" api="<<manifest.api<<" version="<<manifest.version
        <<" triangles="<<loader.faces<<"/"<<loader.faceLimit<<" mesh_bytes="<<loader.bytes<<"/"<<loader.byteLimit

@@ -115,7 +115,7 @@ fs::path key(const Library& library,const std::string& value) {
     for (unsigned char c:value) hash=(hash^c)*1099511628211ULL;
     return library.cache/(std::to_string(hash)+".rgba");
 }
-Image render(const Library& library,const Package& p,const std::string& order,bool alternate,const fs::path& companion,const std::function<bool()>& cancelled) {
+Image render(const Library& library,const Package& p,const std::string& order,bool alternate,const fs::path& companion,const std::function<bool()>& cancelled,const std::string& view={}) {
     require(plain(library.game),"Install the game beside the Manager to generate previews.");
     require(plain(library.home,true)&&plain(library.root,true),"Invalid library location.");
     Temporary temp(library.home);
@@ -142,6 +142,10 @@ Image render(const Library& library,const Package& p,const std::string& order,bo
     }
     SDL_DestroyProcess(proc);
     require(status==0,"Game preview unavailable.");
+    if(!view.empty()){
+        auto data=read(temp.dir/view,32*1024*1024);
+        return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
+    }
     auto load=[&](bool other) {
         const char* name=p.vehiclePreview?(other?"route.bmp":"garage.bmp"):(other?"cockpit.bmp":"route.bmp");
         auto data=read(temp.dir/name,32*1024*1024);
@@ -153,6 +157,15 @@ Image render(const Library& library,const Package& p,const std::string& order,bo
     return result;
 }
 } // namespace
+
+Image renderDraft(const Library& lib,const fs::path& root,const std::string& id,const std::string& view,const std::function<bool()>& cancelled){
+    require(view=="garage.bmp"||view=="route.bmp"||view=="cockpit.bmp","Invalid preview view.");
+    Library isolated=lib;
+    isolated.root=root;
+    Package draft;
+    draft.id=id;
+    return render(isolated,draft,read(root/"enabled.txt",65536),false,{},cancelled,view);
+}
 
 static Image resizeRGBA(const unsigned char* pixels,int w,int h,int maxEdge,int orient) {
     bool flip=orient==6||orient==8;

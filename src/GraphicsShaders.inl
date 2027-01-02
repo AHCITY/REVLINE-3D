@@ -111,6 +111,8 @@ void main(){
         float z=depthAt(uv);
         vec4 mist=texture2D(fogMap,uv);
         float confidence=1.-smoothstep(.025,.32,abs(mist.a*300.-min(z,300.))/max(4.,z));
+        // Near-black sky stays black: no haze is added at sky depth.
+        confidence*=mix(1.,smoothstep(.002,.04,dot(base,vec3(.333))),step(1500.,z));
         float opacity=(1.-exp(-min(z,300.)*weather.w*(.0012+.0055*weather.y)))*.28;
         c=mix(c,c*(1.-opacity)+mist.rgb*.28,confidence);
     }

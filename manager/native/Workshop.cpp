@@ -69,13 +69,13 @@ std::set<std::string> assets(const median::Manifest& m,bool media) {
     std::set<std::string> files;
     for(auto& [key,value]:m.entries) {
         if(auto file=median::cockpitAsset(key,value);!file.empty())files.insert(file);
-        if(key=="render.skybox"||key=="render.garage"||key=="map.lamps"){
+        if(key=="render.skyday"||key=="render.skybox"||key=="render.garage"||key=="map.lamps"){
             auto comma=value.find(',');
             if(key=="map.lamps"&&comma==value.npos)continue;
             auto file=key=="map.lamps"?value.substr(comma+1):value;
             file.erase(0,file.find_first_not_of(" \t"));
             require(!file.empty()&&file[0]!='.'&&file.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==file.npos&&
-                (median::binaryModel(file)||fs::path(file).extension()==".obj"||(key=="render.skybox"&&fs::path(file).extension()==".png")),"Expected a local sky or lamp asset");
+                (median::binaryModel(file)||fs::path(file).extension()==".obj"||((key=="render.skyday"||key=="render.skybox")&&fs::path(file).extension()==".png")),"Expected a local sky or lamp asset");
             files.insert(file);continue;
         }
         bool car=key=="car"||key=="player"||key.rfind("traffic.",0)==0;
@@ -141,7 +141,7 @@ struct Snapshot {
             fs::create_directory(root/dep);
             write(root/dep/"mod.ini",sourceIni);
             for(auto& name:assets(current,false)) {
-                auto data=read(path/name,8*MiB);
+                auto data=read(path/name,32*MiB);
                 bytes+=data.size();
                 require(bytes<=128*MiB,"Required meshes exceed the active budget.");
                 write(root/dep/name,data);
@@ -173,7 +173,7 @@ struct ZipWriter {
     ~ZipWriter() { mz_zip_writer_end(&writer); }
     void save(const Snapshot& snapshot) {
         for(auto& name:snapshot.files) {
-            auto data=read(snapshot.folder/name,12*MiB);
+            auto data=read(snapshot.folder/name,32*MiB);
             auto entry=snapshot.manifest.id+"/"+name;
             require(mz_zip_writer_add_mem(&writer,entry.c_str(),data.data(),data.size(),MZ_DEFAULT_COMPRESSION),
                 "Cannot package "+name+". Check free space and the 64 MiB ZIP limit.");
@@ -207,6 +207,24 @@ fs::path createProject(const Library& lib,const std::string& id,const std::strin
     require(valid,log.str());
     fs::rename(created,folder);
     return folder;
+}
+
+Image previewProject(const Library& lib,const fs::path& folder,const std::function<bool()>& cancelled){
+    Snapshot draft(lib,folder);
+    if(cancelled())return {};
+    auto& m=draft.manifest;
+    std::string view;
+    for(const auto& entry:m.entries){
+        const auto& k=entry.first;
+        if(k=="car"||k=="player"||k=="render.garage"){view="garage.bmp";break;}
+        if(k.rfind("finish.",0)==0)view="cockpit.bmp";
+    }
+    if(view.empty()){
+        for(auto key:{"hud","weather","graphics","environment","map","traffic"})
+            if(m.capabilities.count(key))view="route.bmp";
+    }
+    if(view.empty())return {};
+    return renderDraft(lib,draft.folder.parent_path(),m.id,view,cancelled);
 }
 
 std::string validateProject(const Library& lib,const fs::path& folder) {

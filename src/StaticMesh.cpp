@@ -16,8 +16,8 @@ struct Geometry {
     size_t count=0;
     Geometry(){out.imbue(std::locale::classic());out<<std::setprecision(9);}
     void vertex(double x,double y,double z){
-        ensure(++count<=120000&&std::abs(x)<=60&&std::abs(y)<=80&&std::abs(z)<=60,
-               "Mesh exceeds 40000 triangles or world bounds. Export in metres.");
+        ensure(++count<=1500000&&std::abs(x)<=60&&std::abs(y)<=80&&std::abs(z)<=60,
+               "Mesh exceeds 500000 triangles or world bounds. Export in metres.");
         out<<"v "<<x<<' '<<y<<' '<<z<<'\n';
         if(count%3==0)out<<"f -3 -2 -1\n";
     }
@@ -39,7 +39,7 @@ void fbx(Geometry& g,const std::string& bytes){
     ensure(scene&&scene->nodes.count<=4096,"Invalid or oversized FBX scene.");
     for(auto node:scene->nodes){
         auto m=node->mesh;if(!m)continue;
-        ensure(m->vertex_position.exists&&m->num_triangles<=40000&&m->faces.count<=40000,"Invalid FBX geometry.");
+        ensure(m->vertex_position.exists&&m->num_triangles<=500000&&m->faces.count<=500000,"Invalid FBX geometry.");
         uint32_t indices[3*62];
         uint32_t last=UINT32_MAX;
         for(size_t i=0;i<m->faces.count;++i){
@@ -77,7 +77,7 @@ void glb(Geometry& g,const std::string& bytes){
         auto& v=d->buffer_views[i];ensure(v.offset<=d->bin_size&&v.size<=d->bin_size-v.offset&&!v.has_meshopt_compression,"Invalid GLB buffer range.");
     }
     for(size_t i=0;i<d->accessors_count;++i){
-        auto& a=d->accessors[i];ensure(!a.is_sparse&&a.buffer_view&&a.count<=120000&&a.stride<=256&&a.offset<=a.buffer_view->size,"Unsupported GLB accessor.");
+        auto& a=d->accessors[i];ensure(!a.is_sparse&&a.buffer_view&&a.count<=1500000&&a.stride<=256&&a.offset<=a.buffer_view->size,"Unsupported GLB accessor.");
     }
     ensure(cgltf_validate(d.get())==cgltf_result_success,"Invalid GLB layout.");
     for(size_t i=0;i<d->nodes_count;++i){

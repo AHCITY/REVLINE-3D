@@ -76,6 +76,7 @@ float top(Screen s) {
     }
 }
 float spacing(Screen s) {
+    if(s==Screen::Garage&&content.garageX>=0)return content.garageStep;
     if(s==Screen::Home) return 45;
     if(s==Screen::Network)return 47;
     if(s==Screen::Lobby) return 42;
@@ -95,6 +96,7 @@ float menuWidth(Screen s) {
     return s==Screen::Settings||s==Screen::Display||s==Screen::ConfirmDisplay ? 535 : 435;
 }
 float menuLeft(float width,Screen screen){
+    if(screen==Screen::Garage&&content.garageX>=0)return content.garageX*std::max(0.f,width-menuWidth(screen));
     const float margin=std::max(45.f,width*.058f);
     return screen==Screen::Garage&&content.studioMesh&&content.studioRight?
         std::max(margin,width-margin-menuWidth(screen)):margin;
@@ -106,6 +108,7 @@ int settingsGroup(const MenuView& m,int i) {
 }
 float rowOffset(const MenuView& m,int i) {
     auto screen=m.screen;
+    if(screen==Screen::Garage&&content.garageX>=0)return content.garageY+spacing(screen)*i;
     const int group=settingsGroup(m,i);
     if(group>=0)return 149.f+spacing(screen)*i+19*(group+1);
     return top(screen)+spacing(screen)*i+(screen==Screen::Home&&i>=5?18:screen==Screen::Lobby&&i>=6?12:0);
@@ -809,13 +812,19 @@ void Interface::menu(const MenuView& m) const {
         const bool utility=m.screen==Screen::Home&&i>=5;
         const float label=utility?17.f:19.f;
         const float ty=rowY+(step-4-label*1.24f)*.5f;
-        if(focus||!utility) chip(x,rowY,w,step-4,focus?0x15413ff5:0x0a1924d8);
-        if(focus) rect(x,rowY,3,step-4,kMint);
+        const bool styled=m.screen==Screen::Garage&&content.garageX>=0;
+        const unsigned ink=styled?content.garageText:kWhite;
+        const unsigned highlight=styled?content.garageAccent:kMint;
+        if(styled){
+            auto bg=focus?content.garageFocus:content.garageIdle;
+            if(content.garageFlat)rect(x,rowY,w,step-4,bg);else chip(x,rowY,w,step-4,bg);
+        }else if(focus||!utility) chip(x,rowY,w,step-4,focus?0x15413ff5:0x0a1924d8);
+        if(focus) rect(x,rowY,3,step-4,highlight);
         if(m.screen==Screen::Lobby&&i>=6&&i<static_cast<size_t>(6+m.count))
             rect(x+5,rowY+6,3,step-16,m.seats[i-6].tint);
         if(m.screen==Screen::Controls&&i>=1&&i<=9&&m.held[i-1])
             rect(x+w-6,rowY+4,4,step-12,kMint);
-        text(x+16,ty,row.title,label,focus||!utility?kWhite:0xc7d8dfff,1);
+        text(x+16,ty,row.title,label,focus||!utility?ink:0xc7d8dfff,1);
         if(!row.value.empty()) {
             if((m.screen==Screen::Settings&&(i==6||i==7))||(m.screen==Screen::Vehicle&&i>=7&&i<=10&&row.title.find("volume")!=std::string::npos)){
                 float bx=x+w-263,by=rowY+step*.5f-4;
