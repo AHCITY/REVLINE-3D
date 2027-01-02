@@ -218,7 +218,7 @@ void inspector(float x,float w,float h) {
     tooltip("Move to Archive");
     line+=62;
     if(action("overview",x,line,82,33,"Overview","",rail,details?muted:accentInk))details=false;
-    if(action("details",x+90,line,85,33,"Package","",rail,details?accentInk:muted))details=true;
+    if(action("details",x+90,line,85,33,"Technical","",rail,details?accentInk:muted))details=true;
     rect(x,line+34,w,1,edge);rect(x+(details?90:0),line+33,82,2,accentInk);
     ui::SetCursorScreenPos(pt(x,line+50));
     ui::PushID(selected.c_str());
@@ -242,6 +242,7 @@ void inspector(float x,float w,float h) {
         lineOf(p.manifest.gameplay?"Shared with other drivers":"Local only",accentInk);
         lineOf(problem,amber);
     }else {
+        lineOf(p.compatibility+"   /   "+p.kind,accentInk);
         lineOf(p.summary,white);
         if(p.description!=p.summary)lineOf(p.description,muted);
         if(p.summary.empty()&&p.description.empty())for(auto& text:p.info)lineOf(text,muted);

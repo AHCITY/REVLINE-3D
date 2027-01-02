@@ -147,7 +147,11 @@ Image render(const Library& library,const Package& p,const std::string& order,bo
         return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
     }
     auto load=[&](bool other) {
-        const char* name=p.vehiclePreview?(other?"route.bmp":"garage.bmp"):(other?"cockpit.bmp":"route.bmp");
+        bool garage=false;
+        for(const auto& entry:p.manifest.entries)
+            garage|=entry.first=="render.garage"||entry.first=="render.garage_item";
+        const char* name=garage?(other?"studio.bmp":"garage.bmp"):
+            p.vehiclePreview?(other?"route.bmp":"garage.bmp"):(other?"cockpit.bmp":"route.bmp");
         auto data=read(temp.dir/name,32*1024*1024);
         return decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),1600);
     };
@@ -234,21 +238,21 @@ Image preview(const Library& lib,const std::string& id,int page,const std::funct
         if (!plain(source)) continue;
         try {
             auto file=key(lib,id+"|"+stamp(source)+suffix);
-            if (small&&plain(file)) try { return cached(file,limit); } catch (...) {}
+            if (plain(file)) try { return cached(file,limit); } catch (...) {}
             auto data=read(source,12*1024*1024);
             auto img=decode(reinterpret_cast<const unsigned char*>(data.data()),data.size(),limit);
-            if (small) cache(file,img);
+            cache(file,img);
             return img;
         } catch (const std::exception&) { /* Try the cover image or a game-rendered preview. */ }
     }
     if(artOnly)return {};
-    std::string order, signature="v4|"+id+"|"+stamp(lib.game);
+    std::string order, signature="v5|"+id+"|"+stamp(lib.game);
     for (auto& dep:lib.resolve({id})) {
         order+=dep+"\n"; signature+="|"+dep;
         Names files;
         require(plain(lib.items.at(dep).folder,true),"Invalid preview package.");
         for (auto& f:fs::directory_iterator(lib.items.at(dep).folder))
-            if (plain(f.path())&&(f.path().extension()==".ini"||f.path().extension()==".obj")) files.push_back(stamp(f.path()));
+            if (plain(f.path())) files.push_back(stamp(f.path()));
         std::sort(files.begin(),files.end());
         for (auto& value:files) signature+="|"+value;
     }
@@ -273,7 +277,7 @@ Gallery::~Gallery() {
 }
 void Gallery::reset(const Library& library) {
     std::lock_guard lock(mutex);
-    ++generation;
+    ++generation;discard=true;
     jobs.clear(); results.clear();
     snapshot=std::make_shared<const Library>(library);
     cv.notify_one();
@@ -283,7 +287,11 @@ void Gallery::request(const std::string& key,const std::string& id,int page,bool
     // Keep quick scrolls and arrow-key repeats from launching hidden games.
     auto ready=std::chrono::steady_clock::now()+std::chrono::milliseconds(page<0?0:30);
     Job job{generation,snapshot,key,id,page,ready,background};
-    if (page>=0) {
+    if(page>=0&&background){
+        if((activeKey==key&&!discard)||std::any_of(jobs.begin(),jobs.end(),[&](auto& j){return j.key==key;}))return;
+        jobs.push_back(std::move(job));
+    }else if (page>=0) {
+        if(activeKey==key&&!discard)return;
         if(activePage>=0&&activeKey!=key)discard=true;
         jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](auto& j){return j.page>=0;}),jobs.end());
         jobs.push_front(std::move(job));

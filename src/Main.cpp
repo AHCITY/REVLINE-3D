@@ -1432,6 +1432,12 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
     }
     render(1.f/60);
     bool ok=desktop_.capture(path/L"garage.bmp");
+    if(thumbnail&&(content.studioMesh||!content.studioItems.empty())){
+        showroom_=true;
+        studioClock_+=4;
+        render(1.f/60);
+        ok&=desktop_.capture(path/L"studio.bmp");
+    }
     showroom_=false;
     start(Mode::Practice,verificationSeed);
     Buttons drive; drive.held['W']=true;

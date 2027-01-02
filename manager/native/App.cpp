@@ -373,6 +373,8 @@ struct App {
         }
         for(auto& result:gallery.consume()) {
             if(result.key==hero) problem=result.error;
+            if(result.key.rfind("p:"+selected+":",0)==0&&result.image.width)
+                images.try_emplace(result.key);
             if(auto item=images.find(result.key);item!=images.end()){
                 if(!result.image.width&&result.error.empty()){
                     images.erase(item);
@@ -433,7 +435,7 @@ struct App {
 #include "Workspace.inl"
     void previewPane(const Package& p,float x,float y,float w,float h,bool large=false) {
         if(!large&&inspecting)return;
-        const int total=p.problem.empty()?std::max(2,int(p.gallery.size())):1;
+        const int total=p.problem.empty()?(p.gallery.empty()?2:int(p.gallery.size())):1;
         page=std::clamp(page,0,total-1);
         if((large||((!browser.grid||overPreview)&&!ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)))&&!ui::GetIO().WantTextInput&&total>1) {
             if(ui::IsKeyPressed(ImGuiKey_LeftArrow)) page=(page+total-1)%total;
@@ -441,12 +443,20 @@ struct App {
         }
         auto key="p:"+selected+":"+std::to_string(page);
         if(hero!=key) {
-            images.erase(hero);
             hero=key;problem.clear();
-            gallery.request(hero,selected,page);
+            if(!images[hero].id)gallery.request(hero,selected,page);
+            if(total>1&&!p.gallery.empty()){
+                for(int step:{1,-1}){
+                    int neighbor=(page+step+total)%total;
+                    auto nearby="p:"+selected+":"+std::to_string(neighbor);
+                    if(!images.count(nearby))gallery.request(nearby,selected,neighbor,true);
+                    if(total==2||saver)break;
+                }
+            }
         }
         auto& pic=images[hero];
         if(pic.id){
+            pic.lastView=SDL_GetTicks();
             auto shadeIn=entrance(pic.loaded);
             image(pic,x,y,w,h,IM_COL32(255,255,255,int(150+105*shadeIn)));
             if(!large&&!inspecting&&prompts.empty()&&ui::IsWindowHovered()){
@@ -490,13 +500,21 @@ struct App {
         if(!lib.items.count(selected)){inspecting=false;return;}
         if(!ui::IsPopupOpen("##expanded"))ui::OpenPopup("##expanded");
         float rise=(1-entrance(modalAt))*12;
-        ui::SetNextWindowPos(pt(26,26+rise));
-        ui::SetNextWindowSize(pt(w-52,h-52));
+        float iw=w-64,ih=h-98;
+        auto found=images.find(hero);
+        if(found!=images.end()&&found->second.id){
+            const auto& tex=found->second;
+            float z=std::min(iw/tex.w,ih/tex.h);
+            iw=std::max(188.f,z*tex.w);ih=std::max(96.f,z*tex.h);
+        }
+        float left=(w-iw)*.5f,top=(h-ih-48)*.5f+rise;
+        ui::SetNextWindowPos(pt(left,top));
+        ui::SetNextWindowSize(pt(iw,ih+48));
         if(ui::BeginPopupModal("##expanded",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove)){
             auto& item=lib.items.at(selected);
-            label(46,45+rise,item.title,21,white,true,w-140);
-            bool close=action("close",w-78,37+rise,36,36,"","x")||ui::IsKeyPressed(ImGuiKey_Escape,false);
-            previewPane(item,44,83+rise,w-88,h-127,true);
+            label(left+12,top+13,item.title,18,white,true,iw-64);
+            bool close=action("close",left+iw-42,top+6,36,36,"","x")||ui::IsKeyPressed(ImGuiKey_Escape,false);
+            previewPane(item,left,top+48,iw,ih,true);
             if(close){inspecting=false;ui::CloseCurrentPopup();}
             ui::EndPopup();
         }
