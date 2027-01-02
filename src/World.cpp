@@ -1504,6 +1504,10 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     loadTextures(quality);loadSky();
     night_=view.garage&&content.studioMesh?content.studioNight:nightAt(view.s);
     rain_=view.weather&&content.precipitation==0 ? rainAt(view.s) : 0.0f;
+    const auto& fx=content.weatherFx;
+    weatherTime_+=std::clamp(view.dt,0.f,.1f);
+    if(view.weather&&content.precipitation==0&&fx.period>0)
+        rain_=blend(rain_,fx.peak,float(.5-.5*std::cos(2*pi*weatherTime_/fx.period)));
     if(view.weather&&content.storm>0)night_=std::min(1.f,night_+content.storm*.45f);
     // Integrate travel per viewport. Multiplying elapsed time by current speed
     // caused streaks to jump across the screen whenever the car accelerated.
@@ -1579,17 +1583,41 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
         glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glDisable(GL_FOG);
         glPushMatrix();glTranslatef(view.lateral,0,0);
         glRotatef(-float(roadHeading(view.s)*180/pi),0,1,0);
-        glBegin(GL_TRIANGLES);
-        for(auto& t:*content.studioMesh){
-            color(shade(hexRgb(t.rgb==0x1000000?0x85888b:t.rgb&0xffffff),(t.rgb&0x2000000)?1.f:t.shade*(1-.65f*night_)));
-            for(auto p:t.v)point(p.x,p.y,p.z);
+        if(!studioList_)studioList_=glGenLists(1);
+        if(!studioList_||studioSource_!=content.studioMesh||studioLight_!=night_){
+            studioSource_=content.studioMesh;studioLight_=night_;
+            if(studioList_)glNewList(studioList_,GL_COMPILE);
+            glBegin(GL_TRIANGLES);
+            for(auto& t:*content.studioMesh){
+                color(shade(hexRgb(t.rgb==0x1000000?0x85888b:t.rgb&0xffffff),(t.rgb&0x2000000)?1.f:t.shade*(1-.65f*night_)));
+                for(auto p:t.v)point(p.x,p.y,p.z);
+            }
+            glEnd();
+            if(studioList_)glEndList();
         }
-        glEnd();glPopMatrix();glPopAttrib();return;
+        if(studioList_)glCallList(studioList_);
+        if(!content.layers.empty())drawLayers(view);
+        glPopMatrix();glPopAttrib();return;
+    }
+    if(fx.waves>0&&content.scenery.terrain){
+        glBegin(GL_QUADS);
+        for(double s=std::floor((view.s-65)/4)*4;s<view.s+225;s+=4){
+            if(districtWeight(s,isCoast)<.999f||excludedAt("terrain",s,12))continue;
+            auto wave=[&](double along,float across){
+                double phase=weatherTime_*fx.frequency;
+                float crest=float(.5+.3*std::sin(.26*along+.48*across+phase)+.2*std::sin(.55*along-.19*across+1.7*phase));
+                color(shade(blend(rgb(100,126,145),rgb(39,69,96),night_),.8f+crest*.5f));
+                point(float(roadCenter(along)-cameraOriginX_)+across,-2.79f+crest*fx.waves,trackZ(along,view.s));
+            };
+            for(float x=16;x<112;x+=3){wave(s,x);wave(s+4,x);wave(s+4,x+3);wave(s,x+3);}
+        }
+        glEnd();
     }
     drawLandmarks(view.s,view.s,fogDistance,quality);
     drawLightPools(view.s,view.s,distance,quality);
 }
 
+#include "StudioLayers.inl"
 #include "Rain.inl"
 
 void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const {
@@ -1638,6 +1666,11 @@ void WorldRenderer::drawEffects(const RoadView& view,int width,int height) const
 }
 
 void WorldRenderer::release() {
+    for(auto& pair:layerLists_)if(pair.second)glDeleteLists(pair.second,1);
+    for(auto& pair:layerTextures_)if(pair.second)glDeleteTextures(1,&pair.second);
+    layerLists_.clear();layerTextures_.clear();
+    if(studioList_)glDeleteLists(studioList_,1);
+    studioList_=0;studioSource_.reset();
     instances.release();
     graphics.release();
     ultra.release();

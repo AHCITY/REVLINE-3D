@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <algorithm>
 #include <map>
 #include <cstdint>
 #include <vector>
@@ -185,7 +186,40 @@ struct StudioShot {
     float duration,side,ahead,height,yaw,pitch,roll,fov;
 };
 struct Content {
-    std::vector<StudioItem> studioItems;
+    std::vector<StudioItem> studioItems,homeItems;
+    struct Command {std::string op,arg;int amount;};
+    std::map<std::string,std::vector<Command>> handlers;
+    std::map<std::string,std::string> art;
+    size_t artBytes=0;
+    struct Layer {
+        Mesh mesh;
+        std::string image;
+        float x,y,z,spin,bob,period,opacity,tile,radius;
+    };
+    std::vector<Layer> layers;
+    size_t layerFaces=0;
+    struct WeatherFx {
+        float density=1,fall=1,width=1,period=0,peak=0,waves=0,frequency=1;
+        unsigned tint=0xc7e0ff;
+    } weatherFx;
+    struct MenuState {
+        std::array<int,16> slots{};
+        std::string camera;
+        float spin=0;
+        void dispatch(const Content& data,const std::string& event){
+            auto found=data.handlers.find(event);
+            if(found==data.handlers.end())return;
+            for(const auto& cmd:found->second){
+                if(cmd.op=="camera"){camera=cmd.arg=="auto"?"":cmd.arg;continue;}
+                if(cmd.op=="spin"){spin=float(cmd.amount);continue;}
+                auto& n=slots[std::stoi(cmd.arg)];
+                if(cmd.op=="set")n=cmd.amount;
+                if(cmd.op=="add")n=std::clamp(n+cmd.amount,0,100);
+                if(cmd.op=="toggle")n=n?0:100;
+                if(cmd.op=="when"&&n!=cmd.amount)break;
+            }
+        }
+    };
     float idleDelay=5,idleIn=2.2f,idleOut=.8f,handover=1.1f;
     struct Track {bool ease;float speed;};
     std::map<std::string,Track> tracks;

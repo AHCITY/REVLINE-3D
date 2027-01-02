@@ -1,4 +1,5 @@
 #include "Interface.h"
+#include <stb_image.h>
 
 #include <SDL3/SDL_opengl.h>
 #include "Mipmaps.h"
@@ -192,6 +193,8 @@ const Interface::Font& Interface::fontFor(int face,float size) const {
     return fonts_[face==1&&size<=15 ? 3 : face];
 }
 void Interface::release() {
+    for(auto& pair:art_)if(pair.second)glDeleteTextures(1,&pair.second);
+    art_.clear();
     glDeleteTextures(3,dial_);
     for(auto& id:dial_) id=0;
     for (auto& f : fonts_) if (f.texture) { glDeleteTextures(1,&f.texture); f.texture=0; }
@@ -254,7 +257,7 @@ static float garageSpan(const Row& row){return row.title=="Car"?300.f:180.f;}
 int Interface::clickDirection(const MenuView& m,int px) const {
     if(!m.studioPage.empty()){
         int index=0;
-        for(auto& it:content.studioItems)if(it.page==m.studioPage&&it.interactive()&&index++==m.focus)
+        for(auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage&&it.interactive()&&index++==m.focus)
             return px/scale_-(width_-1280)*.5f<it.x+it.dx*(1-it.amount(m.studioClock))+it.w*.5f?-1:1;
     }
     const auto& row=m.rows[m.focus];
@@ -273,7 +276,7 @@ int Interface::hit(const MenuView& m,int px,int py) const {
     if(!m.studioPage.empty()){
         float x=px/scale_-(width_-1280)*.5f,y=py/scale_-(height_-720)*.5f;
         int index=0,result=-1;
-        for(auto& it:content.studioItems)if(it.page==m.studioPage&&it.interactive()){
+        for(auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage&&it.interactive()){
             float a=it.amount(m.studioClock);
             float u=x-it.x-it.dx*(1-a),v=y-it.y-it.dy*(1-a);
             if(a>0&&u>=0&&v>=0&&u<it.w&&v<it.h)result=index;
@@ -682,31 +685,78 @@ void Interface::menu(const MenuView& m) const {
     if(!m.studioPage.empty()){
         int index=0;
         const auto tune=content.player.tuning.resolve(content.tune);
-        for(const auto& it:content.studioItems)if(it.page==m.studioPage){
+        for(const auto& it:(m.screen==Screen::Home?content.homeItems:content.studioItems))if(it.page==m.studioPage){
             bool active=it.interactive()&&index++==m.focus;
             float a=it.amount(m.studioClock);
             if(a<=0||m.studioDim>=1)continue;
             float x=(width_-1280)*.5f+it.x+it.dx*(1-a),y=(height_-720)*.5f+it.y+it.dy*(1-a);
             const float alpha=a*(1-m.studioDim);
-            auto fade=[alpha](unsigned c){return (c&0xffffff00u)|unsigned(alpha*255);};
+            auto fade=[alpha](unsigned c){return (c&0xffffff00u)|unsigned(alpha*(c&255));};
             auto bg=fade(active?it.focus:it.fill);
+            auto sprite=[&](float left,float top,float w,float h,unsigned tint,int glyph=-1){
+                auto key=it.style.substr(it.style.find(':')+1);
+                auto [slot,fresh]=art_.try_emplace(key,0);
+                auto& id=slot->second;
+                if(fresh){
+                    const auto& png=content.art.at(key);
+                    int iw=0,ih=0,n=0;
+                    auto data=stbi_load_from_memory((const unsigned char*)png.data(),int(png.size()),&iw,&ih,&n,4);
+                    if(data){
+                        glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
+                        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);
+                        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
+                        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,iw,ih,0,GL_RGBA,GL_UNSIGNED_BYTE,data);
+                        stbi_image_free(data);
+                    }else SDL_Log("Unreadable menu image %s",key.c_str());
+                }
+                if(!id)return false;
+                float u=glyph<0?0:(glyph%16)/16.f,v=glyph<0?0:(glyph/16)/8.f;
+                float r=glyph<0?1:u+1/16.f,b=glyph<0?1:v+1/8.f;
+                glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);rgba(tint);
+                glBegin(GL_QUADS);
+                glTexCoord2f(u,v);glVertex2f(left,top);glTexCoord2f(r,v);glVertex2f(left+w,top);
+                glTexCoord2f(r,b);glVertex2f(left+w,top+h);glTexCoord2f(u,b);glVertex2f(left,top+h);
+                glEnd();glDisable(GL_TEXTURE_2D);return true;
+            };
             if(it.action!="label"){
-                if(it.style=="chip")chip(x,y,it.w,it.h,bg);
+                if(it.style.rfind("image:",0)==0){
+                    if(!sprite(x,y,it.w,it.h,bg))rect(x,y,it.w,it.h,bg);
+                }else if(it.style=="chip")chip(x,y,it.w,it.h,bg);
                 else if(it.style=="outline"){
                     rect(x,y,it.w,2,bg);rect(x,y+it.h-2,it.w,2,bg);
                     rect(x,y,2,it.h,bg);rect(x+it.w-2,y,2,it.h,bg);
                 }else rect(x,y,it.w,it.h,bg);
+            }
+            if(it.style.rfind("bar:",0)==0){
+                auto field=it.style.substr(4);
+                float n=field=="power"?tune.drive/1.5f:field=="brakes"?tune.brake/1.5f:
+                    field=="grip"?tune.grip/1.5f:m.slots[std::stoi(field)]*.01f;
+                rect(x,y,it.w*std::clamp(n,0.f,1.f),it.h,fade(it.focus));
             }
             if(it.action=="panel")continue;
             std::string title=it.caption;
             auto replace=[&](const std::string& token,const std::string& value){
                 auto i=title.find(token);if(i!=title.npos)title.replace(i,token.size(),value);
             };
+            if(title.find("{s")!=title.npos)for(int i=0;i<16;++i)
+                replace("{s"+std::to_string(i)+"}",std::to_string(m.slots[i]));
             replace("{car}",content.player.name);replace("{paint}",m.heading);replace("{index}",m.subtitle);
             replace("{power}",std::to_string(int(tune.drive*100)));
             replace("{grip}",std::to_string(int(tune.grip*100)));
             replace("{brakes}",std::to_string(int(tune.brake*100)));
             float size=std::min(it.size,it.h*.8f);
+            if(it.style.rfind("font:",0)==0&&!title.empty()){
+                float cw=std::min(size*.65f,it.w/float(title.size()));
+                float left=x+(it.w-cw*title.size())*.5f;
+                bool loaded=true;
+                for(unsigned char ch:title){
+                    if(!sprite(left,y+(it.h-size)*.5f,cw,size,fade(it.text),ch<128?ch:63)){loaded=false;break;}
+                    left+=cw;
+                }
+                if(loaded)continue;
+            }
             size*=std::min(1.f,std::max(1.f,it.w-8)/std::max(1.f,measure(title,size,1)));
             center(x+it.w*.5f,y+(it.h-size*1.2f)*.5f,title,std::max(size,1.f),fade(it.text),1);
         }

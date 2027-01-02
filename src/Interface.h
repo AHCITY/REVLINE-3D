@@ -47,6 +47,7 @@ struct SplitHud {
 struct MenuView {
     std::string studioPage;
     float studioDim=0;
+    std::array<int,16> slots{};
     float studioClock{};
     Screen screen{Screen::Home};
     std::vector<Row> rows;
@@ -96,6 +97,7 @@ private:
         int advance[128]{};
     };
     Font fonts_[4]{};
+    mutable std::map<std::string,unsigned> art_;
     unsigned dial_[3]{};
     bool initDial();
     void dialFace(float rpm) const;

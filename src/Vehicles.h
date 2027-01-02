@@ -66,6 +66,7 @@ private:
     float beamX_{}, beamSn_{}, beamCs_{}, beamReach_{41}, beamStop_{};
     Mesh boundPlayer_;
     std::array<unsigned,7> custom_{};
+    mutable std::map<unsigned,unsigned> compiledPaints_;
     unsigned glass_[3]{};
     unsigned bodies_{}, wheels_{}, shadow_{}, lightRamp_{};
     int playerPaint_{};

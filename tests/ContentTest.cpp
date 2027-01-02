@@ -87,6 +87,13 @@ Connections: {
             CHECK(content.studioShots.at("idle").size()==45&&content.idleDelay==6&&content.tracks.at("idle").speed==2);
             road("capabilities=graphics\nrender.idle=1,0,1,1",false);
             road("capabilities=graphics\nrender.track=idle,invalid,1",false);
+            road("capabilities=graphics\nrender.on=open,set,0,60\nrender.on=click,add,0,55\nrender.on=click,spin,-,15\nrender.garage_item=main,emit:click,Test,1,1,100,44,18,FFFFFF,FFFFFF80,AAAAAA,flat,0,0,0,0");
+            Content::MenuState state;
+            state.dispatch(content,"open");state.dispatch(content,"click");
+            CHECK(state.slots[0]==100&&state.spin==15&&(content.studioItems[0].fill&255)==128);
+            road("capabilities=graphics\nrender.on=open,set,16,1",false);
+            road("capabilities=graphics\nrender.on=open,camera,missing,0",false);
+            road("capabilities=graphics\nrender.on=open,exec,cmd,0",false);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

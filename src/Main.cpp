@@ -217,7 +217,8 @@ private:
     // Session choices never own the mounted solo inventory. Meshes are shared.
     int garageIndex_{};
     std::string studioPage_="main";
-    float studioClock_=0;
+    float studioClock_=0,turntable_=0;
+    Content::MenuState studioState_;
     // Garage idle cinematic.
     float idleTime_=0,idleBlend_=0,idleClock_=0;
     int idleMouseX_=-1,idleMouseY_=-1;
@@ -342,7 +343,11 @@ void Game::restoreGarage(bool rendererReady) {
     }
 }
 void Game::go(Screen screen) {
-    if(screen==Screen::Garage){studioPage_="main";studioClock_=0;}
+    if(screen==Screen::Garage){
+        studioPage_="main";studioClock_=turntable_=0;
+        studioState_={};studioState_.dispatch(content,"open");
+    }
+    if(screen==Screen::Home)studioClock_=0;
     if(screen==Screen::Home||screen==Screen::Garage)restoreGarage(true);
     screen_=screen;
     capture_=editingName_=testing_=false;
@@ -490,6 +495,9 @@ MenuView Game::menu() const {
     };
     switch(screen_) {
     case Screen::Home:
+        if(!content.homeItems.empty()&&view.notice.empty()){
+            view.studioPage="home";view.studioClock=studioClock_;
+        }
         view.rows={row("Endless","Chain close passes in heavier traffic."),
             row(modeTitle(Mode::Rush),content.timed.custom()?content.timed.description():"Same traffic every run. Beat your best."),
             row("Practice","Lighter traffic without permanent damage."),
@@ -597,7 +605,7 @@ MenuView Game::menu() const {
     }
     case Screen::Garage:
         if(!content.studioItems.empty()){
-            view.studioPage=studioPage_;view.studioClock=studioClock_;view.studioDim=idleBlend_;
+            view.slots=studioState_.slots;view.studioPage=studioPage_;view.studioClock=studioClock_;view.studioDim=idleBlend_;
             view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
             view.heading=paintName(s.paint);
             for(const auto& it:content.studioItems)if(it.page==studioPage_&&it.interactive())
@@ -803,6 +811,8 @@ void Game::activate(int direction) {
             auto current=menu();
             if(focus_<0||size_t(focus_)>=current.rows.size())break;
             auto action=current.rows[focus_].description;
+            if(action.rfind("emit:",0)==0){studioState_.dispatch(content,action.substr(5));break;}
+            studioState_.dispatch(content,action);
             if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;break;}
             if(action=="back"){back();break;}
             if(action=="drive"){start(Mode::Practice,newSeed());break;}
@@ -857,6 +867,8 @@ void Game::update(const Buttons& b,double dt) {
     idleClock_=idleBlend_>0?idleClock_+step:0;
     // The first click on a faded menu only wakes it.
     if(studio&&wasHidden&&b.click)return;
+    if(screen_==Screen::Home)studioClock_+=step;
+    if(screen_==Screen::Garage)turntable_=std::remainder(turntable_+step*studioState_.spin,360.f);
     if(screen_==Screen::Vehicle&&gearBind_>=0){
         if(b.hit(VK_ESCAPE)){gearBind_=-1;return;}
         int key=captureBinding(0,b);
@@ -1022,6 +1034,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
     const bool cockpit=!view.menu&&camera==1;
     Car own{view.s,view.lateral,view.speed,view.yaw,content.player.halfWidth,content.player.halfLength,Body::Coupe,
             profile_.settings.paint,0,!view.menu&&braking_};
+    if(studio&&!previewing)own.yaw+=turntable_*float(kPi/180);
     if(!view.menu) {own.signal=soloIndicator_.side;own.signalTime=soloIndicator_.age;}
     if(previewing) {
         own.body=crew_.vehicle(seat_).body; own.paint=paint;
@@ -1081,7 +1094,7 @@ void Game::render(float dt) {
         if(view.garage&&content.studioMesh)view.weather=false;
         if(screen_==Screen::Garage){
             studioClock_+=std::clamp(dt,0.f,.1f);
-            view.studioClock=studioClock_;view.studioPage=studioPage_;
+            view.studioClock=studioClock_;view.studioPage=studioState_.camera.empty()?studioPage_:studioState_.camera;
             view.studioIdle=idleBlend_;view.studioIdleClock=idleClock_;
         }
     } else {

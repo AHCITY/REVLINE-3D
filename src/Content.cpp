@@ -77,7 +77,7 @@ void label(const std::string& s,size_t n) {
 struct Usage {
     size_t bytes=0, triangles=0;
     // Bound memory across packages, including repeated load attempts in preview mode.
-    static constexpr size_t maxBytes=128u<<20, maxTriangles=750000;
+    static constexpr size_t maxBytes=128u<<20, maxTriangles=(64u<<20)/sizeof(Triangle);
 };
 
 size_t budget(const std::string& text,size_t limit) {
@@ -310,10 +310,10 @@ struct Loader {
 
     void load(Content& next,const Manifest& m) {
         modern=m.api>=2;extended=m.api>=3;
-        if(extended)faceLimit=120000;
+        if(extended)faceLimit=(12u<<20)/sizeof(Triangle);
         CarTuning local;
         for(auto& [k,v]:m.entries) {
-            if(k=="budget.triangles") faceLimit=budget(v,extended?500000:120000);
+            if(k=="budget.triangles") faceLimit=budget(v,extended?(40u<<20)/sizeof(Triangle):120000);
             if(k=="budget.mesh_bytes") byteLimit=budget(v,32u<<20);
             if(k.rfind("vehicle.",0)==0)
                 require(setTune(local,k.substr(8),v),"unknown vehicle tuning key");
@@ -350,23 +350,81 @@ struct Loader {
                 require(a.size()==3&&token(a[0])&&(a[1]=="ease"||a[1]=="linear"),"Expected track,ease/linear,speed");
                 next.tracks[a[0]]={a[1]=="ease",value(a[2],.05,10)};
             }
-            else if(k=="render.garage_item"){
+            else if(k=="render.particles"){
                 auto a=split(v,',');
-                require(a.size()==16&&token(a[0])&&next.studioItems.size()<((512u<<10)/sizeof(StudioItem)),"Expected 16 garage item fields within 512 KiB layout budget");
+                require(a.size()==8,"Expected density,fall,width,RGB,cycle,peak,wave height,wave speed");
+                auto& fx=next.weatherFx;
+                fx.density=value(a[0],0,3);fx.fall=value(a[1],.1,4);fx.width=value(a[2],.1,8);
+                fx.tint=color(a[3]);fx.period=value(a[4],0,600);fx.peak=value(a[5],0,1);
+                require(!fx.period||fx.period>=2,"Weather cycle needs at least 2 seconds");
+                fx.waves=value(a[6],0,.6);fx.frequency=value(a[7],.1,5);
+            }
+            else if(k=="render.layer"){
+                auto a=split(v,',');
+                require(a.size()==10&&next.layers.size()<256,"Expected mesh,image/none,x,y,z,spin,bob,period,alpha,tile (256 layers)");
+                require(a[1]=="none"||next.art.count(a[1]),"Declare render.image before layer");
+                Content::Layer layer{mesh(a[0]),a[1],value(a[2],-120,120),value(a[3],-80,80),value(a[4],-120,120),
+                    value(a[5],-180,180),value(a[6],0,20),value(a[7],.2,600),value(a[8],0,1),value(a[9],.01,100),0};
+                next.layerFaces+=layer.mesh->size();
+                require(next.layerFaces<=Usage::maxTriangles,"Too many layer triangles per frame");
+                for(auto& tri:*layer.mesh)for(auto p:tri.v)
+                    layer.radius=std::max(layer.radius,std::sqrt(p.x*p.x+p.y*p.y+p.z*p.z));
+                next.layers.push_back(layer);
+            }
+            else if(k=="render.image"){
+                require(v.size()>4&&v.substr(v.size()-4)==".png"&&!next.art.count(v),"Expected unique lowercase PNG filename");
+                auto data=readFile(folder,v,8u<<20,true);
+                require(data.size()>=33&&data.compare(0,8,"\x89PNG\r\n\x1a\n")==0&&data.compare(12,4,"IHDR")==0,"Invalid menu PNG");
+                auto dim=[&](int p){unsigned d=0;for(int j=0;j<4;++j)d=256*d+(unsigned char)data[p+j];return d;};
+                auto w=dim(16),h=dim(20);
+                require(w&&h&&w<=4096&&h<=4096,"Menu image outside 1..4096");
+                next.artBytes+=data.size()+4*w*h;
+                require(next.artBytes<=(48u<<20)&&next.art.size()<128,"Menu images exceed 48 MiB or 128 textures");
+                next.art.emplace(v,std::move(data));
+            }
+            else if(k=="render.on"){
+                auto a=split(v,',');
+                require(a.size()==4&&token(a[0]),"Expected event,operation,argument,amount");
+                auto& commands=next.handlers[a[0]];
+                require(commands.size()<64&&next.handlers.size()<=128,"Menu handler budget exceeded (128 events, 64 commands each)");
+                int amount=integer(a[3],-100,100);
+                if(a[1]=="camera")require(token(a[2]),"Expected camera track or auto");
+                else if(a[1]!="spin"){
+                    require(a[1]=="when"||a[1]=="add"||a[1]=="toggle"||a[1]=="set","Unknown menu operation");
+                    a[2]=std::to_string(integer(a[2],0,15));
+                    require(a[1]=="add"||amount>=0,"State values must be 0..100");
+                }
+                commands.push_back({a[1],a[2],amount});
+            }
+            else if(k=="render.garage_item"||k=="render.home_item"){
+                const bool home=k=="render.home_item";
+                auto a=split(v,',');
+                require(a.size()==16&&token(a[0])&&next.homeItems.size()+next.studioItems.size()<((512u<<10)/sizeof(StudioItem)),"Expected 16 garage item fields within 512 KiB layout budget");
                 StudioItem it;
                 it.page=a[0];it.action=a[1];it.caption=a[2];it.style=a[11];
                 label(it.caption,96);
                 static const std::set<std::string> actions={"panel","label","car","prev","next","paint","back","random","reset","drive","paint_prev","paint_next"};
-                require(actions.count(it.action)||(it.action.rfind("page:",0)==0&&token(it.action.substr(5))),"Unknown garage action");
-                require(it.style=="flat"||it.style=="chip"||it.style=="outline","Unknown garage style");
+                if(home)require(it.page=="home"&&(it.action=="panel"||it.action=="label"||it.action=="button"),"Home items use home and panel, label or button");
+                else require(actions.count(it.action)||(it.action.rfind("emit:",0)==0&&token(it.action.substr(5)))||(it.action.rfind("page:",0)==0&&token(it.action.substr(5))),"Unknown garage action");
+                if(it.style.rfind("image:",0)==0||it.style.rfind("font:",0)==0){
+                    auto file=it.style.substr(it.style.find(':')+1);
+                    require(next.art.count(file),"Declare render.image before using "+file);
+                }else if(it.style.rfind("bar:",0)==0){
+                    auto field=it.style.substr(4);
+                    require(it.action=="panel","Bars require panel action");
+                    if(field!="power"&&field!="grip"&&field!="brakes")it.style="bar:"+std::to_string(integer(field,0,15));
+                }else require(it.style=="flat"||it.style=="chip"||it.style=="outline","Unknown garage style");
                 it.x=value(a[3],0,1280);it.y=value(a[4],0,720);
                 it.w=value(a[5],1,1280);it.h=value(a[6],1,720);
                 require(it.x+it.w<=1280&&it.y+it.h<=720,"Garage item outside 1280x720 canvas");
-                it.size=value(a[7],8,96);it.text=color(a[8])<<8|255;
-                it.fill=color(a[9])<<8|255;it.focus=color(a[10])<<8|255;
+                it.size=value(a[7],8,96);auto rgba=[](const std::string& s){
+                    if(s.size()==8)return unsigned((color(s.substr(0,6))<<8)|(color("0000"+s.substr(6))));
+                    return unsigned(color(s)<<8|255);
+                };
+                it.text=rgba(a[8]);it.fill=rgba(a[9]);it.focus=rgba(a[10]);
                 it.delay=value(a[12],0,5);it.duration=value(a[13],0,5);
                 it.dx=value(a[14],-1280,1280);it.dy=value(a[15],-720,720);
-                next.studioItems.push_back(it);
+                (home?next.homeItems:next.studioItems).push_back(it);
             }
             else if(k=="render.garage_shot"){
                 auto a=split(v,',');
@@ -653,9 +711,15 @@ struct Loader {
             for(const auto& key:m.claims)
                 if(synchronizedKey(key)) next.sharedOwners[key]=m.id;
         }
+        require(next.layers.empty()||next.studioMesh,"render.layer needs render.garage");
+        if(!next.homeItems.empty())require(std::count_if(next.homeItems.begin(),next.homeItems.end(),
+            [](auto& it){return it.interactive();})==10,"Home layout requires ten buttons in game order");
+        for(const auto& handler:next.handlers)for(const auto& cmd:handler.second)
+            if(cmd.op=="camera")require(cmd.arg=="auto"||next.studioShots.count(cmd.arg),"Missing camera track: "+cmd.arg);
         if(!next.studioItems.empty()){
             std::set<std::string> pages{"main"},buttons;
             for(auto& it:next.studioItems){
+                if(it.action.rfind("emit:",0)==0)require(next.handlers.count(it.action.substr(5)),"Missing event: "+it.action);
                 pages.insert(it.page);
                 if(it.interactive())buttons.insert(it.page);
                 if(it.action.rfind("page:",0)==0)pages.insert(it.action.substr(5));
@@ -700,7 +764,7 @@ void apply(Content& target,const fs::path& folder,const Manifest& manifest,Usage
     Loader loader(folder,usage);
     loader.load(target,manifest);
     if(target.render.owner==manifest.id&&!target.render.warning.empty())log<<"WARNING "<<target.render.warning<<'\n';
-    if(loader.faceLimit>120000)log<<"WARNING Extreme triangle budget. High GPU memory and frame time risk.\n";
+    if(loader.faces>120000)log<<"WARNING Extreme triangle budget. High GPU memory and frame time risk.\n";
     if(loader.faces>40000||loader.bytes>(16u<<20))log<<"WARNING "<<manifest.id<<" is a heavy asset. Check performance on low-memory hardware.\n";
     log<<"OK "<<manifest.id<<" api="<<manifest.api<<" version="<<manifest.version
        <<" triangles="<<loader.faces<<"/"<<loader.faceLimit<<" mesh_bytes="<<loader.bytes<<"/"<<loader.byteLimit

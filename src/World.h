@@ -139,6 +139,13 @@ private:
     StudioShot studioPose_{},studioFrom_{};
     std::string studioLast_;
     float studioSince_=0;
+    unsigned studioList_=0;
+    double weatherTime_=0;
+    std::map<Mesh,unsigned> layerLists_;
+    std::map<std::string,unsigned> layerTextures_;
+    void drawLayers(const RoadView& view);
+    Mesh studioSource_;
+    float studioLight_=-1;
     void updateCamera(const RoadView& view);
     void loadTextures(int quality);
     void drawSky(const RoadView& view) const;

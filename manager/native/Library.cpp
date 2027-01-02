@@ -330,7 +330,8 @@ Names Library::stage(const fs::path& input,const Temporary& temp,size_t* stagedB
         if(!p.icon.empty()) expect(p.icon);
         for(auto& [key,value]:p.manifest.entries) {
             if(key.rfind("audio.",0)==0)expect(value);
-            if(key=="render.skyday"||key=="render.skybox"||key=="render.garage")expect(value);
+            if(key=="render.layer")expect(split(value,',').at(0));
+            if(key=="render.image"||key=="render.skyday"||key=="render.skybox"||key=="render.garage")expect(value);
             if(key=="map.lamps"){auto parts=split(value,',');if(parts.size()==2)expect(parts.back());}
             if(key=="prop") expect(split(value,',').at(0));
             if(auto file=median::cockpitAsset(key,value);!file.empty())expect(file);

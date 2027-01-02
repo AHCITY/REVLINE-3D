@@ -989,11 +989,12 @@ void BodyMotion::step(const Player& before,const Player& now) {
 bool Vehicles::playerReady() const {
     if(boundPlayer_!=content.player.body)return false;
     if(!content.player.body)return custom_[6]==0;
-    return custom_[6]&&glIsList(custom_[6])&&glIsList(custom_[6]+kPaintCount-1);
+    return custom_[6]!=0;
 }
 void Vehicles::selectPlayer() {
     if(playerReady())return;
     releaseTeam();
+    compiledPaints_.erase(custom_[6]);
     if(custom_[6]) glDeleteLists(custom_[6],kPaintCount);
     custom_[6]=0;
     compileCar(6);
@@ -1007,6 +1008,7 @@ void Vehicles::compileCar(int i) {
 void Vehicles::releaseTeam() {
     seat_=-1;
     for(int i=0;i<4;++i) {
+        if(owned_[i])compiledPaints_.erase(teamLists_[i]);
         if(owned_[i]&&teamLists_[i]) glDeleteLists(teamLists_[i],kPaintCount);
         owned_[i]=false;
         teamLists_[i]=0;
@@ -1030,17 +1032,6 @@ unsigned Vehicles::compileModel(const CarModel& model) {
     if(!model.body) return 0;
     const unsigned base=glGenLists(kPaintCount);
     if(!base) return 0;
-    for(int p=0;p<kPaintCount;++p) {
-        glNewList(base+p,GL_COMPILE);
-        glBegin(GL_TRIANGLES);
-        for(const auto& t:*model.body) {
-            const unsigned c=t.rgb;
-            color(c==0x3000000?rgbColor(model.trim<=0xffffff?model.trim:0x99a8b5):c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
-            for(auto v:t.v) glVertex3f(v.x,v.y,v.z);
-        }
-        glEnd();
-        glEndList();
-    }
     return base;
 }
 
@@ -1085,6 +1076,7 @@ void Vehicles::init(WorldRenderer& world) {
 }
 
 void Vehicles::release() {
+    compiledPaints_.clear();
     finishes_={};
     for(auto& part:cabinParts_){
         if(part.list)glDeleteLists(part.list,1);
@@ -1405,6 +1397,20 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
     }else if(custom) {
         glPushMatrix();
         glScalef(1/widthScale,1,1/lengthScale);
+        // glGenLists reserves names. Only compile a finish when first shown.
+        auto& paints=compiledPaints_[custom];
+        if(!(paints&(1u<<p))){
+            glNewList(custom+p,GL_COMPILE);
+            glBegin(GL_TRIANGLES);
+            for(const auto& t:*model.body) {
+                const unsigned c=t.rgb;
+                color(c==0x3000000?rgbColor(model.trim<=0xffffff?model.trim:0x99a8b5):c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
+                for(auto v:t.v) glVertex3f(v.x,v.y,v.z);
+            }
+            glEnd();
+            glEndList();
+            paints|=1u<<p;
+        }
         glCallList(custom+p);
         glPopMatrix();
     } else if(hoodOnly) {

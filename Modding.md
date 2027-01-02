@@ -241,7 +241,7 @@ power=1.1
 - `requires`, `optional` and `conflicts` accept comma-separated IDs with optional `@range`. An optional package participates only if active. A component names its required parent with `component_of`. Only one member of a `variant_group` may be enabled. Overrides must name required packages. Dependencies resolve first, with stable ID ordering for independent branches. Additive content stays separate.
 - Declare exactly the domains used by the content keys in `capabilities`. Choose from `vehicle,physics,traffic,map,environment,weather,hud,performance`. Vehicle models including `traffic.0` use `vehicle`. Traffic speed and density use `traffic`. Capabilities describe data. They never grant file, script or network access.
 - To change a single car, define either `car` or `player` in the package and use `vehicle.power`, `vehicle.brakes`, `vehicle.grip`, `vehicle.drag`, `vehicle.steering` or `vehicle.wet_loss`. Declare both `vehicle` and `physics`. Unspecified fields inherit the shared Sport tuning. Classic handling stays unchanged.
-- API 2 defaults to 40,000 triangles and 16 MiB of OBJ source per package. Set `budget.triangles` up to 120000 and `budget.mesh_bytes` up to 33554432. Each OBJ may use 8 MiB and 120,000 vertices. Traffic and placed scenery retain the limits below. The active set shares 8 MiB of manifests, 128 MiB of OBJ data and 750,000 triangles. A manifest line may contain up to 4,096 bytes. ZIP input is limited to 64 MiB and 4,096 entries.
+- API 2 defaults to 40,000 triangles and 16 MiB of OBJ source per package. Set `budget.triangles` up to 120000 and `budget.mesh_bytes` up to 33554432. Each OBJ may use 8 MiB and 120,000 vertices. Traffic and placed scenery retain the limits below. The active set shares 8 MiB of manifests, 128 MiB of OBJ data and 64 MiB of triangle records. A manifest line may contain up to 4,096 bytes. ZIP input is limited to 64 MiB and 4,096 entries.
 - Manager checks the selection before launch. The game verifies it again. Multiplayer rules are in [Multiplayer.md](Multiplayer.md).
 
 ## Catalogue and screenshots
@@ -535,7 +535,7 @@ finish.wipers=beam
 
 ### API 3 rendering extensions
 
-API 3 defaults to 120,000 triangles and 16 MiB of mesh input per package. For an extreme vehicle or studio, set both budget fields below. OBJ, GLB and FBX share this count, including triangulated polygons. The active set allows 750,000 triangles. Extreme geometry can reduce frame rate and exhaust graphics memory. Test on low settings before distribution. Traffic, scenery and cabin attachments retain their smaller limits.
+API 3 defaults to 12 MiB of triangle records and 16 MiB of mesh input per package. OBJ packages may request up to 40 MiB of triangle records (953,250 triangles with 44-byte records). The binary importer keeps its own 500,000 triangle ceiling. For an extreme vehicle or studio, set both budget fields below. OBJ, GLB and FBX share this count, including triangulated polygons. The active set shares 64 MiB of triangle records. Extreme geometry can reduce frame rate and exhaust graphics memory. Test on low settings before distribution. Traffic, scenery and cabin attachments retain their smaller limits.
 
 ```ini
 budget.triangles=500000
@@ -637,7 +637,7 @@ render.garage_item=spec,back,Return,50,610,350,58,22,FFFFFF,152536,15604A,flat,0
 - Start on main. Every page needs an interactive control. Use page:name to open another page. Up/down cycles controls in declaration order. Click or press Enter to activate.
 - Use car and paint for two-way selectors. Use prev, next, random, paint_prev, paint_next and reset (stock paint) for direct actions. Use drive for Practice and back for menu navigation. Label and panel draw decoration without a hit target.
 - Captions accept {car}, {paint}, {index}, {power}, {grip} and {brakes}. Tuning values are relative percentages. See the example for case-sensitive action names.
-- Repeat render.garage_shot up to 32 times per page. Supply page, seconds to next shot, side, forward, height, yaw, pitch, roll and vertical FOV. A single shot holds position. Multiple shots interpolate and loop in order. Entering a page restarts its animation. Use continuous angles across the 360 degree boundary.
+- Repeat render.garage_shot within the per-track memory budget. Supply page, seconds to next shot, side, forward, height, yaw, pitch, roll and vertical FOV. A single shot holds position. Multiple shots interpolate and loop in order. Entering a page restarts its animation. Use continuous angles across the 360 degree boundary.
 
 ```ini
 render.garage_shot=main,8,-4.3,5.8,1.8,143.45,-8,0,44
@@ -645,7 +645,7 @@ render.garage_shot=main,8,-5,4.8,1.35,133.83,-5,0,44
 render.garage_shot=spec,6,5.6,-3.8,1.65,-55.84,-7,0,46
 ```
 
-The action list is finite. Mods can combine actions and pages to create new workflows. Arbitrary scripts, purchases, new simulation rules and executable callbacks are outside the garage format.
+Use the bounded event commands below for custom actions. Native executable callbacks and arbitrary host scripts remain unavailable.
 
 ### API 3 cinematic tracks
 
@@ -675,3 +675,33 @@ finish.wheel_offset=0.02,0,0,0.02,0,0,0.04,0,0,0.04,0,0
 ~~~
 
 Glass effects take droplet density (0–3), streak multiplier (0.25–6), static dust and haze (0–1 each). Weather must be enabled. Only droplets clear under the blades. Wheel triples are outward, up, rearward for front left, front right, rear left, rear right. Limits are ±0.25, ±0.15 and ±0.35 m. Tandems inherit rear adjustments. Positions affect visual steering and camber pivots only. Collision dimensions remain shared.
+
+### Menu events and art (graphics capability, API 3)
+
+Try examples/prism.room as a whole folder. It uses two instances of the same ring, a custom Home screen, a detail camera, a rotation switch and an idle orbit. Use examples/coast.squall separately or together. These new keys require the expanded engine. For older versions remove the new fields and replace emit buttons with conventional actions. Old packages need no new declarations.
+
+- Use render.home_item with the same 16 fields as render.garage_item, page home and actions panel, label or button. Provide exactly ten buttons in this order — Endless, Rush, Practice, split screen, multiplayer, records, settings, controls, garage and quit. Reposition freely. The stock screen handles alerts. The responsive safe area is still 1280 × 720 logical units centered and scaled uniformly.
+- Use RRGGBB or RRGGBBAA in any item colour. For a panel, style bar:power, bar:grip or bar:brakes shows the resolved tuning up to 150%. Style bar:0 reads slot zero on a scale of 0–100. Focus colour is the filled portion.
+- Declare render.image=logo.png before using image:logo.png as a panel or button style. The background and focus colours tint the image. Use FFFFFFFF for its original colour. A font:filename.png style draws monospace text from an ASCII bitmap atlas with 16 columns, 8 rows, code 0 upper left. Use a transparent background and white glyphs. A damaged texture falls back to normal drawing. Up to 128 lowercase local PNGs, 4096 per edge, 8 MiB compressed each, 48 MiB combined source and RGBA. Workshop exports referenced images and layer meshes.
+- Commands run in declaration order inside the menu. No file, network, native code, loops or recursive dispatch. Each of 128 named events permits 64 instructions. Invalid commands, slot numbers and missing tracks reject the package. State resets on entering the garage.
+- render.on=event,operation,argument,amount handles open, activation of simple built-in actions such as next and paint, or a custom emit:event button. A handler on a built-in action runs first. Use emit to replace its behaviour. Operations set, add and toggle address slots 0–15. Values are integers 0–100, add accepts signed amounts and clamps. Toggle flips between zero and 100. Use {s0} through {s15} in captions. Operation when stops the rest of this handler unless the slot equals amount. Camera selects a track or auto to follow the page. Spin sets vehicle degrees per second from −100 to 100. Supply zero for ignored numeric fields.
+
+~~~ini
+render.on=open,set,2,35
+render.on=boost,add,2,10
+render.on=boost,when,2,100
+render.on=boost,spin,-,15
+render.garage_item=main,emit:boost,Boost {s2}%,60,400,230,50,20,FFFFFF,183044CC,227755,chip,0,.2,0,8
+render.garage_item=main,panel,-,60,456,230,5,10,FFFFFF,183044,66FFCC,bar:2,0,.2,0,8
+~~~
+
+### Scene layers and environment
+
+With render.garage present, repeat render.layer=ring.obj,none,0,0.01,0,12,0,10,1,1 for instances. Fields are local mesh, declared PNG or none, XYZ in metres, Y spin (±180 degrees/s), vertical oscillation amplitude (0–20 m), period (0.2–600 s), opacity and texture repeat distance (0.01–100 m). The dominant face axis determines planar coordinates. Use glow_RRGGBB for emissive colour. Opaque layers share compiled geometry, translucent layers draw in declaration order after opaque ones. Order transparent meshes far to near. Up to 256 layers, subject to the active triangle allowance counted again for drawn instances. The base mesh stays static. Author a separate layer for moving parts.
+
+~~~ini
+render.weather=rain,2.2,0.5
+render.particles=1.35,1.15,1.25,CCECFF,42,0.96,0.22,1.4
+~~~
+
+Particle fields control density (0–3), fall multiplier (0.1–4), width (0.1–8), rain RGB, storm cycle seconds (0 disables or 2–600), peak rain (0–1), coastal wave height (0–0.6 m) and wave speed multiplier (0.1–5). Weather cycles blend visual rain from the route level to peak and back. Grip, synchronized route data and collision remain unchanged. Waves require coastal terrain.

@@ -127,7 +127,7 @@ const std::set<std::string> cockpit={"finish.steering_obj","finish.dash_item","f
 const std::map<std::string,std::string> domains={
     {"player","vehicle"},{"car","vehicle"},
     {"traffic_density","traffic"},{"traffic_speed","traffic"},
-    {"map.hide","map"},{"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.camera","graphics"},{"render.camera_fx","graphics"},{"render.garage_ui","graphics"},{"render.track","graphics"},{"render.idle","graphics"},{"render.garage_item","graphics"},{"render.garage_shot","graphics"},{"render.stars","graphics"},{"render.skybox","graphics"},{"render.skyday","graphics"},{"render.skylife","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
+    {"map.hide","map"},{"map.lamps","map"},{"render.garage","graphics"},{"render.studio","graphics"},{"render.camera","graphics"},{"render.camera_fx","graphics"},{"render.garage_ui","graphics"},{"render.layer","graphics"},{"render.particles","graphics"},{"render.image","graphics"},{"render.home_item","graphics"},{"render.on","graphics"},{"render.track","graphics"},{"render.idle","graphics"},{"render.garage_item","graphics"},{"render.garage_shot","graphics"},{"render.stars","graphics"},{"render.skybox","graphics"},{"render.skyday","graphics"},{"render.skylife","graphics"},{"map.scenery","map"},{"road.surface","map"},{"traffic_flow","traffic"},{"road.markings","environment"},
     {"route","map"},{"spacing","map"},{"stage","map"},{"stage_length","map"},
     {"rain","weather"},{"night","weather"},
     {"prop","environment"},{"sky","environment"},{"asphalt","environment"},
@@ -244,7 +244,7 @@ Manifest parseManifest(const std::string& text) {
         check(eq!=line.npos&&line.size()<=4096,"Malformed or oversized manifest line.");
         auto key=clean(line.substr(0,eq)),value=clean(line.substr(eq+1));
         check(!key.empty()&&!value.empty(),"Missing manifest key or value.");
-        if(key!="map.hide"&&key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="render.track"&&key!="render.garage_item"&&key!="render.garage_shot"&&key!="finish.dash_item"&&key!="finish.object"&&key!="finish.panel")
+        if(key!="map.hide"&&key!="prop"&&key!="widget"&&key!="element"&&key!="stage"&&key!="render.layer"&&key!="render.image"&&key!="render.home_item"&&key!="render.on"&&key!="render.track"&&key!="render.garage_item"&&key!="render.garage_shot"&&key!="finish.dash_item"&&key!="finish.object"&&key!="finish.panel")
             check(fields.emplace(key,value).second,"Repeated declaration '"+key+"'.");
         m.entries.emplace_back(std::move(key),std::move(value));
     }

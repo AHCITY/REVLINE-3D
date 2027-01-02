@@ -15,7 +15,8 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
     const float wind=content.wind*(1.4f+1.1f*std::sin(time_*.46f));
     const float pace=std::clamp(v.speed,0.f,95.f);
     const float eyeX=float(eyeX_-cameraOriginX_),eyeZ=trackZ(eyeS_,v.s);
-    const int count=int((q==0?310:q==1?450:q==2?590:840)*std::clamp(tangentX_*.87f,.65f,1.55f));
+    const auto& fx=content.weatherFx;
+    const int count=int(fx.density*(q==0?310:q==1?450:q==2?590:840)*std::clamp(tangentX_*.87f,.65f,1.55f));
     auto wrap=[](double x){return float(x-std::floor(x));};
     // Each ribbon has a trailing end farther away along the car's travel.
     // Wrapping the depth interval keeps memory fixed, even in split screen.
@@ -27,8 +28,8 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
         float depth=d*cosYaw_-side*sinYaw_;
         if(depth<1.3f||exposureAt(eyeS_+depth)<.5f)continue;
         float x=eyeX+sinYaw_*d+side*cosYaw_,z=eyeZ-depth;
-        float y=8*wrap(random(seed+2)-time_*.18);
-        float r=.047f*std::sin(time_*5+i);
+        float y=8*wrap(random(seed+2)-weatherTime_*.18*fx.fall);
+        float r=.047f*fx.width*std::sin(time_*5+i);
         glColor4f(.67f,.21f+.33f*random(seed+3),.075f,.84f);
         point(x-r,y,z);point(x,y+.036f,z);point(x+r,y,z);point(x,y-.03f,z+.02f);
     }
@@ -39,17 +40,17 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
         const float side=(2*wrap(random(seed+3)+rainTravel_*.042)-1)*d*tangentX_*1.07f;
         const float depth=d*cosYaw_-side*sinYaw_;
         if(depth<1.22f)continue;
-        float y=eyeY_+(wrap(random(seed+4)-rainTravel_*(.64+.39*random(seed+5)))*2-1)*d*tangentY_;
+        float y=eyeY_+(wrap(random(seed+4)-rainTravel_*fx.fall*(.64+.39*random(seed+5)))*2-1)*d*tangentY_;
         if(y<0||y>13)continue;
         float open=exposureAt(eyeS_+depth);
         if(open<=0)continue;
         const float x=eyeX+sinYaw_*d+side*cosYaw_,z=eyeZ-depth;
         const float duration=.010f+.009f*random(seed+7);
-        const float dy=duration*(11+7*random(seed+8)),dz=duration*pace;
+        const float dy=duration*fx.fall*(11+7*random(seed+8)),dz=duration*pace;
         const float dx=dz*sinYaw_-wind*duration;
-        const float r=.00116f*d*tangentY_;
+        const float r=fx.width*.00116f*d*tangentY_;
         float opacity=rain_*open*(.22f+.34f*random(seed+6))*smooth(0,.08f,u)*(1-smooth(.87f,1,u));
-        glColor4f(.78f,.88f,1,opacity);
+        glColor4f((fx.tint>>16)/255.f,((fx.tint>>8)&255)/255.f,(fx.tint&255)/255.f,opacity);
         point(x-r,y,z);point(x+r,y,z);
         glColor4f(.56f,.7f,.83f,0);
         point(x+dx+r*.34f,y+dy,z+dz);point(x+dx-r*.34f,y+dy,z+dz);
