@@ -359,6 +359,12 @@ struct Loader {
                 require(!fx.period||fx.period>=2,"Weather cycle needs at least 2 seconds");
                 fx.waves=value(a[6],0,.6);fx.frequency=value(a[7],.1,5);
             }
+            else if(k=="render.paint"){
+                auto a=split(v,',');
+                require(a.size()==2&&next.palette.size()<(128u<<10)/sizeof(Content::Swatch),"Expected paint name,RGB within 128 KiB palette");
+                label(a[0],36);
+                next.palette.push_back({a[0],color(a[1])});
+            }
             else if(k=="render.floor"){
                 auto a=split(v,',');
                 require(a.size()==3,"Expected floor radius,reflection gain,blur");

@@ -1076,6 +1076,8 @@ void Vehicles::init(WorldRenderer& world) {
 }
 
 void Vehicles::release() {
+    if(swatchList_)glDeleteLists(swatchList_,1);
+    swatchList_=0;swatch_=-1;swatchBody_.reset();
     compiledPaints_.clear();
     finishes_={};
     for(auto& part:cabinParts_){
@@ -1179,6 +1181,8 @@ void Vehicles::beginCars(float night) const {
 void Vehicles::draw(const Car& car, double origin, float night, int detail, bool player,
                     float steer,bool ghost,bool hoodOnly) const {
     const int base=bodyIndex(car.body), p=paintIndex(car.paint);
+    const bool extra=player&&seat_<0&&car.paint>=kPaintCount&&car.paint-kPaintCount<int(content.palette.size());
+    const Color pigment=extra?rgbColor(content.palette[car.paint-kPaintCount].rgb):paintColors[p];
     const auto& model=player?(seat_<0?content.player:team_[seat_]):content.traffic[base];
     const unsigned custom=player?(seat_<0?custom_[6]:teamLists_[seat_]):custom_[base];
     // Derive variants from the replicated traffic ID without consuming simulation RNG.
@@ -1385,7 +1389,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
             beamGain=std::max(beamGain,beam.power*cone*std::clamp(1.4f-along/beam.reach*1.4f,0.f,1.f));
         }
         const auto& u=ultra.finish;
-        const Color baseColor=custom?paintColors[p]:shellPaint(b,p);
+        const Color baseColor=custom||extra?pigment:shellPaint(b,p);
         const Color metal=custom&&model.trim<=0xffffff?rgbColor(model.trim):trim;
         const bool satin=p==3,solid=p==1||p==6||b==Cab;
         glPushAttrib(GL_TEXTURE_BIT|GL_CURRENT_BIT|GL_ENABLE_BIT);
@@ -1404,24 +1408,36 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         glPopMatrix();
         Ultra::end();
         glPopAttrib();
+    }else if(extra&&!custom){
+        if(!swatchList_)swatchList_=glGenLists(1);
+        if(!swatchList_||swatch_!=car.paint||swatchBody_||swatchShell_!=b||swatchHood_!=hoodOnly){
+            if(swatchList_)glNewList(swatchList_,GL_COMPILE);
+            shell(b,pigment,hoodOnly);
+            if(swatchList_)glEndList();
+            swatch_=car.paint;swatchBody_.reset();swatchShell_=b;swatchHood_=hoodOnly;
+        }
+        if(swatchList_)glCallList(swatchList_);
     }else if(custom) {
         glPushMatrix();
         glScalef(1/widthScale,1,1/lengthScale);
         // glGenLists reserves names. Only compile a finish when first shown.
         auto& paints=compiledPaints_[custom];
-        if(!(paints&(1u<<p))){
-            glNewList(custom+p,GL_COMPILE);
+        if(extra&&!swatchList_)swatchList_=glGenLists(1);
+        const auto list=extra?swatchList_:custom+p;
+        if(extra?(!list||swatch_!=car.paint||swatchBody_!=model.body):!(paints&(1u<<p))){
+            if(list)glNewList(list,GL_COMPILE);
             glBegin(GL_TRIANGLES);
             for(const auto& t:*model.body) {
                 const unsigned c=t.rgb;
-                color(c==0x3000000?rgbColor(model.trim<=0xffffff?model.trim:0x99a8b5):c==0x1000000?paintColors[p]:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
+                color(c==0x3000000?rgbColor(model.trim<=0xffffff?model.trim:0x99a8b5):c==0x1000000?pigment:Color{((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f},(c&0x2000000)?1.f:t.shade);
                 for(auto v:t.v) glVertex3f(v.x,v.y,v.z);
             }
             glEnd();
-            glEndList();
-            paints|=1u<<p;
+            if(list)glEndList();
+            if(extra){swatch_=car.paint;swatchBody_=model.body;}
+            else paints|=1u<<p;
         }
-        glCallList(custom+p);
+        if(list)glCallList(list);
         glPopMatrix();
     } else if(hoodOnly) {
         // The closed shell shares the real bonnet contour without detached
@@ -1742,7 +1758,8 @@ void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&
         race?upholstery(0x1000000,Color{.090f,.093f,.096f},shade):leather;
     const Color satin=touring?Color{.56f*shade,.47f*shade,.38f*shade}:Color{.36f*shade,.42f*shade,.48f*shade};
     const Color shadow{.026f,.036f,.046f};
-    const Color paint=paintColors[paintIndex(playerPaint_)];
+    const Color paint=seat_<0&&playerPaint_>=kPaintCount&&playerPaint_-kPaintCount<int(content.palette.size())?
+        rgbColor(content.palette[playerPaint_-kPaintCount].rgb):paintColors[paintIndex(playerPaint_)];
     const Color accent=model.trim<=0xffffff?rgbColor(model.trim):arden?Color{.72f,.89f,1.f}:
         kestrel?Color{1,.26f,.17f}:touring?Color{1,.78f,.47f}:spec==Cabin::Rally?Color{1,.42f,.16f}:
         spec==Cabin::Custom?Color{.36f+.62f*paint.r,.36f+.62f*paint.g,.36f+.62f*paint.b}:Color{.28f,.90f,.79f};

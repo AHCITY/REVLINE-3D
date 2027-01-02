@@ -101,6 +101,9 @@ Connections: {
             road("capabilities=graphics\nrender.garage_item=main,car,Car,60,80,100,30,18,FFFFFF,112233,334455,flat,0,0,0,0,1,stretch,123456,235678,345678,-1");
             auto item=content.studioItems.at(0);
             CHECK(item.left(1720,1)==500&&item.high(800)==110&&item.down==0x235678ffu);
+            road("capabilities=graphics\nrender.paint=Ice,99DDFF\nrender.paint=Wine,700023");
+            CHECK(content.palette.size()==2&&content.palette[1].rgb==0x700023);
+            road("capabilities=graphics\nrender.paint=Invalid,GGGGGG",false);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

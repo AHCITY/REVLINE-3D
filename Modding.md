@@ -731,3 +731,7 @@ render.garage_item=main,car,< {car} >,60,600,310,52,20,FFFFFF,142133CC,306050,ch
 For an opaque horizontal floor at Y=0, add render.floor=5,0.32,0.65. The fields are circular receiver radius (1–60 m), reflection gain (0–1, zero disables) and blur (0–1). Keep the receiver inside the authored floor. With Ultra reflections enabled, the renderer mirrors the selected car into a reduced-resolution target capped at 1280 × 720. This pass uses the simpler vehicle shading path and clips below the floor. Set the first emitter as your key light. It controls the direction and strength of the approximate cast shadow. Wheel contacts still follow the vehicle's base track and axles. Other platforms or non-horizontal surfaces need their own baked treatment.
 
 Camera interpolation keeps low shots outside the car's rectangular footprint plus 0.16 m. Raise keys above the roof for overhead inspection.
+
+### Extended solo paints
+
+Repeat render.paint=Solar Flare,FF691F in a graphics package. Use printable comma-free names of up to 36 characters and six hex digits. Entries appear after the original eight in both garage paint selectors. Move left from Lagoon to reach the last added swatch. The engine budgets 128 KiB of swatch records and caches a single additional paint display list. These session colours work in solo driving and the garage. The last standard paint remains saved for restarts, split-screen and network compatibility. A custom model needs paint-tagged geometry.

@@ -205,6 +205,8 @@ struct Content {
     std::vector<Layer> layers;
     struct Emitter {std::string kind;Vertex pos,aim;unsigned rgb;float strength,spread;};
     std::vector<Emitter> emitters;
+    struct Swatch {std::string name;unsigned rgb;};
+    std::vector<Swatch> palette;
     float studioRough=.55f,studioMetal=0,studioAmbient=.3f;
     float floorRadius=0,floorMirror=0,floorBlur=0;
     size_t layerFaces=0;

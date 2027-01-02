@@ -221,6 +221,10 @@ private:
     Content::MenuState studioState_;
     int studioHover_=-1,studioDown_=-1;
     float pressLeft_=0;
+    int swatch_=-1;
+    std::string finishName()const{
+        return swatch_<0?std::string(paintName(profile_.settings.paint)):content.palette.at(swatch_).name;
+    }
     // Garage idle cinematic.
     float idleTime_=0,idleBlend_=0,idleClock_=0;
     int idleMouseX_=-1,idleMouseY_=-1;
@@ -610,7 +614,7 @@ MenuView Game::menu() const {
         if(!content.studioItems.empty()){
             view.slots=studioState_.slots;view.studioPage=studioPage_;view.studioClock=studioClock_;view.studioDim=idleBlend_;
             view.subtitle=std::to_string(garageIndex_+1)+" / "+std::to_string(crew_.roster.size());
-            view.heading=paintName(s.paint);
+            view.heading=finishName();
             for(const auto& it:content.studioItems)if(it.page==studioPage_&&it.interactive())
                 view.rows.push_back({it.caption,"",it.action,it.action=="car"||it.action=="paint"});
             break;
@@ -621,7 +625,7 @@ MenuView Game::menu() const {
             if(id!="-"&&id.front()!='@')view.subtitle+="    "+id.substr(0,32);
             view.rows.push_back(choice("Car",content.player.name));
         }
-        view.rows.push_back(choice("Paint",paintName(s.paint)));
+        view.rows.push_back(choice("Paint",finishName()));
         view.rows.push_back(row("Back"));
         break;
     case Screen::Records:
@@ -820,14 +824,19 @@ void Game::activate(int direction) {
             if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;studioHover_=studioDown_=-1;break;}
             if(action=="back"){back();break;}
             if(action=="drive"){start(Mode::Practice,newSeed());break;}
-            if(action=="reset"){s.paint=0;persist();break;}
+            if(action=="reset"){swatch_=-1;s.paint=0;persist();break;}
             if(action=="next"||action=="paint_next")direction=1;
             if(action=="prev"||action=="paint_prev")direction=-1;
             target=action.rfind("paint",0)==0?paintRow:0;
             if(action=="random"&&!crew_.roster.empty())direction=int(newSeed()%crew_.roster.size())-garageIndex_;
         }
         if(target>paintRow){back();break;}
-        if(target==paintRow) s.paint=cycle(s.paint,direction,kPaintCount);
+        if(target==paintRow){
+            // Extra local paint IDs must never enter profiles or the wire format.
+            int selected=cycle(swatch_<0?s.paint:kPaintCount+swatch_,direction,kPaintCount+int(content.palette.size()));
+            swatch_=selected>=kPaintCount?selected-kPaintCount:-1;
+            if(swatch_<0)s.paint=selected;
+        }
         else {
             garageIndex_=cycle(garageIndex_,direction,static_cast<int>(crew_.roster.size()));
             const auto& entry=crew_.roster[garageIndex_];
@@ -997,7 +1006,8 @@ void Game::update(const Buttons& b,double dt) {
 
 void Game::frame(const RoadView& view,bool benchmark) {
     const bool previewing=screen_==Screen::Seat;
-    const int paint=previewing?crew_.seats[seat_].paint:profile_.settings.paint;
+    const int paint=previewing?crew_.seats[seat_].paint:
+        swatch_>=0?kPaintCount+swatch_:profile_.settings.paint;
     if(desktop_.msaa){if(view.quality==3)glEnable(0x809D);else glDisable(0x809D);}
     vehicles_.useCar(previewing?seat_:-1);
     vehicles_.setFrame(view.menu?static_cast<float>(demoS_/18):sim_.elapsed,paint);
@@ -1041,6 +1051,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
     const bool cockpit=!view.menu&&camera==1;
     Car own{view.s,view.lateral,view.speed,view.yaw,content.player.halfWidth,content.player.halfLength,Body::Coupe,
             profile_.settings.paint,0,!view.menu&&braking_};
+    own.paint=paint;
     if(studio&&!previewing)own.yaw+=turntable_*float(kPi/180);
     if(!view.menu) {own.signal=soloIndicator_.side;own.signalTime=soloIndicator_.age;}
     if(previewing) {
@@ -1464,6 +1475,14 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
     if(thumbnail&&std::getenv("REVLINE_STUDIO_QA")){
         ok&=world_.ultra.ready&&world_.ultra.studio.id!=0&&!content.emitters.empty();
         ok&=studioState_.spin!=0;
+        focus_=1;
+        profile_.settings.paint=0;
+        activate(-1);
+        ok&=swatch_==int(content.palette.size())-1&&swatch_>=0;
+        render(1.f/60);
+        activate(1);
+        ok&=swatch_<0;
+        focus_=0;
         ok&=world_.graphics.stats.planar&&world_.graphics.stats.reflectedCars==1;
         Buttons neutral;
         for(int i=0;i<110;++i)update(neutral,.1);

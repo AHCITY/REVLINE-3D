@@ -67,6 +67,11 @@ private:
     Mesh boundPlayer_;
     std::array<unsigned,7> custom_{};
     mutable std::map<unsigned,unsigned> compiledPaints_;
+    // At most one extended paint is resident, irrespective of palette length.
+    mutable unsigned swatchList_=0;
+    mutable int swatch_=-1,swatchShell_=-1;
+    mutable bool swatchHood_=false;
+    mutable Mesh swatchBody_;
     unsigned glass_[3]{};
     unsigned bodies_{}, wheels_{}, shadow_{}, lightRamp_{};
     int playerPaint_{};
