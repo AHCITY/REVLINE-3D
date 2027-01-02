@@ -136,7 +136,11 @@ bool mountCockpit(CarModel& car,const std::string& k,const std::string& v){
     }
     if(k=="finish.glass_fx"){
         auto a=split(v,',');
-        require(a.size()==4,"Expected droplet density,streak length,dust,fog");
+        require(a.size()==4||a.size()==8,"Expected density,streak,dust,fog and optional wash,dirt RGB,haze RGB,blade RGB");
+        if(a.size()==8){
+            g.wash=value(a[4],0,1);
+            g.dirtColor=color(a[5]);g.hazeColor=color(a[6]);g.bladeColor=color(a[7]);
+        }
         g.drops=value(a[0],0,3);g.streak=value(a[1],.25,6);
         g.dust=value(a[2],0,1);g.fog=value(a[3],0,1);
         return true;

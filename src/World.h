@@ -75,6 +75,7 @@ struct CameraState {
     float rain_ = 0;
     double rainTravel_ = 0;
     double wiperPhase_ = 0;
+    float washedArc_ = 0;
     float glassWet_=0;
     float cameraDistance_ = 6;
     float cameraFade_ = 0;

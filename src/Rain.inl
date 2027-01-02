@@ -6,7 +6,8 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
     const bool leaves=content.precipitation==1;
     const auto& surface=(v.car?*v.car:content.player).glass;
     const bool dirty=cameraIndex_==1&&(surface.dust>0||surface.fog>0);
-    if(v.menu||!v.weather||(!dirty&&!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
+    const bool parked=vehicles&&cameraIndex_==1&&!surface.disabled;
+    if(v.menu||!v.weather||(!parked&&!dirty&&!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
     glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT);
     glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_TEXTURE_2D);
     glDisable(GL_FOG);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -82,7 +83,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
 
         glEnd();glDisable(GL_TEXTURE_2D);
     }
-    if(vehicles&&(cabin||cameraIndex_==0)&&(dirty||glassWet_>.02f||wiperPhase_>0)){
+    if(vehicles&&(cabin||cameraIndex_==0)&&(parked||dirty||glassWet_>.02f||wiperPhase_>0)){
         glPushMatrix();
         glTranslatef(v.lateral,0,0);
         glRotatef(-float((roadHeading(v.s)+v.yaw)*180/kPi),0,1,0);
@@ -96,8 +97,21 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             glass(pivot+distance*std::cos(angle)-offset*std::sin(angle),
                   distance*std::sin(angle)+offset*std::cos(angle));
         };
+        auto tint=[](unsigned rgb,float gain,float alpha){
+            glColor4f(((rgb>>16)&255)*gain,((rgb>>8)&255)*gain,(rgb&255)*gain,alpha);
+        };
+        auto swept=[&](float x,float t,float arc){
+            if(g.disabled||arc<=0)return false;
+            for(float pivot:{g.left,g.right}){
+                const float u=x-pivot,d2=u*u+t*t;
+                if(d2>g.length*g.length||d2<.071f*g.length*g.length)continue;
+                const float a=std::atan2(t,u);
+                if(a>=g.rest&&a<=g.rest+arc*g.sweep)return true;
+            }
+            return false;
+        };
         glBegin(GL_QUADS);
-        for(int i=0;cabin&&i<int((65+q*48)*g.drops);++i){
+        for(int i=0;cabin&&glassWet_>.001f&&i<int((65+q*48)*g.drops);++i){
             unsigned seed=23+i*131;
             float age=wrap(random(seed)+rainTravel_*(.32+.38*random(seed+1)));
             float t=.019f+.83f*random(seed+2)-age*age*(.045f-.0014f*pace);
@@ -121,12 +135,13 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             glass(x-r,t);glass(x+r*.43f,t+.3f*r);glass(x+r*.5f,t+.74f*r);glass(x,t+r);
         }
         if(cabin&&g.fog>0){
-            glColor4f(.71f,.78f,.8f,.48f*g.fog);
+            tint(g.hazeColor,1.f/255,.48f*g.fog);
             glass(-.69f,0);glass(.69f,0);glass(.61f,1);glass(-.61f,1);
         }
         for(int i=0;cabin&&i<int(380*g.dust);++i){
             float t=random(i+711),x=(random(i+151)*2-1)*(.68f-.08f*t),r=.001f+.006f*random(i+512);
-            glColor4f(.35f,.26f,.15f,.35f*g.dust);
+            const float residue=g.wash>0&&swept(x,t,washedArc_)?1-g.wash:1;
+            tint(g.dirtColor,1.f/255,.35f*g.dust*residue);
             glass(x-r,t);glass(x,t-r);glass(x+r,t);glass(x,t+r);
         }
         glEnd();
@@ -147,7 +162,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             }
             glBegin(GL_QUADS);
             auto strip=[&](float a,float b,float y,float z,float w,float h,float tone){
-                glColor4f(tone,tone*1.12f,tone*1.22f,1);
+                tint(g.bladeColor,tone/206.f,1);
                 blade(pivot,a,y-w);blade(pivot,b,z-h);blade(pivot,b,z+h);blade(pivot,a,y+w);
             };
             strip(0,.29f,0,.035f,.012f,.006f,.052f);

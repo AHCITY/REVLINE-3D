@@ -67,7 +67,8 @@ struct CarModel {
     struct Glass {
         float base=.823f,front=-1.088f,rise=.523f,run=.853f,width=.703f;
         float left=-.63f,right=-.035f,length=.60f,rest=.04f,sweep=1.37f,speed=1;
-        float drops=1,streak=1,dust=0,fog=0;
+        float drops=1,streak=1,dust=0,fog=0,wash=0;
+        unsigned dirtColor=0x594226,hazeColor=0xb5c7cc,bladeColor=0xcedfff;
         bool disabled=false,exterior=false;
     } glass;
     std::array<Vertex,4> wheelOffset{};

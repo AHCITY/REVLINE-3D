@@ -670,11 +670,11 @@ Add these optional vehicle fields to a car or player package. All distances use 
 ~~~ini
 finish.glass_plane=0.823,-1.088,0.523,0.853,0.703,0
 finish.blades=-0.63,-0.035,0.60,0.04,1.37,1
-finish.glass_fx=1.4,2,0.08,0.05
+finish.glass_fx=1.4,2,0.08,0.05,0.9,775533,C0CCDD,CCFFFF
 finish.wheel_offset=0.02,0,0,0.02,0,0,0.04,0,0,0.04,0,0
 ~~~
 
-Glass effects take droplet density (0–3), streak multiplier (0.25–6), static dust and haze (0–1 each). Weather must be enabled. Only droplets clear under the blades. Wheel triples are outward, up, rearward for front left, front right, rear left, rear right. Limits are ±0.25, ±0.15 and ±0.35 m. Tandems inherit rear adjustments. Positions affect visual steering and camber pivots only. Collision dimensions remain shared.
+Glass effects take droplet density (0–3), streak multiplier (0.25–6), dust and haze (0–1 each). Weather must be enabled. Optionally add all four trailing fields for the fraction of dirt removed (0–1), dirt RGB, interior haze RGB and stock blade tint RGB. Mesh blades retain their authored colours. Wet sweeps clean the area traversed by either blade. Haze stays on the inside. Returning to the menu, disabling weather or jumping more than 75 metres resets the wash. Four-field presets keep static dust. Wheel triples are outward, up, rearward for front left, front right, rear left, rear right. Limits are ±0.25, ±0.15 and ±0.35 m. Tandems inherit rear adjustments. Positions affect visual steering and camber pivots only. Collision dimensions remain shared.
 
 ### Menu events and art (graphics capability, API 3)
 

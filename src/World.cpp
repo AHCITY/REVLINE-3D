@@ -1511,7 +1511,7 @@ void WorldRenderer::drawLightPools(double s,double originS,float distance,int qu
 
 void WorldRenderer::draw(const RoadView& view,int width,int height) {
     if (width<=0 || height<=0) return;
-    if(std::abs(cameraOrigin_-view.s)>75){glassWet_=0;wiperPhase_=0;}
+    if(std::abs(cameraOrigin_-view.s)>75){glassWet_=0;wiperPhase_=0;washedArc_=0;}
     updateCamera(view);
     const int quality=std::clamp(view.quality,0,3);
     loadTextures(quality);loadSky();
@@ -1530,8 +1530,11 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     float water=rain_*exposureAt(view.s);
     if(!view.weather)glassWet_=0;
     else glassWet_+=(water-glassWet_)*(1-std::exp(-dt*(water>glassWet_?4.f:1.8f)));
+    if(view.menu||!view.weather)washedArc_=0;
     if(glassWet_>.03f||wiperPhase_>0){
         wiperPhase_+=dt*(.40+.57*glassWet_)*(view.car?*view.car:content.player).glass.speed;
+        if(view.weather&&!view.menu&&glassWet_>.03f)
+            washedArc_=std::max(washedArc_,wiperPhase_>=.5?1.f:.5f-.5f*std::cos(float(wiperPhase_)*6.2831853f));
         if(wiperPhase_>=1)wiperPhase_=glassWet_>.03f?wiperPhase_-1.:0.;
     }
     constexpr std::array<float,4> draws={515,745,995,1210};
