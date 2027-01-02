@@ -94,6 +94,10 @@ Connections: {
             road("capabilities=graphics\nrender.on=open,set,16,1",false);
             road("capabilities=graphics\nrender.on=open,camera,missing,0",false);
             road("capabilities=graphics\nrender.on=open,exec,cmd,0",false);
+            road("capabilities=graphics\nrender.garage=sky.obj\nrender.emitter=area,0,3,0,0,-1,0,FFFFFF,8,2\nrender.surface=.4,.25,.5\nrender.layer=sky.obj,none,0,0,0,15,.2,8,1,1");
+            CHECK(content.emitters.size()==1&&content.layers.size()==1&&content.layers.front().mesh==content.studioMesh);
+            road("capabilities=graphics\nrender.emitter=directional,0,0,0,0,0,0,FF0000,2,1",false);
+            road("capabilities=graphics\nrender.particles=1,1,1,FFFFFF,.1,0,0,1",false);
             auto winter=road("capabilities=map\nmap.scenery=terrain,lights\nroad.surface=snow,0.6");
             CHECK(winter!=Digest{}&&content.surfaceType==1&&content.roadGrip==.6f&&!content.scenery.trees&&!content.scenery.city&&content.scenery.lights);
             CHECK(road("capabilities=map\nmap.scenery=none\nroad.surface=ice,0.4")!=winter);

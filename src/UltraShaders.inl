@@ -80,6 +80,7 @@ void main(){
     vec3 glaze=env(reflect(-V,N),rc)*coat;
     glaze+=.25*clear*(direct*specular(N,V,S,vec3(.04),rc)+local*specular(N,V,L,vec3(.04),rc));
     vec3 lit=body*(1.-coat)+glaze;
+    if(rvCount>0.)lit+=rvStudio(normalize(normal)*sign(dot(normal,-eye)),base,F0,r,metal);
     // Preserve paint saturation below the shoulder and roll off bright highlights.
     vec3 result=sqrt(max(vec3(0.),lit/(1.+.56*max(vec3(0.),lit-.54))));
     gl_FragColor=vec4(fogged(mix(c*trim.a,result,params.w)),1.);

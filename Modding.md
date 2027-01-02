@@ -705,3 +705,15 @@ render.particles=1.35,1.15,1.25,CCECFF,42,0.96,0.22,1.4
 ~~~
 
 Particle fields control density (0–3), fall multiplier (0.1–4), width (0.1–8), rain RGB, storm cycle seconds (0 disables or 2–600), peak rain (0–1), coastal wave height (0–0.6 m) and wave speed multiplier (0.1–5). Weather cycles blend visual rain from the route level to peak and back. Grip, synchronized route data and collision remain unchanged. Waves require coastal terrain.
+
+### Ultra studio lighting
+
+Enable Ultra and add one to four render.emitter rows to a garage. The same sources light the studio and the advanced car finish in eye space. Each row takes type (point, directional, spot or area), local XYZ, beam direction XYZ, RGB, intensity (0–100) and spread (0.01–89). Directional lights use the beam direction only. Spot spread is the outer half-angle in degrees. Area approximates a soft source using its radius in metres, apparent size and facing. Supply a positive spread for point and directional sources even though it is ignored. Surface controls overall studio roughness (0.12–1), metallic (0–1) and ambient gain (0–2). The studio shader uses the engine GGX lighting function. Existing glow materials remain self-lit. Legacy OpenGL and lower settings keep vertex colours. This pass does not generate shadow maps or capture the room for reflections.
+
+~~~ini
+render.surface=0.48,0.15,0.5
+render.emitter=area,-2,4,2,0,-1,0,FAFBFF,35,1.5
+render.emitter=spot,3,3,-3,-1,-1,1,6DFFF2,40,38
+~~~
+
+Manager uses artist screenshots first. Without screenshots it caches two game views. Home and studio previews include custom controls. Prop views center the largest placed mesh from two angles. A bundle may use its second view for another category. Full images, thumbnails and generated captures use file names, timestamps and sizes to detect changes.

@@ -1582,18 +1582,27 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     ultra.pbrRequested=view.pbr;
     instances.beginFrame(quality>=2&&view.instancing);
     graphics.begin(view,width,height);
-    if(ultra.enable(quality==3))ultra.frame(night_,rain_,districtWeight(view.s,isHarbor));
+    if(ultra.enable(quality==3)){
+        ultra.frame(night_,rain_,districtWeight(view.s,isHarbor));
+        if(!content.emitters.empty())ultra.lights(view.lateral,float(roadHeading(view.s)),view.garage&&bool(content.studioMesh));
+    }
     if(view.garage&&content.studioMesh){
         glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT);
         glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glDisable(GL_FOG);
         glPushMatrix();glTranslatef(view.lateral,0,0);
         glRotatef(-float(roadHeading(view.s)*180/pi),0,1,0);
+        const bool lit=ultra.ready&&ultra.studio.id&&!content.emitters.empty();
+        if(lit){
+            ultra.studio.use();
+            Ultra::set(ultra.studio.params,content.studioRough,content.studioMetal,content.studioAmbient,0);
+        }
         if(!studioList_)studioList_=glGenLists(1);
         if(!studioList_||studioSource_!=content.studioMesh||studioLight_!=night_){
             studioSource_=content.studioMesh;studioLight_=night_;
             if(studioList_)glNewList(studioList_,GL_COMPILE);
             glBegin(GL_TRIANGLES);
             for(auto& t:*content.studioMesh){
+                glTexCoord3f(0,0,(t.rgb&0x2000000)?1.f:0.f);
                 color(shade(hexRgb(t.rgb==0x1000000?0x85888b:t.rgb&0xffffff),(t.rgb&0x2000000)?1.f:t.shade*(1-.65f*night_)));
                 for(auto p:t.v)point(p.x,p.y,p.z);
             }
@@ -1602,6 +1611,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
         }
         if(studioList_)glCallList(studioList_);
         if(!content.layers.empty())drawLayers(view);
+        if(lit)Ultra::end();
         glPopMatrix();glPopAttrib();return;
     }
     if(fx.waves>0&&content.scenery.terrain){

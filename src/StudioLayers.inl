@@ -35,7 +35,9 @@ void WorldRenderer::drawLayers(const RoadView& view){
             glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture);
             glMatrixMode(GL_TEXTURE);glPushMatrix();glScalef(1/layer.tile,1/layer.tile,1);glMatrixMode(GL_MODELVIEW);
         }else glDisable(GL_TEXTURE_2D);
-        // Use constant alpha for a translucent instance without recompiling the mesh.
+        if(ultra.ready&&ultra.studio.id&&!content.emitters.empty())
+            Ultra::set(ultra.studio.params,content.studioRough,content.studioMetal,content.studioAmbient,texture?layer.tile:0.f);
+        // Translucent instances retain their own per-instance alpha.
         auto& list=layerLists_[layer.mesh];
         auto emit=[&]{
             glBegin(GL_TRIANGLES);
@@ -47,7 +49,7 @@ void WorldRenderer::drawLayers(const RoadView& view){
                 float ny=std::abs((b.z-a.z)*(d.x-a.x)-(b.x-a.x)*(d.z-a.z));
                 float nz=std::abs((b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x));
                 for(auto p:t.v){
-                    glTexCoord2f(nx>ny&&nx>nz?p.z:p.x,ny>=nx&&ny>nz?p.z:-p.y);
+                    glTexCoord3f(nx>ny&&nx>nz?p.z:p.x,ny>=nx&&ny>nz?p.z:-p.y,(t.rgb&0x2000000)?1.f:0.f);
                     point(p.x,p.y,p.z);
                 }
             }

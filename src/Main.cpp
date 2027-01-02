@@ -1432,6 +1432,7 @@ bool Game::verifyGarage(const std::filesystem::path& path) {
 }
 
 bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::string& target) {
+    if(thumbnail&&!content.emitters.empty())profile_.settings.quality=3;
     showroom_=thumbnail&&content.studioItems.empty();
     go(Screen::Garage);
     if(!content.studioItems.empty())studioClock_=10;
@@ -1445,6 +1446,17 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
     }
     render(1.f/60);
     bool ok=desktop_.capture(path/L"garage.bmp");
+    if(thumbnail&&std::getenv("REVLINE_STUDIO_QA")){
+        ok&=world_.ultra.ready&&world_.ultra.studio.id!=0&&!content.emitters.empty();
+        ok&=studioState_.spin!=0;
+        Buttons neutral;
+        for(int i=0;i<110;++i)update(neutral,.1);
+        ok&=idleBlend_>.99f;
+        Buttons wake;wake.click=true;
+        update(wake,.1);
+        ok&=screen_==Screen::Garage&&idleBlend_<1;
+        idleBlend_=idleClock_=idleTime_=0;
+    }
     if(thumbnail&&(content.studioMesh||!content.studioItems.empty())){
         showroom_=true;
         studioClock_+=4;

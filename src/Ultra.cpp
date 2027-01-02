@@ -36,6 +36,7 @@ varying vec3 position, normal, eye, viewer;
 varying vec3 partNormal;
 varying vec4 albedo;
 varying vec2 uv;
+varying float studioGlow;
 void main() {
     position=gl_Vertex.xyz;
     partNormal=gl_Normal;
@@ -46,6 +47,7 @@ void main() {
     viewer=gl_ModelViewMatrixInverse[3].xyz;
     albedo=gl_Color;
     uv=gl_MultiTexCoord0.xy;
+    studioGlow=gl_MultiTexCoord0.z;
     gl_Position=ftransform();
 }
 )glsl";
@@ -58,6 +60,7 @@ varying vec3 position, normal, eye, viewer;
 varying vec3 partNormal;
 varying vec4 albedo;
 varying vec2 uv;
+varying float studioGlow;
 float sat(float a){return clamp(a,0.0,1.0);}
 float pow5(float a){float b=a*a;return b*b*a;}
 float haze(){return sat((-eye.z-gl_Fog.start)*gl_Fog.scale);}
@@ -68,13 +71,14 @@ float pooling(vec2 p){
 }
 )glsl";
 #include "UltraShaders.inl"
+#include "StudioLighting.inl"
 
 unsigned compile(GLenum type,const char* source) {
     GLuint s=CreateShader(type);
     if(!s)return 0;
-    const char* parts[]={header,pbrSource,source};
+    const char* parts[]={header,pbrSource,studioLibrary,source};
     if(type==GL_VERTEX_SHADER) ShaderSource(s,1,&source,nullptr);
-    else ShaderSource(s,3,parts,nullptr);
+    else ShaderSource(s,4,parts,nullptr);
     CompileShader(s);
     GLint ok=0;GetShaderiv(s,GL_COMPILE_STATUS,&ok);
     if(ok)return s;
@@ -174,6 +178,34 @@ void Ultra::prepareMaps() {
     pbrReady=pbrRequested&&scenery.id&&!pbrFailed;
     finish.textured=scenery.textured=pbrReady;
 }
+void Ultra::lights(float lateral,float heading,bool active){
+    if(!ready)return;
+    const int count=active?int(content.emitters.size()):0;
+    if(count&&!studio.id&&!studioFailed&&!studio.load(studioShader)){
+        studio.release();studioFailed=true;
+    }
+    GLfloat m[16];glGetFloatv(GL_MODELVIEW_MATRIX,m);
+    const float cs=std::cos(heading),sn=std::sin(heading);
+    auto eye=[&](Vertex v,bool point){
+        float x=cs*v.x-sn*v.z+(point?lateral:0),z=sn*v.x+cs*v.z;
+        auto row=[&](int i){return m[i]*x+m[i+4]*v.y+m[i+8]*z+(point?m[i+12]:0.f);};
+        return Vertex{row(0),row(1),row(2)};
+    };
+    for(auto* p:{&finish,&studio}){
+        if(!p->id)continue;
+        UseProgram(p->id);
+        Uniform1f(GetUniformLocation(p->id,"rvCount"),float(count));
+        for(int i=0;i<count;++i){
+            const auto& e=content.emitters[i];
+            auto pos=eye(e.pos,true),dir=eye(e.aim,false);
+            auto loc=[&](std::string s){return GetUniformLocation(p->id,(s+"["+std::to_string(i)+"]").c_str());};
+            set(loc("rvPos"),pos.x,pos.y,pos.z,e.kind=="directional"?0:e.kind=="spot"?2:e.kind=="area"?3:1);
+            set(loc("rvDir"),dir.x,dir.y,dir.z,e.kind=="spot"?std::cos(e.spread*.017453293f):e.spread);
+            set(loc("rvEnergy"),(e.rgb>>16)/255.f,((e.rgb>>8)&255)/255.f,(e.rgb&255)/255.f,e.strength);
+        }
+    }
+    end();
+}
 void Ultra::frame(float dark,float rain,float city){
     night=dark;wet=rain;
     if(!ready)return;
@@ -216,7 +248,7 @@ void Ultra::unbindProps(){
     propBound=false;
 }
 void Ultra::release(){
-    finish.release();receiver.release();scenery.release();
+    finish.release();receiver.release();scenery.release();studio.release();studioFailed=false;
     pbrReady=pbrFailed=propBound=false;
     for(auto& g:geometry){if(g.list)glDeleteLists(g.list,1);g={};}
     if(noise)glDeleteTextures(1,&noise);

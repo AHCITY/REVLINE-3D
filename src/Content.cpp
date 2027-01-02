@@ -359,6 +359,20 @@ struct Loader {
                 require(!fx.period||fx.period>=2,"Weather cycle needs at least 2 seconds");
                 fx.waves=value(a[6],0,.6);fx.frequency=value(a[7],.1,5);
             }
+            else if(k=="render.surface"){
+                auto a=split(v,',');
+                require(a.size()==3,"Expected studio roughness,metallic,ambient");
+                next.studioRough=value(a[0],.12,1);next.studioMetal=value(a[1],0,1);next.studioAmbient=value(a[2],0,2);
+            }
+            else if(k=="render.emitter"){
+                auto a=split(v,',');
+                require(a.size()==10&&next.emitters.size()<4,"Expected kind,x,y,z,aimX,aimY,aimZ,RGB,power,spread (4 lights)");
+                require(a[0]=="point"||a[0]=="spot"||a[0]=="directional"||a[0]=="area","Unknown studio light");
+                auto vec=[&](int i){return Vertex{value(a[i],-120,120),value(a[i+1],-120,120),value(a[i+2],-120,120)};};
+                auto aim=vec(4);
+                require(a[0]=="point"||aim.x*aim.x+aim.y*aim.y+aim.z*aim.z>.0001,"Emitter needs a nonzero direction");
+                next.emitters.push_back({a[0],vec(1),aim,color(a[7]),value(a[8],0,100),value(a[9],.01,89)});
+            }
             else if(k=="render.layer"){
                 auto a=split(v,',');
                 require(a.size()==10&&next.layers.size()<256,"Expected mesh,image/none,x,y,z,spin,bob,period,alpha,tile (256 layers)");

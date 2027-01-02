@@ -14,7 +14,9 @@ struct Ultra {
         bool load(const char* fragment);
         void use() const;
         void release();
-    } finish, receiver, scenery;
+    } finish, receiver, scenery, studio;
+    bool studioFailed=false;
+    void lights(float lateral,float heading,bool active);
     struct Geometry { unsigned list{}; Mesh source; };
     std::array<Geometry,48> geometry{};
     bool ready{}, failed{};
