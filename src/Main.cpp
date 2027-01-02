@@ -227,6 +227,16 @@ private:
     }
     // Garage idle cinematic.
     float idleTime_=0,idleBlend_=0,idleClock_=0;
+    bool studioIdle_=false;
+    bool studioEvent(const std::string& event){
+        studioState_.dispatch(content,event);
+        if(studioState_.destination.empty())return false;
+        studioPage_=studioState_.destination;
+        studioClock_=0;
+        focus_=0;
+        studioHover_=studioDown_=-1;
+        return true;
+    }
     int idleMouseX_=-1,idleMouseY_=-1;
     bool studioActivity(const Buttons& b);
     void restoreGarage(bool rendererReady);
@@ -352,7 +362,9 @@ void Game::go(Screen screen) {
     studioHover_=studioDown_=-1;
     if(screen==Screen::Garage){
         studioPage_="main";studioClock_=turntable_=0;
-        studioState_={};studioState_.dispatch(content,"open");
+        idleBlend_=idleTime_=idleClock_=0;
+        studioIdle_=false;
+        studioState_={};studioEvent("open");
     }
     if(screen==Screen::Home)studioClock_=0;
     if(screen==Screen::Home||screen==Screen::Garage)restoreGarage(true);
@@ -819,8 +831,8 @@ void Game::activate(int direction) {
             auto current=menu();
             if(focus_<0||size_t(focus_)>=current.rows.size())break;
             auto action=current.rows[focus_].description;
-            if(action.rfind("emit:",0)==0){studioState_.dispatch(content,action.substr(5));break;}
-            studioState_.dispatch(content,action);
+            if(action.rfind("emit:",0)==0){studioEvent(action.substr(5));break;}
+            if(studioEvent(action))break;
             if(action.rfind("page:",0)==0){studioPage_=action.substr(5);studioClock_=0;focus_=0;studioHover_=studioDown_=-1;break;}
             if(action=="back"){back();break;}
             if(action=="drive"){start(Mode::Practice,newSeed());break;}
@@ -844,6 +856,7 @@ void Game::activate(int direction) {
             content.player=entry.model;
             vehicles_.selectPlayer();
         }
+        studioEvent(target==paintRow?"paint_changed":"car_changed");
         persist();
         break;
     }
@@ -878,6 +891,10 @@ void Game::update(const Buttons& b,double dt) {
     idleTime_=studio&&!busy?idleTime_+step:0;
     const bool cinematic=studio&&idleTime_>=content.idleDelay;
     const bool wasHidden=idleBlend_>.5f;
+    if(studio&&cinematic!=studioIdle_){
+        studioIdle_=cinematic;
+        studioEvent(cinematic?"idle":"wake");
+    }
     idleBlend_=studio?std::clamp(idleBlend_+(cinematic?step/content.idleIn:-step/content.idleOut),0.f,1.f):0.f;
     idleClock_=idleBlend_>0?idleClock_+step:0;
     // The first click on a faded menu only wakes it.
@@ -1486,10 +1503,10 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
         ok&=world_.graphics.stats.planar&&world_.graphics.stats.reflectedCars==1;
         Buttons neutral;
         for(int i=0;i<110;++i)update(neutral,.1);
-        ok&=idleBlend_>.99f;
+        ok&=idleBlend_>.99f&&studioState_.slots[2]==100;
         Buttons wake;wake.click=true;
         update(wake,.1);
-        ok&=screen_==Screen::Garage&&idleBlend_<1;
+        ok&=screen_==Screen::Garage&&idleBlend_<1&&studioState_.slots[2]==0;
         idleBlend_=idleClock_=idleTime_=0;
     }
     if(thumbnail&&(content.studioMesh||!content.studioItems.empty())){

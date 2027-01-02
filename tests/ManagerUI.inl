@@ -62,7 +62,10 @@ static void verifyUI(App& app,const fs::path& capture) {
     press(ImGuiKey_LeftArrow);wait(ready);
     require(app.page==pages-1,"Previous did not wrap");
     SDL_Delay(175);draw("Gallery-expanded.bmp");
-    press(ImGuiKey_Escape);require(!app.inspecting,"Viewer remained open");
+    press(ImGuiKey_Escape);
+    require(!app.inspecting||app.closeAt,"Escape did not initiate close");
+    wait([&]{return !app.inspecting;});
+    require(!app.closeAt,"Viewer close timer remained active");
     log<<"PASS gallery mouse, keyboard, enlargement and wrap, pages "<<pages<<std::endl;
     SDL_strlcpy(app.find,"rs fastback",sizeof app.find);app.commandList();
     require(!app.choices.empty()&&app.choices.front().id=="strata.rs","Command ranking");

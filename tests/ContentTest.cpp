@@ -87,9 +87,12 @@ Connections: {
             CHECK(content.studioShots.at("idle").size()==45&&content.idleDelay==6&&content.tracks.at("idle").speed==2);
             road("capabilities=graphics\nrender.idle=1,0,1,1",false);
             road("capabilities=graphics\nrender.track=idle,invalid,1",false);
-            road("capabilities=graphics\nrender.on=open,set,0,60\nrender.on=click,add,0,55\nrender.on=click,spin,-,15\nrender.garage_item=main,emit:click,Test,1,1,100,44,18,FFFFFF,FFFFFF80,AAAAAA,flat,0,0,0,0");
+            road("capabilities=graphics\nrender.on=open,set,0,60\nrender.on=click,add,0,55\nrender.on=click,spin,-,15\nrender.on=click,page,main,0\nrender.garage_item=main,emit:click,Test,1,1,100,44,18,FFFFFF,FFFFFF80,AAAAAA,flat,0,0,0,0");
             Content::MenuState state;
             state.dispatch(content,"open");state.dispatch(content,"click");
+            CHECK(state.destination=="main");
+            state.dispatch(content,"wake");
+            CHECK(state.destination.empty());
             CHECK(state.slots[0]==100&&state.spin==15&&(content.studioItems[0].fill&255)==128);
             road("capabilities=graphics\nrender.on=open,set,16,1",false);
             road("capabilities=graphics\nrender.on=open,camera,missing,0",false);

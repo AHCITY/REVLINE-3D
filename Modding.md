@@ -735,3 +735,15 @@ Camera interpolation keeps low shots outside the car's rectangular footprint plu
 ### Extended solo paints
 
 Repeat render.paint=Solar Flare,FF691F in a graphics package. Use printable comma-free names of up to 36 characters and six hex digits. Entries appear after the original eight in both garage paint selectors. Move left from Lagoon to reach the last added swatch. The engine budgets 128 KiB of swatch records and caches a single additional paint display list. These session colours work in solo driving and the garage. The last standard paint remains saved for restarts, split-screen and network compatibility. A custom model needs paint-tagged geometry.
+
+### Garage event redirects
+
+Handlers receive open on garage entry, idle and wake once per transition with an idle track, and car_changed or paint_changed after selector actions. A page command switches to a validated interactive page, resets focus and restarts its entrance animation. On a built-in control it consumes the original action. A guarded redirect lets authors override the control only when a condition matches. Dispatch is synchronous and never chains to destination handlers. The final page wins.
+
+~~~ini
+render.on=paint,when,3,100
+render.on=paint,page,finishes,0
+render.garage_item=finishes,page:main,Return,52,600,200,44,18,FFFFFF,112030CC,156657,chip,0,.2,0,0
+~~~
+
+Set slot 3 to 100 from another handler to enable this redirect. Escape still returns to main.

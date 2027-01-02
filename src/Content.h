@@ -218,10 +218,13 @@ struct Content {
         std::array<int,16> slots{};
         std::string camera;
         float spin=0;
+        std::string destination;
         void dispatch(const Content& data,const std::string& event){
+            destination.clear();
             auto found=data.handlers.find(event);
             if(found==data.handlers.end())return;
             for(const auto& cmd:found->second){
+                if(cmd.op=="page"){destination=cmd.arg;continue;}
                 if(cmd.op=="camera"){camera=cmd.arg=="auto"?"":cmd.arg;continue;}
                 if(cmd.op=="spin"){spin=float(cmd.amount);continue;}
                 auto& n=slots[std::stoi(cmd.arg)];

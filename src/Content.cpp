@@ -413,7 +413,7 @@ struct Loader {
                 auto& commands=next.handlers[a[0]];
                 require(commands.size()<64&&next.handlers.size()<=128,"Menu handler budget exceeded (128 events, 64 commands each)");
                 int amount=integer(a[3],-100,100);
-                if(a[1]=="camera")require(token(a[2]),"Expected camera track or auto");
+                if(a[1]=="camera"||a[1]=="page")require(token(a[2]),"Expected camera track or page name");
                 else if(a[1]!="spin"){
                     require(a[1]=="when"||a[1]=="add"||a[1]=="toggle"||a[1]=="set","Unknown menu operation");
                     a[2]=std::to_string(integer(a[2],0,15));
@@ -748,7 +748,7 @@ struct Loader {
             [](auto& it){return it.interactive();})==10,"Home layout requires ten buttons in game order");
         for(const auto& handler:next.handlers)for(const auto& cmd:handler.second)
             if(cmd.op=="camera")require(cmd.arg=="auto"||next.studioShots.count(cmd.arg),"Missing camera track: "+cmd.arg);
-        if(!next.studioItems.empty()){
+        if(!next.studioItems.empty()||!next.handlers.empty()){
             std::set<std::string> pages{"main"},buttons;
             for(auto& it:next.studioItems){
                 if(it.action.rfind("emit:",0)==0)require(next.handlers.count(it.action.substr(5)),"Missing event: "+it.action);
@@ -756,7 +756,9 @@ struct Loader {
                 if(it.interactive())buttons.insert(it.page);
                 if(it.action.rfind("page:",0)==0)pages.insert(it.action.substr(5));
             }
-            require(pages==buttons,"Each garage page needs a control, including main");
+            for(const auto& handler:next.handlers)for(const auto& cmd:handler.second)
+                if(cmd.op=="page")require(buttons.count(cmd.arg),"Missing interactive page: "+cmd.arg);
+            if(!next.studioItems.empty())require(pages==buttons,"Each garage page needs a control, including main");
         }
         next.packages.push_back(m.id);
     }
