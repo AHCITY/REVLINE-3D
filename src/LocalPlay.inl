@@ -343,7 +343,7 @@ void Game::renderTeam(float dt) {
         if(camera==0||camera==2) vehicles_.draw(car,v.s,night,v.quality,true,p.steer,false,camera==2);
         glDisable(GL_TEXTURE_2D);
         world_.atmosphere(v);
-        world_.precipitation(v,visibleTraffic_);
+        world_.precipitation(v,visibleTraffic_,&vehicles_,car.body);
         if(camera==1) {
             auto cabin=p;cabin.s=v.s;cabin.x=v.lateral;cabin.yaw=v.yaw;
             if(!s.cameraFx)vehicles_.setMotion({},lights(k),car.bright);

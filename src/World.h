@@ -101,7 +101,7 @@ public:
     WorldRenderer& operator=(const WorldRenderer&) = delete;
 
     void draw(const RoadView& view, int width, int height);
-    void precipitation(const RoadView& view,const std::vector<Car>& traffic) const;
+    void precipitation(const RoadView& view,const std::vector<Car>& traffic,const Vehicles* vehicles=nullptr,Body body=Body::Coupe) const;
     float rainExposure(double s)const;
     double weatherClock() const {return rainTravel_;}
     void drawEffects(const RoadView& view, int width, int height) const;

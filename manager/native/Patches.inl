@@ -1,8 +1,28 @@
+// Only acknowledge the exact source change shipped in this game build.
+// A filename or a matching hunk inside a larger diff is insufficient.
+bool bundledGarageFix(std::string source){
+    if(source.rfind("\xef\xbb\xbf",0)==0)source.erase(0,3);
+    for(size_t pos=0;(pos=source.find("\r\n",pos))!=source.npos;)source.erase(pos,1);
+    while(!source.empty()&&source.back()=='\n')source.pop_back();
+    return source==R"diff(diff --git a/src/World.cpp b/src/World.cpp
+index f00bd91..e8b01f6 100644
+--- a/src/World.cpp
++++ b/src/World.cpp
+@@ -1439,6 +1439,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
+     glDisable(GL_LIGHTING);
+     glShadeModel(GL_SMOOTH);
+     glDepthFunc(GL_LEQUAL);
++    glEnable(GL_DEPTH_TEST);
+     glMatrixMode(GL_PROJECTION);
+     glLoadIdentity();
+     constexpr double nearClip=.085;)diff";
+}
+
 // A finite instruction language. Compile once into the existing checked
 // manifest rather than exposing callbacks, the filesystem or a native VM.
 void checkPatchType(const std::string& source){
     require(source.rfind("diff --git",0)!=0&&source.rfind("--- ",0)!=0&&source.rfind("From ",0)!=0,
-            "This is a source code diff. Install the updated game build instead. Workshop accepts REVLINE-PATCH 1 files only.");
+            "This Git diff edits source files. It needs a matching rebuilt game or manager. Ask the author for a compiled update or a REVLINE-PATCH 1 package.");
 }
 Patch compilePatch(const std::string& source){
     checkPatchType(source);

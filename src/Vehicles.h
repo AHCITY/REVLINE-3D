@@ -30,6 +30,8 @@ public:
     void prepareTeam(const std::array<CarModel,4>& models,int count);
     void useCar(int seat) { seat_=seat; }
     void setFrame(float seconds, int paint) { beamCount_=0; frameTime_=seconds; playerPaint_=paint; }
+    const CarModel& mountGlass(bool cabin,bool cameraFx,Body body) const;
+    void mountCabin(bool cameraFx) const;
     void setMotion(BodyMotion motion, bool lights, bool high) {
         motion_=motion; lights_=lights; high_=high;
     }

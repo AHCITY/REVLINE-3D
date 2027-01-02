@@ -1,5 +1,6 @@
 #include "LabelGlyph.h"
 #include "World.h"
+#include "Vehicles.h"
 
 #include "GameTypes.h"
 
@@ -1439,6 +1440,7 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     glDisable(GL_LIGHTING);
     glShadeModel(GL_SMOOTH);
     glDepthFunc(GL_LEQUAL);
+    glEnable(GL_DEPTH_TEST);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     constexpr double nearClip=.085;

@@ -242,6 +242,11 @@ struct App {
         if(expected=="@patch"||(files.size()==1&&expected.empty()&&(lower(path.extension().u8string())==".rvpatch"||lower(path.extension().u8string())==".patch"))){
             require(files.size()==1&&!job.valid()&&!staging.valid(),"Finish the previous operation first.");
             require(plain(path),"Select a local patch file, not a shortcut.");
+            if(fs::file_size(path)<=1024&&bundledGarageFix(read(path,1024))){
+                go("Workshop");
+                notify("Garage depth fix is included in this build. No installation needed.");
+                return;
+            }
             std::ifstream probe(path,std::ios::binary);
             char prefix[16]{};
             probe.read(prefix,sizeof prefix);

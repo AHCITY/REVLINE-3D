@@ -982,7 +982,7 @@ void Game::frame(const RoadView& view,bool benchmark) {
     glDisable(GL_TEXTURE_2D);
     if(!studio)world_.atmosphere(view);
     if(camera==0)visibleTraffic_.push_back(own);
-    world_.precipitation(view,visibleTraffic_);
+    world_.precipitation(view,visibleTraffic_,&vehicles_,own.body);
     if(camera==0)visibleTraffic_.pop_back();
     if(cockpit) {
         Player cabin=sim_.player;

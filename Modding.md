@@ -569,4 +569,6 @@ The bridge polls every 15 seconds without redirects. For private services set RE
 
 ### Patch formats
 
+The garage depth fix is built in. Dropping the original garage-depth-fix.patch reports that it is already included. Other Git diffs require a source build. Keep the game and Manager from the same distribution. Windshield blades follow the cockpit mount and body motion. Custom bodies without glass geometry metadata use an estimated exterior plane.
+
 Workshop accepts REVLINE-PATCH 1 text up to 8 KiB in .patch and .rvpatch files, including a UTF-8 BOM. A Git source diff such as Part2.patch requires the matching compiled game update. It cannot run as a Manager patch.

@@ -38,6 +38,7 @@ using Catalog = std::map<std::string,Package>;
 struct Patch {
     std::string id,source,manifest,review,version;
 };
+bool bundledGarageFix(std::string source);
 void checkPatchType(const std::string& source);
 Patch compilePatch(const std::string& source);
 struct Library {

@@ -2,7 +2,7 @@ float WorldRenderer::rainExposure(double s)const {return exposureAt(s);}
 
 // Camera-relative rain volume. Depth-test against vehicles, overhead spans
 // and the ground, then draw the solid cabin in front of the glass.
-void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traffic) const {
+void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traffic,const Vehicles* vehicles,Body body) const {
     const bool leaves=content.precipitation==1;
     if(v.menu||!v.weather||(!leaves&&rain_<.02f&&glassWet_<.02f&&wiperPhase_==0))return;
     glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT);
@@ -79,19 +79,19 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
 
         glEnd();glDisable(GL_TEXTURE_2D);
     }
-    if(cabin&&(glassWet_>.02f||wiperPhase_>0)){
+    if(vehicles&&(cabin||cameraIndex_==0)&&(glassWet_>.02f||wiperPhase_>0)){
         glPushMatrix();
         glTranslatef(v.lateral,0,0);
         glRotatef(-float((roadHeading(v.s)+v.yaw)*180/kPi),0,1,0);
-        // Glass coordinates in metres, from the cowl to the roof lining.
-        auto glass=[](float x,float t){point(x,.839f+.50f*t,-1.034f+.802f*t);};
+        const auto& car=vehicles->mountGlass(cabin,v.cameraFx,body);
+        auto glass=[](float x,float t){point(x,t,0);};
         const float angle=.04f+1.37f*(.5f-.5f*std::cos(float(wiperPhase_)*2*pi));
         auto blade=[&](float pivot,float distance,float offset){
             glass(pivot+distance*std::cos(angle)-offset*std::sin(angle),
                   distance*std::sin(angle)+offset*std::cos(angle));
         };
         glBegin(GL_QUADS);
-        for(int i=0;i<65+q*48;++i){
+        for(int i=0;cabin&&i<65+q*48;++i){
             unsigned seed=23+i*131;
             float age=wrap(random(seed)+rainTravel_*(.32+.38*random(seed+1)));
             float t=.019f+.83f*random(seed+2)-age*age*(.045f-.0014f*pace);
@@ -115,7 +115,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
             glass(x-r,t);glass(x+r*.43f,t+.3f*r);glass(x+r*.5f,t+.74f*r);glass(x,t+r);
         }
         glEnd();
-        const auto& car=v.car?*v.car:content.player;
+
         for(float pivot:{-.63f,-.035f}){
             if(car.wiperMesh){
                 glBegin(GL_TRIANGLES);
@@ -124,7 +124,7 @@ void WorldRenderer::precipitation(const RoadView& v,const std::vector<Car>& traf
                     glColor4ub((c>>16)&255,(c>>8)&255,c&255,255);
                     for(auto p:tri.v){
                         float t=p.x*std::sin(angle)+p.y*std::cos(angle);
-                        point(pivot+p.x*std::cos(angle)-p.y*std::sin(angle),.839f+.50f*t+.802f*p.z,-1.034f+.802f*t-.50f*p.z);
+                        point(pivot+p.x*std::cos(angle)-p.y*std::sin(angle),t,p.z);
                     }
                 }
                 glEnd();continue;

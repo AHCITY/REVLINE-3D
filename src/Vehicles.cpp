@@ -1648,21 +1648,54 @@ void Vehicles::rearView(const std::vector<Car>& cars,double s,float x,float nigh
     glPopAttrib();useCar(oldSeat);setMotion(motion,lamps,bright);
 }
 
+void Vehicles::mountCabin(bool cameraFx) const {
+    const BodyMotion motion=cameraFx?motion_:BodyMotion{};
+    // The procedural interior is authored around the original coupe eye.
+    // Move it with the model mount, leaving head bob and look independent.
+    const auto& eye=(seat_<0?content.player:team_[seat_]).cameras[1];
+    if(eye.height>0)glTranslatef(eye.right+.34f,eye.height-1.14f,-eye.forward-.14f);
+    // Rotate around the seat, attenuating head movement relative to the cabin.
+    glTranslatef(-.34f,1.14f+motion.lift*.42f,.14f);
+    glRotatef(motion.roll*.48f,0,0,1);
+    glRotatef(motion.pitch*.57f,1,0,0);
+    glTranslatef(.34f,-1.14f,-.14f);
+}
+
+// Map the common blade and droplet coordinates onto the current glass plane.
+const CarModel& Vehicles::mountGlass(bool cabin,bool cameraFx,Body body) const {
+    const auto& model=seat_<0?content.player:team_[seat_];
+    float base=.86f,front=-1.04f,rise=.485f,run=.805f,width=.70f;
+    if(cabin)mountCabin(cameraFx);
+    else{
+        const auto& sh=shapes[nativeShell(model,bodyIndex(body))];
+        glScalef(model.halfWidth/.94f,1,model.halfLength/2.22f);
+        glTranslatef(0,.41f+motion_.lift,0);
+        glRotatef(motion_.roll,0,0,1);
+        glRotatef(motion_.pitch,1,0,0);
+        glTranslatef(0,-.41f,0);
+        base=sh.hood+.04f;front=sh.windshieldBase;
+        rise=sh.roof-.03f-base;run=sh.windshieldTop-front;width=sh.cabinWidth*.94f;
+        if(model.body){
+            base=model.hoodTop>0?model.hoodTop:model.beamHeight+.25f;
+            rise=std::max(.28f,(model.bodyHeight>0?model.bodyHeight:sh.roof)-base);
+            front=-1.09f;run=.63f;
+        }
+        base+=rise*.08f;front+=run*.08f;
+        rise*=.84f;run*=.84f;
+    }
+    float len=std::hypot(rise,run);
+    const float matrix[]={width/.70f,0,0,0, 0,rise,run,0, 0,run/len,-rise/len,0, 0,base+.014f,front-.022f,1};
+    glMultMatrixf(matrix);
+    return model;
+}
+
 void Vehicles::cockpit(const Player& player, float night,const std::vector<Car>&,int passenger) const {
     const float yaw=-static_cast<float>((roadHeading(player.s)+player.yaw)*180/kPi);
     const float shade=1-.38f*night;
     glPushMatrix();
     glTranslatef(player.x,0,0);
     glRotatef(yaw,0,1,0);
-    // The procedural interior is authored around the original coupe eye.
-    // Move it with the model mount, leaving head bob and look independent.
-    const auto& eye=(seat_<0?content.player:team_[seat_]).cameras[1];
-    if(eye.height>0)glTranslatef(eye.right+.34f,eye.height-1.14f,-eye.forward-.14f);
-    // Rotate around the seat, attenuating head movement relative to the cabin.
-    glTranslatef(-.34f,1.14f+motion_.lift*.42f,.14f);
-    glRotatef(motion_.roll*.48f,0,0,1);
-    glRotatef(motion_.pitch*.57f,1,0,0);
-    glTranslatef(.34f,-1.14f,-.14f);
+    mountCabin(true);
     const auto& model=seat_<0?content.player:team_[seat_];
     const Cabin spec=model.cabin==CarModel::Cabin::Touring?Cabin::Touring:
         model.cabin==CarModel::Cabin::Rally?Cabin::Rally:
