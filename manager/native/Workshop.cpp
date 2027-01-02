@@ -171,7 +171,21 @@ struct ZipWriter {
         require(mz_zip_writer_init(&writer,0),"Cannot start ZIP.");
     }
     ~ZipWriter() { mz_zip_writer_end(&writer); }
-    void save(const Snapshot& snapshot) {
+    void save(const Snapshot& snapshot,bool bundle) {
+        if(bundle){
+            auto root=snapshot.folder.parent_path();
+            std::istringstream order(read(root/"enabled.txt",65536));
+            std::string id;
+            while(std::getline(order,id)){
+                if(id.empty()||id==snapshot.manifest.id)continue;
+                for(auto& f:fs::directory_iterator(root/id)){
+                    require(plain(f.path()),"Unexpected dependency file.");
+                    auto data=read(f.path(),32*MiB);
+                    auto entry=id+"/"+f.path().filename().u8string();
+                    require(mz_zip_writer_add_mem(&writer,entry.c_str(),data.data(),data.size(),MZ_DEFAULT_COMPRESSION),"Cannot package dependency.");
+                }
+            }
+        }
         for(auto& name:snapshot.files) {
             auto data=read(snapshot.folder/name,32*MiB);
             auto entry=snapshot.manifest.id+"/"+name;
@@ -241,15 +255,15 @@ std::string validateProject(const Library& lib,const fs::path& folder) {
     return info.str();
 }
 
-fs::path exportProject(const Library& lib,const fs::path& folder) {
+fs::path exportProject(const Library& lib,const fs::path& folder,bool bundle) {
     Snapshot snapshot(lib,folder);
     auto root=workspace(lib,"Exports");
-    auto filename=snapshot.manifest.id+"-"+snapshot.manifest.version+".zip";
+    auto filename=snapshot.manifest.id+"-"+snapshot.manifest.version+(bundle?"-bundle.zip":".zip");
     auto target=root/filename;
     require(!fs::exists(fs::symlink_status(target)),"Export already exists. Bump the version or move "+filename+".");
     Temporary temp(root);
     auto path=temp.dir/"release.zip";
-    ZipWriter(path).save(snapshot);
+    ZipWriter(path).save(snapshot,bundle);
     // Publishing a hard link is atomic and cannot replace someone else's file.
     // Filesystems without hard links still support an exclusive copy.
     std::error_code ec;

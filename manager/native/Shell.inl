@@ -24,6 +24,11 @@ void frame(){
                 if(scan&&result.rfind("No issues found.",0)!=0)fail(result,"Library issues");
             }catch(const std::exception& e){result=e.what();fail(result,taskName+" failed");}
         }
+        if(desk!=Desk::Closed){
+            drawDesk(width,h);
+            messages(width,h);
+            ui::End();ui::PopFont();return;
+        }
         if(wallpaper.id&&opacity){
             float ratio=std::max(width/wallpaper.w,h/wallpaper.h);
             float u=width/(2*ratio*wallpaper.w),v=h/(2*ratio*wallpaper.h);

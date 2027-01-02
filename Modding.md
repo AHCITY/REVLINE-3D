@@ -612,3 +612,11 @@ Drop a .rvlivery into Workshop for the currently selected car. In the Livery Edi
 The garage depth fix is built in. Dropping the original garage-depth-fix.patch reports that it is already included. Other Git diffs require a source build. Keep the game and Manager from the same distribution. Windshield blades follow the cockpit mount and body motion. Custom bodies without glass geometry metadata use an estimated exterior plane.
 
 Workshop accepts REVLINE-PATCH 1 text up to 8 KiB in .patch and .rvpatch files, including a UTF-8 BOM. A Git source diff such as Part2.patch requires the matching compiled game update. It cannot run as a Manager patch.
+
+### Mod Workshop
+
+Open Workshop → Mod Workshop. Create a starter or load a project folder, mod.ini or single-package ZIP. Files outside Projects are staged into a new copy. Resume reopens the last project and split layout. The editor saves mod.ini every five minutes and on close. Save before using a second editor. If the file changes externally the editor refuses to overwrite it.
+
+Fetch filters installed packages by the current subject. For example, install Korvid RS6, start a Car project and choose Fetch → Korvid RS6 to open a private copy. Import or drop an OBJ, GLB or FBX to update the car filename, then check dimensions in the car declaration. For Interior, a dropped model adds a finish.object line. Copy an OBJ from another project to reuse its geometry. Click filenames to copy them. Images without an automatic binding appear as asset comments until referenced.
+
+Previews run the game on a private snapshot. Click the result to zoom with W/S or the wheel, then press Escape. A failed render retains the previous view. Handling-only packages have no visual preview. Export → Separate builds a single mod ZIP. Bundled includes required dependency folders, so check redistribution rights. Both validate before writing to Exports. Increment version before exporting the same name again.

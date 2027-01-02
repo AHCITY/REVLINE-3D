@@ -202,6 +202,7 @@ struct App {
         else if(expected=="@patch")SDL_ShowOpenFileDialog(picked,ctx,window,patchFiles,1,nullptr,false);
         else if(expected=="@font")SDL_ShowOpenFileDialog(picked,ctx,window,ttf,1,fontStart.c_str(),false);
         else if(expected=="@theme"||expected=="@profile")SDL_ShowOpenFileDialog(picked,ctx,window,expected=="@theme"?themes:profilesIn,1,nullptr,false);
+        else if(expected=="@asset")SDL_ShowOpenFileDialog(picked,ctx,window,nullptr,0,nullptr,true);
         else if(directory) SDL_ShowOpenFolderDialog(picked,ctx,window,nullptr,false);
         else SDL_ShowOpenFileDialog(picked,ctx,window,filters,1,nullptr,expected.empty());
     }
@@ -215,11 +216,13 @@ struct App {
     };
     std::future<std::shared_ptr<Pending>> staging;
     std::atomic<bool> cancel{false};
-    ~App(){cancel=true;if(staging.valid())staging.wait();if(job.valid())job.wait();}
+    ~App(){if(abandon)*abandon=true;cancel=true;if(staging.valid())staging.wait();if(job.valid())job.wait();}
     void install(const Names& files,const std::string& expected) {
         if(files.empty()) return;
         require(prompts.empty()&&!inspecting,"Close the current dialog before installing files.");
         auto path=fs::u8path(files.front());
+        if(expected=="@desk"){loadDesk(path);return;}
+        if(expected=="@asset"){deskDrop(files);return;}
         if(expected=="@wall"){background(read(path,32<<20),true);notify("Background updated");return;}
         if(expected=="@music"){
             localAsset("menu.pcm",decodeMusic(read(path,80<<20)));
@@ -496,6 +499,7 @@ struct App {
         }
     }
 #include "Browse.inl"
+#include "ModDesk.inl"
 #include "Panels.inl"
 #include "Shell.inl"
 };
@@ -592,7 +596,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                     if(e.type==SDL_EVENT_QUIT||e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) run=false;
                     if(e.type==SDL_EVENT_DROP_FILE&&e.drop.data&&drops.size()<=median::maxActivePackages) drops.emplace_back(e.drop.data);
                     if(e.type==SDL_EVENT_DROP_COMPLETE) {
-                        try {app.install(drops,{});}
+                        try {if(app.desk!=App::Desk::Closed&&!drops.empty())app.deskDrop(drops);else app.install(drops,{});}
                         catch(const std::exception& error) {app.fail(error.what());}
                         drops.clear();
                     }
@@ -661,7 +665,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                     std::vector<unsigned char> pixels(w*h*4);
                     glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                     auto surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,pixels.data(),w*4);
-                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":scene==10?"Orbit.bmp":scene==11?"Stock.bmp":"Health.bmp";
+                    const char* file=reopen?"Reopened.bmp":scene==0?"Manager.bmp":scene==2?"Commands.bmp":scene==4?"List.bmp":scene==5?"Profiles.bmp":scene==6?"Settings.bmp":scene==7?"Workshop.bmp":scene==9?"Livery.bmp":scene==10?"Orbit.bmp":scene==11?"Stock.bmp":scene==12?"Desk.bmp":scene==13?"Editor.bmp":"Health.bmp";
                     bool ok=surface&&SDL_FlipSurface(surface,SDL_FLIP_VERTICAL)&&
                             SDL_SaveBMP(surface,(capture/file).u8string().c_str());
                     SDL_DestroySurface(surface);
@@ -746,8 +750,21 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                         captureTheme=app.theme;app.theme=Theme{};app.styleDirty=true;
                         SDL_SetWindowSize(window,914,568);
                     }
-                    if(scene==11){app.theme=captureTheme;app.styleDirty=true;}
-                    if(++scene>(showcase?8:11)){app.browser.sort=2;app.saveState();run=false;}
+                    if(scene==11){
+                        app.theme=captureTheme;app.styleDirty=true;
+                        app.go("Workshop");app.desk=App::Desk::Start;
+                    }
+                    if(scene==12){
+                        app.createDesk("Handling");
+                        app.editSource(std::string(app.source.data())+"\n# edited\n");
+                        app.saveDraft();
+                        auto folder=app.draft;
+                        app.closeDesk();app.openDraft(folder,"Handling");
+                        require(app.baseline.find("# edited")!=std::string::npos,"Workshop did not save changes.");
+                        app.drawer=true;
+                    }
+                    if(scene==13)app.closeDesk();
+                    if(++scene>(showcase?8:13)){app.browser.sort=2;app.saveState();run=false;}
                 }
             }
             SDL_GL_SwapWindow(window);
@@ -758,6 +775,7 @@ int gui(Library& lib,const fs::path& capture,bool bench=false,bool reopen=false,
                 <<"First frame after UI setup "<<SDL_GetTicks()-start<<" ms\n";
         }
         if(capture.empty()){
+            app.saveDraft();
             app.saveState();
             savePreference(lib,"window.ini",std::to_string(initialW)+" "+std::to_string(initialH)+" "+(maximized?"1\n":"0\n"));
         }

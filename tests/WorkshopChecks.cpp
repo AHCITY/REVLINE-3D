@@ -61,6 +61,13 @@ void workshopChecks(Library& original) {
     auto zip=exportProject(lib,folder);
     Temporary staged(lib.home);
     require(lib.stage(zip,staged)==Names{"test.component"},"Dependency accidentally shipped.");
+    {
+        auto bundled=exportProject(lib,folder,true);
+        Temporary copy(lib.home);
+        auto found=lib.stage(bundled,copy);
+        require(found.size()==2&&plain(copy.dir/"new"/"test.physics"/"mod.ini")&&plain(copy.dir/"new"/"test.component"/"mod.ini"),"Bundle missing dependency");
+        require(!fs::exists(copy.dir/"new"/"test.physics"/"credentials.ini"),"Unrelated dependency file exported");
+    }
     write(folder/"mod.ini",source+"requires=test.physics@>=2.0.0\n");
     fail([&]{validateProject(lib,folder);});
     require(lib.active.empty(),"Workshop changed selection.");

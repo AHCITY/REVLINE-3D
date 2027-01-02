@@ -267,7 +267,8 @@ void report(float x,float y,float w,float h) {
 void tools(float x,float w,float h){
     if(section=="Workshop"&&editingWrap){liveryPage(x,w,h);return;}
     bool health=section=="Health";
-    if(health||w>=920)label(x,88,health?"Library health":"Workshop",28,white,true);
+    if(health)label(x,88,"Library health",28,white,true);
+    else if(action("mod-desk",x,86,152,35,"Mod Workshop","code",accentInk,bg)){desk=Desk::Start;return;}
     if(health){
         if(action("scan",x+w-175,84,175,38,"Check library","circle_check",accentInk,bg))checkHealth();
         if(action("refresh",x+w-310,84,124,38,"Refresh","refresh")){lib.load();refresh();notify("Library refreshed");}
@@ -281,16 +282,16 @@ void tools(float x,float w,float h){
         return;
     }
     float toolbar=86.f;
-    if(action("open-livery",x+w-775,toolbar,155,35,"Livery Editor","palette")){
+    if(action("open-livery",x+w-620,toolbar,132,35,"Livery Editor","palette")){
         lib.load();wrapView.open(lib);editingWrap=true;return;
     }
-    if(action("patch-update",x+w-610,toolbar,151,35,"Patch Update","download"))pick(false,"@patch");
-    if(action("docs",x+w-176,toolbar,176,35,"Modding guide","external_link")) {
+    if(action("patch-update",x+w-480,toolbar,132,35,"Patch Update","download"))pick(false,"@patch");
+    if(action("docs",x+w-110,toolbar,110,35,"Guide","external_link")) {
         auto path=lib.game.parent_path()/"Modding.md";
         require(plain(path),"See Modding.md in the source or portable build.");openPath(path);
     }
-    if(action("projects",x+w-311,toolbar,126,35,"Projects","folder_plus"))openFolder(projectRoot(lib));
-    if(action("exports",x+w-449,toolbar,128,35,"Exports","archive")){
+    if(action("projects",x+w-224,toolbar,106,35,"Projects","folder_plus"))openFolder(projectRoot(lib));
+    if(action("exports",x+w-340,toolbar,108,35,"Exports","archive")){
         auto out=lib.home/"Exports";fs::create_directory(out);openFolder(out);
     }
     const bool working=job.valid()||staging.valid();
