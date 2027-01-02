@@ -148,6 +148,15 @@ constexpr auto roadFrag=R"(
 varying vec2 distWet;
 void main(){
     vec2 st=(gl_FragCoord.xy-texel.xy)*texel.zw;
+    if(weather.y<0.){
+        vec2 r=vec2(.002,.009)*weather.x;
+        vec4 car=texture2D(image,st)*.4;
+        car+=(texture2D(image,st+r)+texture2D(image,st-r))*.2;
+        car+=(texture2D(image,st+vec2(-r.x,r.y))+texture2D(image,st+vec2(r.x,-r.y)))*.1;
+        float mask=1.-smoothstep(.83,1.,length(uv));
+        gl_FragColor=vec4(car.rgb/max(.01,car.a),car.a*mask*weather.w);
+        return;
+    }
     // Use stable road coordinates, avoiding viewport-locked noise at speed.
     vec2 grain=texture2D(second,uv*vec2(.018,.064)).rg-.5;
     float patches=texture2D(second,uv*vec2(.002,.001)).r;

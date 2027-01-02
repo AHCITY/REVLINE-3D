@@ -206,6 +206,7 @@ struct Content {
     struct Emitter {std::string kind;Vertex pos,aim;unsigned rgb;float strength,spread;};
     std::vector<Emitter> emitters;
     float studioRough=.55f,studioMetal=0,studioAmbient=.3f;
+    float floorRadius=0,floorMirror=0,floorBlur=0;
     size_t layerFaces=0;
     struct WeatherFx {
         float density=1,fall=1,width=1,period=0,peak=0,waves=0,frequency=1;

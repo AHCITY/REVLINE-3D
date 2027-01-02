@@ -1047,6 +1047,11 @@ void Game::frame(const RoadView& view,bool benchmark) {
         own.body=crew_.vehicle(seat_).body; own.paint=paint;
         own.halfWidth=models_[seat_].halfWidth; own.halfLength=models_[seat_].halfLength;
     }
+    if(studio&&content.floorMirror>0&&view.effect(3)){
+        visibleTraffic_.push_back(own);
+        world_.reflect(view,visibleTraffic_,vehicles_);
+        visibleTraffic_.clear();
+    }
     if(view.menu||camera==0||camera==2) {
         vehicles_.draw(own,view.s,night,view.quality,true,view.steer,false,!view.menu&&camera==2);
     }
@@ -1459,6 +1464,7 @@ bool Game::preview(const std::filesystem::path& path,bool thumbnail,const std::s
     if(thumbnail&&std::getenv("REVLINE_STUDIO_QA")){
         ok&=world_.ultra.ready&&world_.ultra.studio.id!=0&&!content.emitters.empty();
         ok&=studioState_.spin!=0;
+        ok&=world_.graphics.stats.planar&&world_.graphics.stats.reflectedCars==1;
         Buttons neutral;
         for(int i=0;i<110;++i)update(neutral,.1);
         ok&=idleBlend_>.99f;

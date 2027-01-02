@@ -601,6 +601,14 @@ StudioShot WorldRenderer::studioCamera(const RoadView& view){
         const float w=std::clamp(view.studioIdle,0.f,1.f);
         shot=arc(shot,play(*idle,view.studioIdleClock),w*w*(3-2*w));
     }
+    // Protect the body envelope, including long modded trucks. Preserve
+    // overhead inspection shots and authored close-ups outside that envelope.
+    const auto& car=view.car?*view.car:content.player;
+    if(shot.height<std::max(1.6f,car.bodyHeight)+.1f){
+        const float d=std::max(std::abs(shot.side)/(car.halfWidth+.16f),
+                               std::abs(shot.ahead)/(car.halfLength+.16f));
+        if(d>0&&d<1){shot.side/=d;shot.ahead/=d;}
+    }
     studioPose_=shot;
     return shot;
 }
@@ -1507,7 +1515,8 @@ void WorldRenderer::draw(const RoadView& view,int width,int height) {
     updateCamera(view);
     const int quality=std::clamp(view.quality,0,3);
     loadTextures(quality);loadSky();
-    night_=view.garage&&content.studioMesh?content.studioNight:nightAt(view.s);
+    studioActive=view.garage&&bool(content.studioMesh);
+    night_=studioActive?content.studioNight:nightAt(view.s);
     rain_=view.weather&&content.precipitation==0 ? rainAt(view.s) : 0.0f;
     const auto& fx=content.weatherFx;
     weatherTime_+=std::clamp(view.dt,0.f,.1f);

@@ -260,7 +260,8 @@ void Graphics::begin(const RoadView& v,int w,int h){
 
 void WorldRenderer::reflect(const RoadView& v,const std::vector<Car>& cars,Vehicles& vehicles,int viewerSeat){
     auto* g=graphics.gpu.get();
-    if(!v.effect(3)||rain_<.11f||!g||!g->active||!g->road.id)return;
+    const bool studio=v.garage&&content.studioMesh&&content.floorMirror>0;
+    if(!v.effect(3)||(!studio&&rain_<.11f)||!g||!g->active||!g->road.id)return;
     auto& gl=g->gl;
     auto& b=*g->active;
     Guard restore(gl);
@@ -270,16 +271,19 @@ void WorldRenderer::reflect(const RoadView& v,const std::vector<Car>& cars,Vehic
     if(!t.alloc(gl,b.width/divisor,b.height/divisor,true))return;
     gl.BindFramebuffer(GL_FRAMEBUFFER,t.fbo);
     glViewport(0,0,t.w,t.h);
+    if(studio)glClearColor(0,0,0,0);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glScalef(1,-1,1);
-    glPushMatrix();
-    glTranslatef(eyeOffsetX(),-eyeY_,eyeOffsetZ());
-    drawSky(v);
-    glPopMatrix();
-    glEnable(GL_FOG);
+    if(!studio){
+        glPushMatrix();
+        glTranslatef(eyeOffsetX(),-eyeY_,eyeOffsetZ());
+        drawSky(v);
+        glPopMatrix();
+        glEnable(GL_FOG);
+    }else glDisable(GL_FOG);
     // Reflect the world, clipping everything at/below the pavement, including
     // projected shadows. Positive height in the original world is visible here.
     const GLdouble plane[]={0,1,0,-.035};
@@ -287,16 +291,18 @@ void WorldRenderer::reflect(const RoadView& v,const std::vector<Car>& cars,Vehic
     glEnable(GL_CLIP_PLANE0);
     glFogf(GL_FOG_START,38.f);
     glFogf(GL_FOG_END,182.f);
-    drawLandmarks(v.s,v.s,188,v.quality);
-    drawLightPools(v.s,v.s,164,2);
+    if(!studio){
+        drawLandmarks(v.s,v.s,188,v.quality);
+        drawLightPools(v.s,v.s,164,2);
+    }
     // Reuse the frame's interpolated sample. A cheaper geometry path avoids
     // recursively shading wet receivers inside the reflection texture.
     vehicles.beginCars(night_);
     for(const auto& c:cars){
         if(c.s<v.s-4||c.s>v.s+147||(viewerSeat>=0&&c.seat==viewerSeat))continue;
-        if(!visible(c.s,c.x,-1.f,c.halfLength+1.6f))continue;
+        if(!studio&&!visible(c.s,c.x,-1.f,c.halfLength+1.6f))continue;
         if(c.seat>=0)vehicles.useCar(c.seat);
-        vehicles.draw(c,v.s,night_,0,c.seat>=0);
+        vehicles.draw(c,v.s,night_,0,studio||c.seat>=0);
         ++graphics.stats.reflectedCars;
     }
     if(viewerSeat>=0)vehicles.useCar(viewerSeat);
@@ -314,6 +320,19 @@ void WorldRenderer::reflect(const RoadView& v,const std::vector<Car>& cars,Vehic
     gl.texture(0,t.rgb);
     gl.UseProgram(g->road.id);
     gl.Uniform4f(g->road.texel,float(v.viewportX),float(v.viewportY),1.f/b.width,1.f/b.height);
+    if(studio){
+        gl.Uniform4f(g->road.weather,content.floorBlur,-1.f,eyeY_,content.floorMirror);
+        // Deposit the mirrored vehicle only on the declared Y=0 receiver.
+        glBegin(GL_TRIANGLE_FAN);
+        glTexCoord2f(0,0);glVertex3f(v.lateral,.003f,0);
+        for(int i=0;i<=64;++i){
+            float angle=float(i*kPi/32),x=std::cos(angle),z=std::sin(angle);
+            glTexCoord2f(x,z);glVertex3f(v.lateral+content.floorRadius*x,.003f,content.floorRadius*z);
+        }
+        glEnd();
+        graphics.stats.planar=true;
+        return;
+    }
     gl.Uniform4f(g->road.weather,night_,rain_,eyeY_,content.render.reflection);
     // Depth-test the ribbon against lane paint and scenery, never against
     // another seat. Carry local UVs with a periodic origin for long drives.

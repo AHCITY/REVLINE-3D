@@ -1234,7 +1234,17 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         const float sun=open*(1-twilight*twilight*(3-2*twilight))*(1-ultra.wet);
         const float lamp=(content.streetLights==1?1.f:night)*pole.strength*open;
         const float dx=sun*.69f+lamp*.12f*offsetX,dz=sun*2.88f+lamp*.12f*offsetZ;
-        const float sx=(cs*dx-sn*dz)/widthScale,sz=(sn*dx+cs*dz)/lengthScale;
+        float sx=(cs*dx-sn*dz)/widthScale,sz=(sn*dx+cs*dz)/lengthScale;
+        float shadowPower=std::min(.59f,.43f*sun+.39f*lamp);
+        if(world_->studioActive&&!content.emitters.empty()){
+            const auto& key=content.emitters.front();
+            const auto d=key.kind=="directional"?key.aim:Vertex{-key.pos.x,-key.pos.y,-key.pos.z};
+            float reach=std::max(.5f,model.bodyHeight*.55f)/std::max(.25f,-d.y);
+            float c=std::cos(car.yaw),s=std::sin(car.yaw);
+            sx=std::clamp(reach*(c*d.x+s*d.z)/widthScale,-1.2f,1.2f);
+            sz=std::clamp(reach*(c*d.z-s*d.x)/lengthScale,-1.4f,1.4f);
+            shadowPower=std::min(.58f,key.strength*.12f);
+        }
         const auto fade=[range](float end,float span){return std::clamp((end-range)/span,0.f,1.f);};
         const auto& u=ultra.receiver;
         glPushAttrib(GL_TEXTURE_BIT|GL_CURRENT_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
@@ -1246,7 +1256,7 @@ void Vehicles::draw(const Car& car, double origin, float night, int detail, bool
         Ultra::set(u.extra,car.x,float(std::remainder(car.s,1000.)),ca*widthScale,-sa*lengthScale);
         Ultra::set(u.params,track,axle(-1),axle(1),0);
         Ultra::set(u.light,fade(65,24),fade(155,30),.32f*(1-fade(100,60)),0);
-        Ultra::set(u.paint,sx,sz,.48f+.2f*lamp,std::min(.59f,.43f*sun+.39f*lamp)*fade(110,45));
+        Ultra::set(u.paint,sx,sz,.48f+.2f*lamp,shadowPower*fade(110,45));
         const auto surface=[](float x0,float z0,float x1,float z1,float role){
             glBegin(GL_QUADS);glTexCoord2f(role,0);
             quad({x0,.022f,z0},{x1,.022f,z0},{x1,.022f,z1},{x0,.022f,z1});

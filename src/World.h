@@ -121,6 +121,7 @@ public:
     void resetCamera() { cameraReady_ = false; }
     void release();
 
+    bool studioActive=false;
     float night() const { return night_; }
     float rain() const { return rain_; }
     float cameraDistance() const { return cameraDistance_; }

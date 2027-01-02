@@ -359,6 +359,11 @@ struct Loader {
                 require(!fx.period||fx.period>=2,"Weather cycle needs at least 2 seconds");
                 fx.waves=value(a[6],0,.6);fx.frequency=value(a[7],.1,5);
             }
+            else if(k=="render.floor"){
+                auto a=split(v,',');
+                require(a.size()==3,"Expected floor radius,reflection gain,blur");
+                next.floorRadius=value(a[0],1,60);next.floorMirror=value(a[1],0,1);next.floorBlur=value(a[2],0,1);
+            }
             else if(k=="render.surface"){
                 auto a=split(v,',');
                 require(a.size()==3,"Expected studio roughness,metallic,ambient");
