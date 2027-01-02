@@ -224,7 +224,7 @@ jobs:
           ## Modding API 3
           - Static GLB and FBX meshes, garage environments, scenery exclusions, skyboxes, camber, lamp offsets, cockpit mounts and wipers.
           - Centered HUD text, two visibility conditions and 256 elements.
-          - [Modding guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/Modding.md) � [Known limitations](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/docs/Polish.md)
+          - [Modding guide](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/Modding.md) · [Known limitations](https://github.com/AHCITY/REVLINE-3D/blob/v2.4.0/docs/Polish.md)
 
           ## Installation
           Extract into a fresh folder. Use the game and Content Manager from the same archive. Back up your designs before upgrading.
